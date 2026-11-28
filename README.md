@@ -12,7 +12,7 @@ This README reflects the repository as of **29 November 2026** (`npm run build` 
 
 One developer, one service, one engine — or an entire microservice fleet via the control plane. NEXUS stays on the machine, and evidence is written outside the service repository.
 
-![NEXUS architecture: VS Code and Claude on the left, the engine in the centre, evidence on the right, and the path from Node 14 to Node 24 along the bottom](docs/images/nexus-architecture.jpg)
+![NEXUS architecture: Developer and CI (VS Code v2, Claude and MCP, Service/Fleet) on the left, the NEXUS engine (scan & detect, diagnose & deps, plan, run --type-aware, runtime-verify, control-plane) in the centre, Evidence (audit log, HTML & SBOM, SHA-256 rollback) on the right, and the path from Node 14 to Node 24 along the bottom](docs/images/nexus-architecture.jpg)
 
 ```mermaid
 flowchart LR
@@ -32,6 +32,8 @@ A service on Node 14 or 16 does not jump blindly to 24. Each hop is planned, ris
 flowchart LR
   n14["14"] --> n16["16"] --> n18["18"] --> n20["20"] --> n22["22"] --> n24["24"]
 ```
+
+![NEXUS Confidence-Gated Migration and Verification Pipeline: AST and Config Scan branching into SAFE, REVIEW, and UNPROVEN gates, converging into Runtime and Test Gate on Node 24, and producing Verified Evidence or Auto-Rollback](docs/images/nexus-safety-pipeline.jpg)
 
 ```mermaid
 flowchart TD
