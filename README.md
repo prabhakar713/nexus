@@ -4,7 +4,43 @@ NEXUS is an in-house migration engine for Node.js banking microservices. It read
 
 A service may start on Node.js 14, 15, 16, 17, 18, 19, 20, 21, 22, or 23. The target is always 24. `nexus plan` evaluates every major in between, so a service on 14 is planned as 14 → 15 → … → 24, and a service on 18 is planned as 18 → 19 → … → 24. More than one hundred services are upgraded one at a time: the next service starts only after the previous one is finished.
 
-This README describes the tree as of 28 November 2026. Work is still being added in the background. The last full check that passed was on a copy of this tree: 125 test files, 3,536 tests passed, 31 skipped, and `npm run verify` printed `VERIFY PASSED` (macOS arm64, Node.js v24.22.3). The live tree has had small fixes since that copy. Windows, Docker, a real bank service, and the LEAP registry have not been run.
+This README describes the tree as of 28 November 2026. `npm run verify` on this tree printed `VERIFY PASSED`: 130 test files, 3,662 passed, 33 skipped (macOS arm64, Node.js v24.22.3). Windows, Docker, a real bank service, and the LEAP registry have not been run.
+
+## Architecture
+
+One developer, one service, one engine. NEXUS stays on the machine. Evidence is written outside the service repository.
+
+![NEXUS architecture: VS Code and Claude on the left, the engine in the centre, evidence on the right, and the path from Node 14 to Node 24 along the bottom](docs/images/nexus-architecture.jpg)
+
+```mermaid
+flowchart LR
+  dev["Developer<br/>VS Code and Claude"] --> scan["scan and inventory"]
+  scan --> detect["detect"]
+  detect --> plan["plan every major"]
+  plan --> run["dry run"]
+  run --> apply["apply only SAFE edits"]
+  apply --> verify["verify and roll back on failure"]
+  verify --> evidence["evidence outside the repo"]
+```
+
+A service on Node 14 does not jump straight to 24. Each hop is planned, reviewed, and can be resumed.
+
+![The version path lighting up from Node 14 to Node 24, one major at a time](docs/images/version-path.gif)
+
+```mermaid
+flowchart LR
+  n14["14"] --> n16["16"] --> n18["18"] --> n20["20"] --> n22["22"] --> n24["24"]
+```
+
+```mermaid
+flowchart TD
+  site["A finding, file and line only"] --> safe["SAFE: a recipe may write it"]
+  site --> review["REVIEW: a person decides"]
+  site --> unproven["UNPROVEN: reported, never written"]
+  safe --> verdict["CLEAN, FINDINGS, or INCONCLUSIVE"]
+  review --> verdict
+  unproven --> verdict
+```
 
 ## What it does
 
@@ -14,7 +50,7 @@ NEXUS is dry-run by default. A write needs `--write` and a clean git tree. Every
 - **REVIEW.** A person decides. NEXUS can print a proposal. It does not apply it unless you accept that one proposal.
 - **UNPROVEN.** NEXUS cannot show the change is safe. It is reported, never rewritten.
 
-A result is **CLEAN**, **FINDINGS**, or **INCONCLUSIVE**. INCONCLUSIVE is used when a file was skipped, a site is unproven, or coverage is incomplete. NEXUS does not call that CLEAN. Exit codes are 0 for success, 1 for findings or a failed check, and 2 for a usage error, a runtime error, or a refused write.
+A result is **CLEAN**, **FINDINGS**, or **INCONCLUSIVE**. INCONCLUSIVE is used when a file was skipped, a site is unproven, or coverage is incomplete. NEXUS does not call that CLEAN. A missing folder, or a folder with no source file and no configuration file, is not CLEAN either: `detect` and `report` exit 2 and print no clean verdict. Exit codes are 0 for success, 1 for findings or a failed check, and 2 for a usage error, a runtime error, or a refused write.
 
 After a write, NEXUS reads the file back, checks that bytes outside the edit are unchanged, and checks that the file still parses. If that fails, every file written in the run is restored.
 
@@ -37,7 +73,7 @@ The same work, command by command:
 | `doctor` | Checks Node, git, npm, the temp folder, and the parser. With `--project`, checks one service. Prints names and yes or no, never secret values. |
 | `scan <dir>` | Reads `engines`, `.nvmrc`, Dockerfiles, CI files, and Node version pins. Read-only. |
 | `inventory <dir>` | Lists HTTP routes, jobs, messaging entry points, and library exports. File and line only. |
-| `detect <dir>` | Finds removed and deprecated Node APIs. About 60 rules (48 in `src/detect/rules.ts`, 12 in `src/detect/t38-rules.ts`). |
+| `detect <dir>` | Finds removed and deprecated Node APIs. 60 rules, NX-R001 to NX-R060. |
 | `plan --project <dir>` | Reads the service's Node version and prints one rung per major up to 24, with the knowledge-base entries and rules for each rung. |
 | `recipes` | Lists code recipes and config recipes. |
 | `run <dir>` | Applies recipes. Dry run unless `--write`. `--plan-out` writes a plan with hashes and no source. `--check` exits 1 if edits would be made and writes nothing. |
@@ -90,7 +126,7 @@ src/kb         knowledge base loader
 src/recipes    code recipes, config recipes, suggest-only proposals
 src/core       runner, plan/apply, git safety, lockfile, confidence, fleet, memory
 src/commands   report, deps, certs, validate, sbom, and the rest
-data/          knowledge-base.json (104 entries), dependency-compat.json (200 packages)
+data/          knowledge-base.json (116 entries), dependency-compat.json (200 packages)
 ops/           Claude Code kit: hooks, prompts, runbooks
 docs/          specification, tasks, decisions, operator guide
 test/          vitest tests and synthetic services
