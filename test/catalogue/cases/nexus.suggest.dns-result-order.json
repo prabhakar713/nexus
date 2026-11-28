@@ -1,0 +1,42 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.suggest.dns-result-order",
+  "title": "Add --dns-result-order=ipv4first (or dns.setDefaultResultOrder) when the service connects to \"localhost\" / IPv4-only listeners",
+  "class": "REVIEW",
+  "status": "NEW",
+  "priority": "P0",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "setDefaultResultOrder: 16.4 / 17.0 (second-hand)",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "localhost literal",
+      "file": "a.js",
+      "kind": "review",
+      "input": "const net = require('net');\nnet.connect({ host: 'localhost', port: 5432 });\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "localhost-without-order"
+        }
+      ],
+      "proposal": "NODE_OPTIONS=--dns-result-order=ipv4first"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "real hostname",
+      "file": "l.js",
+      "source": "const net = require('net');\nnet.connect({ host: 'db.internal', port: 5432 });\n",
+      "why": "not localhost"
+    }
+  ]
+}

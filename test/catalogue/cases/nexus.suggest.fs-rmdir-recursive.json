@@ -1,0 +1,47 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.suggest.fs-rmdir-recursive",
+  "title": "fs.rmdir(p, { recursive: true }) -> leave and report, or fs.rm(p, { recursive: true }) after a human check",
+  "class": "REVIEW",
+  "status": "NEW",
+  "priority": "P2",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "fs.rm exists since 14.14",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "recursive rmdir",
+      "file": "a.js",
+      "kind": "review",
+      "input": "const fs = require('fs');\nfs.rmdirSync(dir, { recursive: true });\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ],
+      "proposal": "fs.rmSync(dir, { recursive: true });"
+    },
+    {
+      "name": "plain rmdir is correct and untouched",
+      "file": "b.js",
+      "kind": "unchanged",
+      "input": "const fs = require('fs');\nfs.rmdirSync(dir);\n"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "rmSync",
+      "file": "l.js",
+      "source": "const fs = require('fs');\nfs.rmSync(dir, { recursive: true, force: true });\n",
+      "why": "already the target"
+    }
+  ]
+}

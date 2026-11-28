@@ -1,0 +1,64 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.cfg.exports-folder-mapping",
+  "title": "package.json exports/imports \"./dir/\": \"./src/dir/\" -> \"./dir/*\": \"./src/dir/*\"",
+  "class": "SAFE",
+  "status": "NEW",
+  "priority": "P2",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "subpath patterns exist since Node 12.20 / 14.13",
+  "note": "The pattern form also exposes files that the folder mapping exposed, plus any file that matches the pattern (same set). `*` patterns match across `/` (Node subpath patterns docs). Extensions that were implicitly allowed by the old mapping are not added by either form.",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "exports folder mapping -> subpath pattern (verified: ERR_PACKAGE_PATH_NOT_EXPORTED on Node 17+, pattern resolves on 22/24)",
+      "file": "package.json",
+      "kind": "rewrite",
+      "input": "{\n  \"name\": \"shared-lib\",\n  \"exports\": {\n    \".\": \"./src/index.js\",\n    \"./features/\": \"./src/features/\"\n  }\n}\n",
+      "output": "{\n  \"name\": \"shared-lib\",\n  \"exports\": {\n    \".\": \"./src/index.js\",\n    \"./features/*\": \"./src/features/*\"\n  }\n}\n",
+      "edits": 1
+    },
+    {
+      "name": "imports map",
+      "file": "package.json",
+      "kind": "rewrite",
+      "input": "{\n  \"imports\": {\n    \"#utils/\": \"./src/utils/\"\n  }\n}\n",
+      "output": "{\n  \"imports\": {\n    \"#utils/*\": \"./src/utils/*\"\n  }\n}\n",
+      "edits": 1
+    },
+    {
+      "name": "conditional target stays REVIEW",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"exports\": {\n    \"./x/\": { \"import\": \"./esm/x/\", \"require\": \"./cjs/x/\" }\n  }\n}\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "conditional-or-array-target"
+        }
+      ]
+    },
+    {
+      "name": "already a pattern",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"exports\": { \"./features/*\": \"./src/features/*\" }\n}\n"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "dependency key ending in a slash",
+      "file": "package.json",
+      "source": "{\n  \"dependencies\": { \"@scope/\": \"1.0.0\" }\n}\n",
+      "why": "not exports/imports"
+    }
+  ]
+}

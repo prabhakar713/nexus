@@ -1,0 +1,11 @@
+---
+description: Security and banking-safety rules. Always apply.
+alwaysApply: true
+---
+- Never open, print or copy `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, credentials files, or any file that may hold customer data.
+- Reports, logs and test output must not contain secret values or source code lines. Use file path plus line number.
+- Test data is synthetic only. Never paste real account numbers, names or tokens, even as examples.
+- NEXUS writes to a target repository only with `--write` and only when `git status --porcelain` is empty. Do not remove this guard.
+- NEXUS never pushes, force-pushes, merges, deploys, or touches a production host.
+- Secrets found in a scan are REPORTED, never edited or removed (decision D2).
+- Do not run `npm update`, `npm audit fix`, or any command that rewrites a lockfile unless a task explicitly says so.

@@ -1,0 +1,11 @@
+---
+description: Testing conventions.
+globs: test/**/*.ts
+alwaysApply: false
+---
+- Framework: vitest. Tests live in `test/`, named `<unit>.test.ts`.
+- Build temporary projects with `makeDir` and `makeRepo` from `test/helpers.ts`. Never write inside the repository or into a real project.
+- Every behaviour needs a positive test and a negative test. Name negative tests with the prefix `NEGATIVE:`.
+- Test the failure path: bad input, missing file, refused write.
+- Tests must be deterministic and independent. No network, no reliance on the current date, no ordering between tests.
+- Do not assert on timing. Slow tests are fixed by sharing a ts-morph `Project`, not by raising timeouts.

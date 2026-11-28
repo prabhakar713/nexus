@@ -1,0 +1,7 @@
+{
+  "name": "sample-banking-service",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=18", "npm": ">=9" },
+  "dependencies": { "express": "^4.19.0", "bcrypt": "^5.1.1" }
+}

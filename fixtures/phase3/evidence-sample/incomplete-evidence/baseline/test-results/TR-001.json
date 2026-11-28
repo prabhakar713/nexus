@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "kind": "nexus-test-run",
+  "runId": "TR-001",
+  "phase": "baseline-old",
+  "recordedAt": "2026-11-10T09:00:00.000Z",
+  "recordedBy": "synthetic.engineer1",
+  "node": { "version": "24.1.0", "major": 24, "source": "declared" },
+  "command": { "label": "npm test" },
+  "exitCode": 0,
+  "counts": { "passed": 10, "failed": 0, "skipped": 0, "total": 10 },
+  "durationMs": 5000,
+  "source": "manual",
+  "logFile": null,
+  "git": { "head": "0123456789abcdef0123456789abcdef01234567", "clean": true }
+}

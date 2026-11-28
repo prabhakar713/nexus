@@ -1,0 +1,41 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.detect.removed-flags-outside-scripts",
+  "title": "Removed/rejected Node flags in places the flag recipe does not edit: PM2 node_args, k8s env NODE_OPTIONS, compose command, fork/spawn execArgv in code",
+  "class": "DETECT",
+  "status": "NEW",
+  "priority": "P2",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "n/a",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "fork execArgv",
+      "file": "a.js",
+      "kind": "detect",
+      "input": "const cp = require('child_process');\ncp.fork('./w.js', [], { execArgv: ['--trace-atomics-wait'] });\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "removed-flag-in-execArgv"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "ordinary execArgv",
+      "file": "l.js",
+      "source": "const cp = require('child_process');\ncp.fork('./w.js', [], { execArgv: ['--max-old-space-size=512'] });\n",
+      "why": "valid flag"
+    }
+  ]
+}

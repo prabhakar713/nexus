@@ -1,0 +1,72 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.cfg.exact-pin-files",
+  "title": ".tool-versions (asdf) and package.json \"volta\" node pin -> approved exact Node",
+  "class": "SAFE",
+  "status": "EXTEND",
+  "priority": "P2",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "n/a",
+  "note": "T29 already rewrites .tool-versions (nodejs/node). Delta here: the Volta `volta.node` pin in package.json.",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": ".tool-versions without a pin",
+      "file": ".tool-versions",
+      "kind": "unchanged",
+      "input": "nodejs 18.19.0\npython 3.11.4\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": ".tool-versions with the approved pin",
+      "file": ".tool-versions",
+      "kind": "rewrite",
+      "input": "nodejs 18.19.0\npython 3.11.4\n",
+      "output": "nodejs 24.22.3\npython 3.11.4\n",
+      "ctx": {
+        "target": 24,
+        "pin": "24.22.3",
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "Volta pin in package.json (npm pin is separate and untouched)",
+      "file": "package.json",
+      "kind": "rewrite",
+      "input": "{\n  \"volta\": { \"node\": \"18.19.0\", \"npm\": \"10.2.0\" }\n}\n",
+      "output": "{\n  \"volta\": { \"node\": \"24.22.3\", \"npm\": \"10.2.0\" }\n}\n",
+      "ctx": {
+        "target": 24,
+        "pin": "24.22.3",
+        "stage": "final"
+      },
+      "edits": 1
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "python line in .tool-versions",
+      "file": ".tool-versions",
+      "source": "python 3.11.4\n",
+      "why": "other tool"
+    }
+  ]
+}

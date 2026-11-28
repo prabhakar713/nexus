@@ -1,0 +1,126 @@
+{
+  "schema": "nexus.upgrade-state/1",
+  "runId": "20261128T104503Z-7f3a",
+  "nexusVersion": "0.2.0",
+  "startedAt": "2026-11-28T10:45:03Z",
+  "updatedAt": "2026-11-28T11:12:40Z",
+  "startedBy": "a.rahman",
+  "service": {
+    "name": "payments-api",
+    "dir": "C:/w/projects/payments-api"
+  },
+  "ticket": "CHG0012345",
+  "git": {
+    "startHead": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    "lastHead": "8d41e07a1b2c3d4e5f60718293a4b5c6d7e8f901",
+    "branch": "node24/CHG0012345"
+  },
+  "from": 18,
+  "fromSource": "declared",
+  "to": 24,
+  "pathMode": "stepwise",
+  "hops": [
+    {
+      "index": 1,
+      "from": 18,
+      "to": 20,
+      "recipes": [],
+      "status": "verified",
+      "stage": null,
+      "planFile": null,
+      "planDigest": null,
+      "commit": null,
+      "files": []
+    },
+    {
+      "index": 2,
+      "from": 20,
+      "to": 22,
+      "recipes": [
+        "nexus.util-extend",
+        "nexus.util-is-array",
+        "nexus.import-assertions-to-attributes"
+      ],
+      "status": "verified",
+      "stage": null,
+      "planFile": "03-recipes/hop-2.plan.json",
+      "planDigest": "e906a793bd2a23996aae6ffbbb2c09a95504796ad75f4e59da7767c09b4a6bdb",
+      "commit": "3f9c2ab",
+      "files": [
+        {
+          "file": "src/config/load.mjs",
+          "afterSha256": "97cc05c81cd8604641d0edb4fe4c04d8c1966e47cace977e94d92c527f49b01d"
+        },
+        {
+          "file": "src/routes/transfer.js",
+          "afterSha256": "7b9d85760e5e50b7ee8ca291be03d5334af33614d622a615a62ddb0faf1fcecb"
+        },
+        {
+          "file": "src/util/merge.js",
+          "afterSha256": "d9e15ab2d72ff7c60acd4d6d24fe0cc7756965287bee66d9a273a3df74a61a88"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "from": 22,
+      "to": 24,
+      "recipes": [
+        "nexus.fs-access-constants",
+        "nexus.slowbuffer"
+      ],
+      "status": "verified",
+      "stage": null,
+      "planFile": "03-recipes/hop-3.plan.json",
+      "planDigest": "9531a0306c1c76a4ed90003d034e12fec3ab8d31c23238ce3ec56bdb964382de",
+      "commit": "8d41e07",
+      "files": [
+        {
+          "file": "src/util/files.js",
+          "afterSha256": "6984ccc3d2c4f18ae90a494c9ea9b333b93056065a10c18ef9b137ebd7c5477a"
+        }
+      ]
+    }
+  ],
+  "current": {
+    "hop": null,
+    "stage": null
+  },
+  "acceptances": [
+    {
+      "kind": "dependency",
+      "subject": "legacy-pdf",
+      "reason": null,
+      "at": "2026-11-28T10:51:09Z",
+      "via": "flag"
+    }
+  ],
+  "history": [
+    {
+      "hop": null,
+      "stage": "understand",
+      "status": "ok",
+      "startedAt": "2026-11-28T10:45:03Z",
+      "finishedAt": "2026-11-28T10:45:05Z"
+    },
+    {
+      "hop": 1,
+      "stage": "verify",
+      "status": "ok",
+      "startedAt": "2026-11-28T10:52:01Z",
+      "finishedAt": "2026-11-28T10:54:10Z"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "01-discovery/plan.json",
+      "kind": "json",
+      "sha256": "17f1f20dfb937d761d242b956b8fffc12b81415c435ad168a35c9eaa6ce7c756"
+    },
+    {
+      "path": "03-recipes/hop-2.plan.json",
+      "kind": "plan",
+      "sha256": "1f00d13d55984eb847d9a938e980a40fe7f317bd491e86f1709082b0b5814689"
+    }
+  ]
+}

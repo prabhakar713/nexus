@@ -1,0 +1,63 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.util-is-types",
+  "title": "util.isDate / util.isRegExp(x) -> util.types.isDate / isRegExp(x)",
+  "class": "SAFE",
+  "status": "NEW",
+  "priority": "P1",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "util.types exists since Node 10",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "isDate / isRegExp become util.types.* (exact on every realm; `instanceof` is not)",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const util = require('util');\nconst d = util.isDate(x);\nconst r = util.isRegExp(y);\n",
+      "output": "const util = require('util');\nconst d = util.types.isDate(x);\nconst r = util.types.isRegExp(y);\n",
+      "edits": 2
+    },
+    {
+      "name": "ESM namespace import",
+      "file": "b.mjs",
+      "kind": "rewrite",
+      "input": "import * as util from 'node:util';\nexport const f = (v) => util.isDate(v);\n",
+      "output": "import * as util from 'node:util';\nexport const f = (v) => util.types.isDate(v);\n",
+      "edits": 1
+    },
+    {
+      "name": "named import stays REVIEW (would need a new import binding)",
+      "file": "c.mjs",
+      "kind": "unchanged",
+      "input": "import { isDate } from 'util';\nisDate(x);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "named-import"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "moment.isDate",
+      "file": "l1.js",
+      "source": "const moment = require('moment');\nmoment.isDate(x);\n",
+      "why": "other library"
+    },
+    {
+      "name": "util.types.isDate already",
+      "file": "l2.js",
+      "source": "const util = require('util');\nutil.types.isDate(x);\n",
+      "why": "already the replacement"
+    }
+  ]
+}

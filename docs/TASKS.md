@@ -1,0 +1,196 @@
+# Tasks (do them in order; one per commit)
+
+Also DONE since T00: `nexus doctor`, large-file guard, BOM preservation, portable bundle (`npm run bundle`), packaging smoke test, doc-path test.
+
+Status key: DONE, TODO, BLOCKED. Every task ends with `npm run verify` printing `VERIFY PASSED`. Follow `AGENTS.md`.
+Write tests first. If a task says "confirm", confirm from an official Node.js page; if you cannot, make it detect-only and record it in `docs/OPEN-ITEMS.md`.
+
+After T15, continue with `docs/ENTERPRISE-IMPROVEMENTS.md` in its wave order. Copy each item into this file as a task with acceptance checks before starting it. E06 (a unified diff from `nexus run --diff` and `--patch-out`) is already implemented. The rest of that backlog is not started.
+
+## T00 DONE: Base (scanner, detect rules, knowledge base, recipe framework, util.isArray recipe, CLI, verify script)
+Already built and verified; see `docs/VERIFICATION.md`.
+
+## T01 DONE 2026-11-28: Audit log
+Append-only JSON via appendFileSync; sensitive flag values are redacted; an unwritable path exits 2 before the command runs.
+**Goal:** every CLI run leaves one append-only JSON line, so changes are traceable.
+- Add `src/core/audit.ts`. Global option `--audit-log <path>` (also env `NEXUS_AUDIT_LOG`). Without either, no log is written.
+- One JSON line per command: `ts` (ISO 8601), `user` (`os.userInfo().username`), `command`, `args`, `cwd`, `nodeVersion`, `exitCode`, `durationMs`, `summary` (counts only: files scanned, findings by severity, edits).
+- Redact: any argument whose flag name contains `token`, `password`, `secret` or `key` has its value replaced by `[redacted]`.
+- Never log file contents, source lines or environment variables.
+- Implementation: use `fs.appendFileSync`. Then run `npm uninstall pino` unless you actually used it; record the choice in `docs/DECISIONS.md`.
+- Tests: one line per command; appends rather than overwrites; redaction; no code in the log; an unwritable path gives `nexus: ...` on stderr and exit code 2 before any work is done.
+
+## T02 DONE 2026-11-28: Config file and validation
+One YAML file can describe a Node 14 service and a Node 22 service, both targeting 24; unsupported pairs stay valid with supportedUpgrade false.
+**Goal:** describe many services in one file.
+- Schema (zod, `src/core/config.ts`), YAML file `nexus.config.yaml`:
+  ```yaml
+  version: 1
+  defaults: { from: 18, to: 24, recipes: [nexus.util-is-array] }
+  services:
+    - { name: payments-api, path: ../payments-api, dependsOn: [shared-lib] }
+    - { name: shared-lib, path: ../shared-lib }
+  ```
+- Command `nexus config validate <file>`: prints normalised JSON and exits 0, or prints a list of `{path, message}` and exits 2.
+- Rules: `version` is 1; service names unique; every `dependsOn` exists; no dependency cycles; `to` greater than `from`; recipe ids exist in the registry; paths are relative to the config file.
+- Export `orderServices(config)` returning a topological order (dependencies first), stable for ties by name.
+- Tests: each rule fails with a clear message; ordering; cycle detection.
+
+## T03 DONE 2026-11-28: Report and migration register
+Stable MIG ids, file and line only, must-fix rows first, and stages that did not run are marked not run.
+**Goal:** one evidence report per service.
+- Command `nexus report <projectDir> --from 18 --to 24 --out <evidenceDir>`.
+- Writes `report.json` and `report.md` into `<evidenceDir>`. Refuse if `<evidenceDir>` is inside `<projectDir>` (evidence stays outside the source tree).
+- Content: scan result, plan, detect findings, and a `register` array: `id` (`MIG-001`, `MIG-002`, ... in a stable order by file, line, rule), `kbId` (from the rule's knowledge-base entry), `ruleId`, `severity`, `location` (`file:line`), `status` (`open`), `owner` (null), `evidence` (the location only).
+- Add a section "Stages not run" listing build, tests, security scan and performance as `not run` (this command runs none of them).
+- Tests: stable ids across runs; no source text anywhere in the output (seed a fixture with a fake secret and assert it is absent); refuses an evidence dir inside the project; markdown has a table of must-fix items first.
+
+## T04 DONE 2026-11-28: Dependency analyser
+Lockfile version 2 or 3 only; engines are reported as declared, not proven; a missing lockfile is never regenerated.
+**Goal:** answer "which packages cannot run on the target Node?".
+- Command `nexus deps <projectDir> --target 24`. Add dependency `semver` (runtime) and `@types/semver` (dev).
+- Read `package-lock.json` (`lockfileVersion` 2 or 3, `packages` map). For version 1 or a missing lockfile, print a clear error and exit 2; never regenerate a lockfile.
+- Report: counts of direct and transitive packages; packages whose `engines.node` range does not include `<target>.0.0`; packages with `hasInstallScript: true`; native hints from `NATIVE_HINTS`; packages declared `optional` or `peer`; `lockfileVersion`.
+- Tests with small synthetic lockfiles for each category, including a range like `>=12 <20` (incompatible with 24) and `^18 || ^20 || >=22` (compatible).
+- Note in the output that engines metadata is declared, not proven: a package can work on 24 with an old engines field, or fail with a new one.
+
+## T05 DONE 2026-11-28: Certificate and key inventory
+Reports key type, size and expiry only. Private keys and PKCS stores are named, not parsed.
+**Goal:** find keys that Node 24's OpenSSL 3.5 security level 2 would reject (RSA, DSA or DH under 2048 bits, ECC under 224 bits).
+- Command `nexus certs <projectDir>`. Find `*.pem`, `*.crt`, `*.cer`, `*.cert` (skip `node_modules`). Parse each `BEGIN CERTIFICATE` block with `node:crypto` `X509Certificate`. Report per certificate: `file`, `index`, `keyType`, `bits` (RSA modulus length or curve size), `validTo` (ISO), `weak` (true if below the limits above).
+- Files containing `PRIVATE KEY`: report `file` and `kind: private-key-present` only. NEVER print or parse the key. Also list `*.p12`, `*.pfx`, `*.jks` as `cannot-inspect`.
+- Output contains no PEM text and no subject names.
+- Tests: generate certificates with the `openssl` command in the test setup; use `it.skipIf(!hasOpenssl)`. Cases: RSA 1024 (weak), RSA 2048 (ok), EC prime256v1 (ok), private key file (reported, not read), no PEM text in output.
+
+## T06 DONE 2026-11-28: Recipe: import assertions to import attributes (Node 22)
+`assert` becomes `with` for static import, export-from and dynamic import. Strings, comments and existing `with` stay.
+- Recipe id `nexus.import-assertions-to-attributes`. `import d from './d.json' assert { type: 'json' }` becomes `with { type: 'json' }`. Same for `export ... from`, and for dynamic `import('./d.json', { assert: {...} })` where the property `assert` becomes `with`.
+- Tests: static import, export-from, dynamic import, already using `with` (unchanged), the word assert inside a string or comment (unchanged), idempotent, formatting preserved. Risk `low`, `appliesTo` 22.
+- Hint (verify it works before relying on it): in ts-morph, `ImportDeclaration.getAttributes()` returns the attributes node whose text starts with `assert`.
+
+## T07 DONE 2026-11-28: Recipe: fs access constants
+DEP0176: the getters are the same constants as fs.constants. Named imports and destructured requires are not rewritten.
+- Recipe id `nexus.fs-access-constants`. `fs.F_OK`, `R_OK`, `W_OK`, `X_OK` become `fs.constants.F_OK` etc. Binding-aware for `fs`, `node:fs` default, namespace and require. Named imports of these constants must NOT be rewritten automatically (report only).
+- Confirm on the Node.js deprecations page that these are deprecated and that `fs.constants.*` carry the same values. Otherwise make it detect-only.
+- Tests per the recipe rules (local `fs` object is untouched).
+
+## T08 DONE 2026-11-28: Recipe: util._extend to Object.assign (conservative)
+Only a two-argument call whose second argument is an object literal. DEP0060 does not claim equivalence for other shapes.
+- Recipe id `nexus.util-extend`. Rewrite ONLY when the call has exactly two arguments and the second is an object literal: `util._extend(a, { x: 1 })` becomes `Object.assign(a, { x: 1 })`. Everything else stays for manual review (rule NX-R007 reports it).
+- Reason: with a non-object second argument the two functions can behave differently (for example a string). Confirm the semantics from official docs and write the confirmed reason into the recipe description.
+- Tests: includes a negative test for a variable second argument and for a local `util`.
+
+## T09 DONE 2026-11-28: Recipe: SlowBuffer (only if confirmed)
+DEP0030 confirms Buffer.allocUnsafeSlow. A file that declares its own Buffer is skipped.
+- Recipe id `nexus.slowbuffer`. `new SlowBuffer(n)` or `SlowBuffer(n)` from `buffer` becomes `Buffer.allocUnsafeSlow(n)`. Skip any file that declares its own `Buffer`. Remove the now-unused import specifier.
+- Confirm replacement semantics on the official deprecations page. If not confirmed, do not implement; mark BLOCKED here and keep rule NX-R004.
+
+## T10 DONE 2026-11-28: Git workflow
+`--branch` and `--commit` require `--write`, never push, and refuse a dirty tree, an existing branch, or a missing git identity.
+- Extend `nexus run` with `--branch <name>` and `--commit`. With `--write --branch nexus/migrate-node-24 --commit`: require a clean tree; create the branch (refuse if it exists); apply recipes; commit only the changed files with message `nexus: <recipe ids>`; never push; leave the original branch untouched.
+- Refuse `--branch` or `--commit` without `--write`. Fail clearly if git has no user identity configured.
+- Tests with `makeRepo`: branch created; commit contains exactly the changed files; original branch unchanged; refuses existing branch; refuses dirty tree; no commit when nothing changed.
+
+## T11 DONE 2026-11-28: Validation on the target runtime
+Without `--execute` every stage is not run. Docker uses a temporary copy. Logs do not echo secret-like environment values.
+**Goal:** run the service's own install, lint, test and build on the target Node version, and report honestly.
+- Command `nexus validate <projectDir> --node 24 [--provider docker|path|none] [--node-bin <path>] [--execute]`. Without `--execute` it prints the plan and runs nothing.
+- Stages in order: install (`npm ci --ignore-scripts` by default; `--allow-scripts` to run install scripts), lint, test, build. A stage that needs a script that does not exist in `package.json` is `not-run` with reason `script not defined`.
+- Result per stage: `{stage, status: passed|failed|not-run, reason?, exitCode?, durationMs, logFile?}`. Logs go to an evidence directory outside the project and must not echo environment variables.
+- Providers: `docker` runs `docker run --rm` with the official `node:<major>` image against a temporary COPY of the project (never mount the real repository read-write); `path` uses `--node-bin`; `none` marks every stage `not-run` with reason `no runtime provider available`. A missing provider is never reported as passed.
+- Tests use a fake provider. Docker integration test is `it.skipIf(!hasDocker)`.
+- Warning in the docs and in `--help`: running a service's scripts runs its code. Do this only in a sandbox with synthetic data.
+
+## T12 DONE 2026-11-28: Multi-service orchestrator
+Dependencies run first. One failure does not stop the others, and a dependent of a failed or skipped service is skipped.
+- Command `nexus migrate-all --config nexus.config.yaml --out <evidenceDir> [--write] [--concurrency 2]`. Uses T02 ordering, and for each service runs scan, detect, recipes (dry run unless `--write`) and writes the T03 report to `<evidenceDir>/<service>/`.
+- One failing service does not stop the others. A service whose dependency failed is `skipped` with the reason. Writes `summary.json` and `summary.md`.
+- Tests with fake service directories: ordering, failure isolation, skipped dependents, concurrency limit respected.
+
+## T13 DONE 2026-11-28: Minimal SBOM
+CycloneDX 1.5 from the lockfile, with scoped purl encoding. It is an inventory, not the bank's SCA tool.
+- Command `nexus sbom <projectDir> --out <file>`: CycloneDX 1.5 JSON built from `package-lock.json` (`bomFormat`, `specVersion`, `components` with `name`, `version`, `purl` as `pkg:npm/...`, `hashes` from `integrity`). State clearly in the output metadata and docs that this is a minimal inventory and not a replacement for the bank's approved SCA tooling (OPEN-ITEMS 8).
+- Tests: required fields present; scoped package purl encoding (`@scope/name` becomes `%40scope/name`); deterministic order.
+
+## T14 BLOCKED until a Windows machine or CI runner is available: Cross-platform and Node 24 runs
+macOS arm64 with Node v24.22.3 was run locally on 2026-11-28. Windows PowerShell was not, so this task stays blocked.
+- Run `npm run verify` on Windows PowerShell and on Node 24 (CI workflow `.github/workflows/ci.yml` already defines the matrix). Fix path and line-ending issues. Record real results in `docs/VERIFICATION.md`. Until then Windows stays "not run".
+
+## T15 DONE 2026-11-28: Knowledge-base completion
+Official pages supplied for 15 through 18, 21, 25, 26 and the deprecations page were recorded as verified. KB-003, KB-004, KB-005 and KB-008 stayed second-hand at that time (T26 later verified them, D24). NX-R009 was not promoted to must-fix.
+- Read the official changelogs for Node 21, 25 and 26 and `nodejs.org/api/deprecations.html`. Add entries with `evidence: verified`, update `researchedMajors`, promote or correct `second-hand` entries (OPEN-ITEMS 6, 7, 9). Do not add entries from memory.
+
+## T16 DONE 2026-11-28: Confidence labels, verdict and coverage
+Labels SAFE, REVIEW and UNPROVEN on every detect finding and every recipe site. Recipes write only SAFE sites.
+- Acceptance: each finding and each recipe site has a confidence. Recipes write only SAFE sites; REVIEW and UNPROVEN are reported (file and line) and left unchanged. The detect report has `verdict` (CLEAN, FINDINGS or INCONCLUSIVE) and `coverage` (resolved over all candidate sites, counts by confidence). CLEAN is never reported when any UNPROVEN candidate exists or any file errored or was skipped. Confidence is carried into the report register and its markdown.
+- Tests (`test/confidence.test.ts`, `test/recipes-confidence.test.ts`): shadowed lookalike, dynamic require, computed property, spread, unresolved import, skipped large file gives INCONCLUSIVE; recipes leave REVIEW sites byte-for-byte unchanged; overlapping edits from two recipes downgrade the later one to REVIEW.
+
+## T17 DONE 2026-11-28: `nexus plan --project <dir>`
+Reads the project's own Node version and builds rungs to 24; fails closed.
+- Acceptance: reads engines.node, .nvmrc, .node-version, .tool-versions, Dockerfile `FROM`, docker-compose images and CI versions (reusing scanner output). Semver resolves ranges; a plain range uses its lowest allowed major; anything unusual is `ambiguous`. Output: rungs from the current major to 24, the KB entries, and the detect rules whose `sinceMajor` is on the path. Statuses `unknown`, `ambiguous`, `unsupported` (below 14 or above 24) and `already-target`. Exit codes are documented in `docs/SPEC.md` (0 for ok and already-target, 2 otherwise).
+- Library function `planProject` in `src/commands/project-plan.ts`. Tests (`test/project-plan.test.ts`): 14, 16, 18, 20, 22, `>=16`, `^18 || ^20`, `lts/*` (ambiguous), missing (unknown), plus unsupported, already-target and disagreeing sources.
+
+## T18 DONE 2026-11-28: Plan, then apply
+`nexus run --plan-out`, `nexus apply`, `nexus run --check`.
+- Acceptance: the plan has NO source text; per file: edited line ranges, recipe id, confidence, sha256 before and after; plus git HEAD and a hash of the recipe set (ids and NEXUS version). `apply` refuses unless HEAD, a clean tree and every before-hash match, recomputes the edit set and refuses if it differs, then writes. `run --check` writes nothing and exits 1 if edits would be made.
+- Tests (`test/plan-apply.test.ts`): HEAD mismatch, changed file, tampered plan, recipe set changed, success path, and a plan with no source text (a fake secret is seeded in the source).
+
+## T19 DONE 2026-11-28: Post-edit verification and rollback
+Edits are range-bounded and verified after the write.
+- Acceptance: after each rewrite verify (a) bytes outside the edited ranges are identical, (b) the file re-parses with no new syntax diagnostic, (c) the write was atomic (temporary file and rename). On any failure every file written in the run is restored and the exit code is 2.
+- Tests (`test/post-edit.test.ts`): a deliberately broken recipe proves rollback; CRLF, a byte-order mark and tabs outside the edit are byte-identical; a file that changes between analysis and write is detected.
+
+## T20 DONE 2026-11-28: Exit-code and status contract
+One contract for every command; `--quiet` never hides an error.
+- Acceptance: 0 success; 1 findings at or above `--fail-on`, or `--check` would change files; 2 usage or runtime error, refused write, or any per-file error. `--quiet` suppresses the banner and informational notes only. Every file-processing command reports per-file status (`ok`, `skipped`, `error`) in JSON. Violating commands fixed: `report` and `certs` and `scan` now exit 2 on a per-file error, `migrate-all` exits 2 when a service failed, a service whose recipe run or detect had a per-file error is now failed.
+- Tests: `test/exit-codes.test.ts`.
+
+## T21 DONE 2026-11-28: Detect-only rules confirmed on official pages
+NX-R012 Buffer constructor (DEP0005), NX-R013 process.binding (DEP0111), NX-R014 fs.rmdir recursive (DEP0147), NX-R015 spawn and execFile with args and shell (DEP0190).
+- Acceptance: each rule carries `confidence` and `limitations` and has a matching verified KB entry (KB-032 to KB-035, and KB-023 now names NX-R014). No rewrite exists for any of them. Fixture counts stay at 2 must-fix and 5 findings (none of the new rules fires on the fixture). Items that could not be confirmed are in `docs/OPEN-ITEMS.md` (12, 13).
+- Tests: `test/detect-rules-t21.test.ts`.
+
+## T22 DONE 2026-11-28: Non-code surfaces
+`.tool-versions`, docker-compose images, `@types/node` against the target, engines.node class; suggestions are text only.
+- Acceptance: the scan lists them; propose-only patches appear as `suggestions` text and no file is edited; the documentation says plainly that Kubernetes, Helm, Terraform, CloudFormation, Azure DevOps, Bamboo and TeamCity are NOT scanned (`notScanned`, `docs/OPEN-ITEMS.md` item 14).
+- Tests: `test/scanner-t22.test.ts`.
+
+## T23 DONE 2026-11-28: Lockfile version 1, read-only
+`nexus deps` and `nexus sbom` read `lockfileVersion` 1.
+- Acceptance: only what a version 1 file holds is reported; `partial: true` and a `missing` list; a lockfile is never written. A missing lockfile, invalid JSON or an unknown version still exits 2. The reason is in `docs/DECISIONS.md` D18.
+- Tests: synthetic version 1 files in `test/deps.test.ts` and `test/sbom.test.ts`. Two old tests that expected version 1 to be refused were replaced; see the note in each test.
+
+## T24 DONE 2026-11-28: Sandbox test and shared recipe harness
+- Acceptance: a CI-enforced static test (`test/sandbox.test.ts`) proves every module under `src/recipes` and `src/detect`, and everything they import from this repository, imports no write-capable fs API, no network module, no child process and no fetch, and that recipes are pure functions of source text (no file system at all, no clock, no random, no environment). A shared helper (`test/recipe-harness.ts`) runs any recipe with automatic idempotency, no-edit-outside-reported-lines, byte-identity, re-parse, determinism and shadowed-lookalike checks. The five existing recipe test files run through it and keep every assertion.
+- Tests: `test/sandbox.test.ts`, `test/recipe-harness.test.ts`.
+
+## T25 DONE 2026-11-28: Snippet-free tables and studies
+- Acceptance: `nexus report ... --format jsonl|csv` writes `findings.jsonl` or `findings.csv` with the fixed columns `id, kbId, ruleId, severity, confidence, file, line, status` (default format unchanged). `nexus study <evidenceRoot>` aggregates counts by rule, severity and confidence across the services in a folder. A seeded fake secret is absent from every output.
+- Tests: `test/tables.test.ts`.
+
+## Phase 2b: research integrated (T26 to T31, 2026-11-28)
+Inputs: the read-only folders under `research/`. Every task below was built with its tests, and the whole suite and `npm run verify` were run at the end (`docs/VERIFICATION.md` has the exact results). Nothing was committed, pushed or deployed.
+
+## T26 DONE 2026-11-28: Knowledge-base merge
+- Acceptance: `data/knowledge-base.json` holds 104 entries, KB-001 to KB-104, contiguous. The research proposals (numbered KB-032 to KB-100) were renumbered by adding 4 because KB-032 to KB-035 were already in use; `docs/KB-ID-MAP.md` maps every proposed id to its id and rule. `data/knowledge-base-details.json` has the official wording for KB-036 to KB-104 (69 entries). Every source is an official host. KB-003, KB-004, KB-005 and KB-008 are `verified` (D24); KB-052 is the one entry left second-hand. Every detect rule from NX-R016 on is named by an entry.
+- Tests: `test/kb.test.ts`. Two old assertions in it were changed; see D24 and the list in `docs/DECISIONS.md`.
+
+## T27 DONE 2026-11-28: Detect rules NX-R016 to NX-R048
+- Acceptance: 48 rules in total (NX-R001 to NX-R048). The new rules cover the removed `util.is*` family (NX-R016), `util.log` as must-fix (NX-R008), and the rest of the research proposals including the top-20 gaps. Rules that need type information are not implemented (D10). Text rules read configuration files (package.json, Dockerfile, compose, CI, systemd, PM2, Procfile, shell scripts, never `.env`) in `detect <dir>` (`src/detect/config-rules.ts`; custom checks in `src/detect/extra.ts`). Every rule states only what an official page says, has `limitations`, a confidence cap and a source. The sandbox test still passes.
+- Tests: `test/detect-rules-t27.test.ts`, `test/detect-config-dir.test.ts`, positive and negative cases for each rule. An undeclared name or a bare parameter is an UNPROVEN site, not a finding.
+
+## T28 DONE 2026-11-28: Recipes for the util.is* helpers
+- Acceptance: two new recipes, `nexus.util-is-buffer` (to `Buffer.isBuffer`) and `nexus.util-is-typeof` (isBoolean, isNumber, isString, isSymbol, isFunction, isNull, isUndefined, isNullOrUndefined, isObject, isPrimitive). Seven recipes in total. Binding-aware: a local `util`, `Buffer` or `undefined` is never rewritten. A rewrite is SAFE only when the operand is side-effect free (and, for the forms that read it twice, a bare name or `this`); anything else is REVIEW with a reason. Comments and formatting inside the call survive (the operand text is never re-printed). `isDate`, `isRegExp`, `isError` and `process.assert` are not rewritten (D27 to D29).
+- Tests: `test/util-is-buffer.test.ts`, `test/util-is-typeof.test.ts` (including a test that runs the removed helper's definition against the new expression on the same values), and the shared harness lookalikes in `test/recipe-harness.ts`.
+
+## T29 DONE 2026-11-28: Opt-in runtime configuration recipe
+- Acceptance: `nexus bump-runtime <dir>` moves a plain Node major literal to 24 in Dockerfile (official `node:` image tags only), `.nvmrc`, `.node-version`, `.tool-versions`, `package.json` engines.node and GitHub Actions `setup-node`. Dry run by default; `--write` needs a clean git tree (or `--force`); `--check` exits 1 when edits would be made; `--pin 24.x.y` is the only way an exact version is rewritten. A digest, a variable, an expression, a matrix list or a complex range is REVIEW and left unchanged. Edits are verified outside their ranges, JSON and YAML must still parse, writes are atomic with rollback. A glibc/alpine note is printed for image changes.
+- Tests: `test/bump-runtime.test.ts` (32 tests).
+
+## T30 DONE 2026-11-28: Dependency compatibility database
+- Acceptance: `data/dependency-compat.json` (200 records, evidence date 2026-11-28) is validated by a zod schema and used by `nexus deps --target 24`. Verdicts, guards, vendor-evidence rule, staleness 30/90/180 and the options `--compat-file`, `--today`, `--strict`, `--fail-on` are in `docs/DEPENDENCY-COMPAT.md`. `NATIVE_HINTS` grew from 24 to 51 names. The 35 examples of `watchlist-patterns.md` give the same verdicts. Sources: `docs/DEPENDENCY-SOURCES.md`.
+- Tests: `test/dependency-compat.test.ts` (76 tests), `test/deps.test.ts` (unchanged and passing).
+
+## T31 DONE 2026-11-28: Ops kit, service fixtures, CLAUDE.md, packaging
+- Acceptance: `ops/` holds the Claude Code kit from research (hooks, settings example, one runbook for each of Node 14, 16, 18, 20 and 22 to 24, prompts, templates, `OPEN-QUESTIONS.md`) with `CONFIRMED-FACTS.md` kept as researched. Five synthetic service fixtures are in `test/fixtures-services/` and a test runs NEXUS on them and asserts the numbers in each `EXPECTED.md`. Where the engine differed from the draft numbers, the engine was right and the file records why (section 0 of each `EXPECTED.md`). `CLAUDE.md` exists at the repository root and is identical to the kit template. `ops/` is included in the npm package and the portable bundle; the fixtures are not (D37).
+- Tests: `test/fixtures-services.test.ts` (24 tests), `test/ops-kit.test.ts` (15 tests), and the package smoke test in `scripts/verify.mjs`, which now checks that the packed package and the bundle contain `data/dependency-compat.json` and `ops/`.

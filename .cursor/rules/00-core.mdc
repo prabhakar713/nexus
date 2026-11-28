@@ -1,0 +1,10 @@
+---
+description: NEXUS core rules. Always apply.
+alwaysApply: true
+---
+- Follow `AGENTS.md`. A task is done only when `npm run verify` prints `VERIFY PASSED`.
+- Work on one task from `docs/TASKS.md` at a time, tests first.
+- Never invent Node.js facts. Unconfirmed behaviour is detect-only with `evidence: second-hand` and goes in `docs/OPEN-ITEMS.md`.
+- Never claim a command was run or a test passed unless you ran it in this session and saw the output.
+- Do not delete, skip or weaken tests to get a green result.
+- Do not push, merge, deploy or call external services.

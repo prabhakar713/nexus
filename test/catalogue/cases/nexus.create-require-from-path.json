@@ -1,0 +1,61 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.create-require-from-path",
+  "title": "module.createRequireFromPath(abs) -> module.createRequire(abs)",
+  "class": "SAFE",
+  "status": "NEW",
+  "priority": "P2",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "createRequire exists since Node 12.2",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "namespace call with an absolute-path literal argument or __filename",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const Module = require('module');\nconst r = Module.createRequireFromPath(__filename);\nconst r2 = Module.createRequireFromPath('/srv/app/');\n",
+      "output": "const Module = require('module');\nconst r = Module.createRequire(__filename);\nconst r2 = Module.createRequire('/srv/app/');\n",
+      "edits": 2,
+      "note": "Removed in Node 16. Applies at the 14 -> 16 hop; createRequire exists since Node 12.2."
+    },
+    {
+      "name": "argument not provably an absolute path stays REVIEW (createRequire throws on a relative path, createRequireFromPath resolved it)",
+      "file": "b.js",
+      "kind": "unchanged",
+      "input": "const Module = require('module');\nModule.createRequireFromPath(dir);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "named import stays REVIEW",
+      "file": "c.mjs",
+      "kind": "unchanged",
+      "input": "import { createRequireFromPath } from 'module';\ncreateRequireFromPath(import.meta.filename);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "named-import"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "other createRequire",
+      "file": "l1.js",
+      "source": "const m = { createRequireFromPath() {} };\nm.createRequireFromPath(__filename);\n",
+      "why": "local object"
+    }
+  ]
+}

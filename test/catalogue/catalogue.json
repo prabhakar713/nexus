@@ -1,0 +1,2901 @@
+{
+  "generated": "recipes/build.mjs",
+  "frequencyIsJudgement": true,
+  "scoring": "score = severityWeight x frequencyWeight; severity B,S,M=4 W=2 A=1; frequency H=3 M=2 L=1; P0>=12 P1>=8 P2>=4 P3<4",
+  "entries": [
+    {
+      "rank": 1,
+      "id": "nexus.util-is-buffer",
+      "title": "util.isBuffer(x) -> Buffer.isBuffer(x)",
+      "class": "SAFE",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P0",
+      "score": 12,
+      "severity": "B",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: stream/body handling code in HTTP services commonly checks isBuffer; the matrix ranked it P0 (research/coverage CM-038).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0046",
+      "breaksWhen": "removed in Node 23",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0046"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "SOURCE read this run: https://github.com/nodejs/node/blob/v14.21.3/lib/util.js (isBuffer is Buffer.isBuffer)",
+        "EXECUTED this run: experiments/e5-pairs.mjs + e5-run.cjs, 63 before/after expression pairs x 30 values on Node 16.20.2, 18.20.8, 20.20.2, 22.23.5: 0 differences; 3 deliberately unsafe control rewrites were flagged"
+      ],
+      "before": "util.isBuffer(chunk)",
+      "after": "Buffer.isBuffer(chunk)",
+      "safeWhen": [
+        "util binding proven",
+        "one argument",
+        "the identifier `Buffer` is not declared in the file (no safe-buffer, no local shadow) and resolves to the global"
+      ],
+      "staysReviewOrDetectWhen": [
+        "file declares its own Buffer (`const Buffer = require(\"safe-buffer\").Buffer`)",
+        "destructured / inline require"
+      ],
+      "lookalikeNegatives": [
+        "local util",
+        "Buffer.isBuffer already"
+      ],
+      "idempotency": "No util.isBuffer remains; second run no-op (executed).",
+      "languageNotes": "ESM: `Buffer` is a global in ESM too; no import needed. TS: needs @types/node (present in every Node project).",
+      "size": "S",
+      "outputFloor": "none",
+      "prototype": true,
+      "caseFile": "cases/nexus.util-is-buffer.json",
+      "note": "Implemented in nexus/src/recipes/util-is-buffer.ts while this study ran (header read). Cases here are extra tests."
+    },
+    {
+      "rank": 2,
+      "id": "nexus.util-is-object",
+      "title": "util.isObject(x) -> x !== null && typeof x === \"object\"; util.isPrimitive(x) -> Object(x) !== x",
+      "class": "SAFE",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P0",
+      "score": 12,
+      "severity": "B",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: isObject is the most used of the removed predicates in 14-era code (options parsing, deep-merge, serialisers).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0053, DEP0054",
+      "breaksWhen": "removed in Node 23",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0053",
+        "https://nodejs.org/api/deprecations.html#DEP0054"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "SOURCE read this run: https://github.com/nodejs/node/blob/v14.21.3/lib/util.js",
+        "EXECUTED this run: experiments/e5-pairs.mjs + e5-run.cjs, 63 before/after expression pairs x 30 values on Node 16.20.2, 18.20.8, 20.20.2, 22.23.5: 0 differences; 3 deliberately unsafe control rewrites were flagged",
+        "EXECUTED this run: experiments/e2.out: the DEP0053 text `x && typeof x === \"object\"` returns the falsy operand (0, \"\", NaN, undefined) instead of false; util.isObject returns a strict boolean"
+      ],
+      "before": "const ok = util.isObject(v);",
+      "after": "const ok = v !== null && typeof v === 'object';",
+      "safeWhen": [
+        "isObject: the replacement `x !== null && typeof x === \"object\"` reads the operand twice, so the operand must be an identifier or `this` (a call or getter would run twice)",
+        "parenthesise like a logical expression: `a && util.isObject(b)` needs none, `!util.isObject(b)` needs them",
+        "isPrimitive: `Object` must not be declared in the file",
+        "result must keep boolean type (that is why the DEP0053 text is REJECTED)"
+      ],
+      "staysReviewOrDetectWhen": [
+        "member operand (`req.body`) or call operand (double evaluation)",
+        "file declares Object",
+        "destructured / inline require"
+      ],
+      "lookalikeNegatives": [
+        "lodash.isObject (true for functions: different)",
+        "local util object"
+      ],
+      "idempotency": "Rewritten code contains no util.isObject; a second run is a no-op (executed).",
+      "languageNotes": "TS: the narrowing behaviour of `v !== null && typeof v === \"object\"` equals the TS type guard idiom; util.isObject had no type predicate, so no type change is introduced.",
+      "size": "S",
+      "outputFloor": "none",
+      "prototype": true,
+      "caseFile": "cases/nexus.util-is-object.json",
+      "note": "Implemented by the NEXUS agent in nexus/src/recipes/util-is-typeof.ts + util-family.ts while this study ran (read, not executed: nexus/dist has no build of it). Same replacement shapes as this entry. Differences found by reading it: (a) it has an undeclared-operand rule (typeof of an undeclared name does not throw, util.isX(name) throws ReferenceError) which this study initially missed: the prototype now adopts it; (b) its isPrimitive replacement `x === null || (typeof x !== \"object\" && typeof x !== \"function\")` is the Node implementation itself and needs no shadowed-Object check: prefer it over `Object(x) !== x`; (c) it sends non-trivial operands to REVIEW instead of parenthesising them. This entry stays for the ranking, the extra cases (usable as additional tests) and the executed equivalence evidence (e5)."
+    },
+    {
+      "rank": 3,
+      "id": "nexus.util-is-typeof",
+      "title": "util.isBoolean/isFunction/isNumber/isString/isSymbol(x) -> typeof x === \"...\"",
+      "class": "SAFE",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P0",
+      "score": 12,
+      "severity": "B",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: these helpers were idiomatic in code written 2014-2017 and long-lived bank services still carry them; they are removed on 24 (executed: absent on v24.22.3, present on 22.23.5).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0045, DEP0049, DEP0052, DEP0056, DEP0057 (and isUndefined DEP0058 in nexus.util-is-nullish)",
+      "breaksWhen": "removed in Node 23; calling them on 24 throws TypeError (util.isString is not a function)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0045",
+        "https://nodejs.org/api/deprecations.html#DEP0049",
+        "https://nodejs.org/api/deprecations.html#DEP0056",
+        "https://nodejs.org/api/deprecations.html#DEP0057"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: absence on v24.22.3 and presence on 16/18/20/22: experiments/timeline.md",
+        "EXECUTED this run: experiments/e5-pairs.mjs + e5-run.cjs, 63 before/after expression pairs x 30 values on Node 16.20.2, 18.20.8, 20.20.2, 22.23.5: 0 differences; 3 deliberately unsafe control rewrites were flagged"
+      ],
+      "before": "if (util.isString(name)) { ... }\nconst bad = !util.isBoolean(flag);",
+      "after": "if (typeof name === 'string') { ... }\nconst bad = !(typeof flag === 'boolean');",
+      "safeWhen": [
+        "`util` proven to be the Node util module by binding (import/require/alias; not a local object or ./util)",
+        "exactly one non-spread argument",
+        "parenthesise by parent context: no parentheses under `if (...)`, `&&`, `||`, `?:` condition, assignment RHS, return, call argument, property value, array element; parentheses everywhere else (e.g. under `!`, `+`, `===`)",
+        "a non-trivial argument (`a || b`, assignments) is parenthesised under typeof; identifiers, member chains, calls and await are not",
+        "named-import specifiers are removed only when every use of the import was rewritten (no value uses)"
+      ],
+      "staysReviewOrDetectWhen": [
+        "destructured `const { isString } = require(\"util\")`: needs binding surgery",
+        "`require(\"util\").isString(x)` inline form",
+        "argument count != 1 or spread",
+        "named import also used as a value (`arr.filter(isString)`)",
+        "the util binding is not proven (UNPROVEN, never rewritten)"
+      ],
+      "lookalikeNegatives": [
+        "local object named util",
+        "require(\"./util\")",
+        "lodash.isString",
+        "parameter shadowing the import",
+        "name only in a string or comment"
+      ],
+      "idempotency": "After the rewrite no util.isX call remains, so a second run finds nothing (executed by run-cases.mjs on every case).",
+      "languageNotes": "Works on .js/.cjs/.mjs/.ts/.tsx the same. Type annotations are untouched. A namespace import left unused may trip noUnusedLocals: see the shared `unused-builtin-import` cleanup in FRAMEWORK-EXTENSIONS.md.",
+      "size": "S: ~90 LOC shared helper + 10 LOC per predicate (prototype: 25 LOC).",
+      "outputFloor": "none (typeof exists everywhere)",
+      "prototype": true,
+      "caseFile": "cases/nexus.util-is-typeof.json",
+      "note": "Implemented by the NEXUS agent in nexus/src/recipes/util-is-typeof.ts + util-family.ts while this study ran (read, not executed: nexus/dist has no build of it). Same replacement shapes as this entry. Differences found by reading it: (a) it has an undeclared-operand rule (typeof of an undeclared name does not throw, util.isX(name) throws ReferenceError) which this study initially missed: the prototype now adopts it; (b) its isPrimitive replacement `x === null || (typeof x !== \"object\" && typeof x !== \"function\")` is the Node implementation itself and needs no shadowed-Object check: prefer it over `Object(x) !== x`; (c) it sends non-trivial operands to REVIEW instead of parenthesising them. This entry stays for the ranking, the extra cases (usable as additional tests) and the executed equivalence evidence (e5)."
+    },
+    {
+      "rank": 4,
+      "id": "nexus.cfg.container-node-tag",
+      "title": "FROM node:<old> in Dockerfile / docker-compose / .gitlab-ci.yml / bitbucket-pipelines -> node:24",
+      "class": "SAFE",
+      "area": "config",
+      "status": "EXTEND",
+      "priority": "P0",
+      "score": 12,
+      "severity": "M",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: every containerised service has a base image; it is the single change that actually moves the runtime.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "n/a",
+      "breaksWhen": "runtime stays old otherwise",
+      "officialSources": [
+        "https://hub.docker.com/_/node",
+        "official page reachable (HTTP 200, 2026-11-28): https://hub.docker.com/_/node"
+      ],
+      "evidence": [
+        "Image tag availability (e.g. node:24-bullseye) was NOT verified: only the Docker Hub page is reachable",
+        "EXECUTED this run: run-cases.mjs: multi-stage, ARG, --platform, COPY --from, compose, CRLF, digest, private registry"
+      ],
+      "before": "FROM node:18-alpine",
+      "after": "FROM node:24-alpine",
+      "safeWhen": [
+        "image is exactly the official `node` (optionally docker.io/ or library/ prefix)",
+        "tag is a plain major or x-range with an empty suffix or one of `alpine`, `slim`, `bookworm`, `bookworm-slim`",
+        "ARG NODE_VERSION default is edited when the FROM uses `node:${ARG}` with a safe suffix",
+        "exact tags (18.19.1) only with an approved pin"
+      ],
+      "staysReviewOrDetectWhen": [
+        "digest-pinned images",
+        "private registry / bank base images (`registry.bank.local/base/node:18`)",
+        "distro suffix (buster/bullseye/ubuntu) or alpine version pins (`alpine3.18`): image existence for 24 not verified",
+        "ARG without default in the file"
+      ],
+      "lookalikeNegatives": [
+        "nginx:18",
+        "acme/mynode:18"
+      ],
+      "idempotency": "Tag already >= target is skipped (executed).",
+      "languageNotes": "n/a",
+      "size": "S-M (prototype 60 LOC)",
+      "outputFloor": "n/a",
+      "prototype": true,
+      "caseFile": "cases/nexus.cfg.container-node-tag.json",
+      "note": "Also routed: .gitlab-ci.yml `image:`, bitbucket-pipelines.yml `image:`, k8s manifests are NOT routed (detect only). T29 already rewrites `FROM node:<major>[-slim|-alpine|-bookworm|-bookworm-slim]` and marks digest / variable / os-specific tags REVIEW. Delta here: `ARG NODE_VERSION=` defaults behind `FROM node:${ARG}`, `COPY --from=node:<tag>`, and the image: key in docker-compose, .gitlab-ci.yml and bitbucket-pipelines.yml."
+    },
+    {
+      "rank": 5,
+      "id": "nexus.cfg.engines-node",
+      "title": "package.json engines.node -> >=24 (after validate passes)",
+      "class": "SAFE",
+      "area": "config",
+      "status": "EXTEND",
+      "priority": "P0",
+      "score": 12,
+      "severity": "M",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: engines.node is present in most bank packages and drives npm `engine-strict`.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "n/a",
+      "breaksWhen": "if left, consumers on Node 24 may warn or fail with engine-strict",
+      "officialSources": [
+        "https://docs.npmjs.com/cli/v10/configuring-npm/package-json#engines"
+      ],
+      "evidence": [
+        "EXECUTED this run: earlier this run: editing engines.node keeps `npm ci` green (experiments/e13-npmci.sh + e13-out.txt (npm 11.19.1: engines edit ok, dependency edit FAIL)); editing a dependency spec makes it fail",
+        "EXECUTED this run: run-cases.mjs: caret ranges, upper bounds, CRLF, tabs"
+      ],
+      "before": "\"node\": \"^18.17.0 || ^20.5.0\"",
+      "after": "\"node\": \">=24\"",
+      "safeWhen": [
+        "stage is `final` (validate passed on the target runtime)",
+        "the whole range is below 24 or has no upper bound; the edit replaces only the string content with `>=24`"
+      ],
+      "staysReviewOrDetectWhen": [
+        "range with an upper bound that reaches 24 (`<26`)",
+        "unparseable range",
+        "any stage before `final`"
+      ],
+      "lookalikeNegatives": [
+        "engines.npm only",
+        "a dependency named engines"
+      ],
+      "idempotency": ">=24 is skipped (executed).",
+      "languageNotes": "JSON via TypeScript JSON parser ranges; CRLF/tabs preserved (executed).",
+      "size": "S (prototype 20 LOC)",
+      "outputFloor": "n/a",
+      "prototype": true,
+      "caseFile": "cases/nexus.cfg.engines-node.json",
+      "note": "T29 already handles engines.node as >=N, N, N.x, ^N. Delta here: `||` alternations and ranges that have an upper bound still below 24 (`>=18 <22`), the REVIEW rule for upper bounds reaching 24, and the explicit `final`-stage rule."
+    },
+    {
+      "rank": 6,
+      "id": "nexus.cfg.node-version-file",
+      "title": ".nvmrc / .node-version -> approved Node 24",
+      "class": "SAFE",
+      "area": "config",
+      "status": "EXTEND",
+      "priority": "P0",
+      "score": 12,
+      "severity": "M",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: most 14-era services pin the local/CI Node through .nvmrc or .node-version; the scanner already reads them (nexus/src/scanner).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "n/a",
+      "breaksWhen": "wrong runtime is selected locally/CI if not changed",
+      "officialSources": [
+        "https://github.com/nvm-sh/nvm#nvmrc",
+        "https://nodejs.org/en/about/previous-releases"
+      ],
+      "evidence": [
+        "official page reachable (HTTP 200, 2026-11-28): https://nodejs.org/en/about/previous-releases",
+        "EXECUTED this run: experiments of run-cases.mjs: CRLF, BOM, comment lines, codename, exact pin"
+      ],
+      "before": "18\n",
+      "after": "24\n",
+      "safeWhen": [
+        "plain major (`18`, `v18`), x-range, or LTS codename -> target major (or `lts/krypton`)",
+        "exact versions (`v16.20.2`) only when nexus.config.yaml carries the bank-approved exact pin; the exact value is never invented",
+        "only the version token is edited: CRLF, BOM, comment lines, trailing newline preserved",
+        "stage rule: edited in the `final` stage together with the other runtime selectors"
+      ],
+      "staysReviewOrDetectWhen": [
+        "floating aliases (`lts/*`, `node`, `stable`)",
+        "exact version without an approved pin",
+        "unparseable content"
+      ],
+      "lookalikeNegatives": [
+        "not applicable: routed by file name"
+      ],
+      "idempotency": "A file already at target is skipped (executed).",
+      "languageNotes": "n/a",
+      "size": "S (prototype 15 LOC)",
+      "outputFloor": "n/a",
+      "prototype": true,
+      "caseFile": "cases/nexus.cfg.node-version-file.json",
+      "note": "T29 (`nexus bump-runtime`, nexus/src/core/runtime-bump.ts) already rewrites .nvmrc / .node-version majors and, with --pin, exact versions. Delta here: lts/<codename> aliases, comment lines before the version (read from its code: it stops at the first significant line, which would be the comment: not executed), BOM, and the shared routing/pin config."
+    },
+    {
+      "rank": 7,
+      "id": "nexus.suggest.createcipher-evp-helper",
+      "title": "crypto.createCipher/createDecipher(alg, password) -> createCipheriv with a generated MD5 EVP_BytesToKey helper",
+      "class": "REVIEW",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P0",
+      "score": 12,
+      "severity": "B",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: password-based AES with createCipher is the classic 2014-2018 pattern for encrypting config values and tokens; it is REMOVED in Node 22 (executed: absent on 22.23.5 and 24.22.3, present on 20.20.2). This is the single most dangerous removal because encrypted data already at rest must stay readable.",
+      "affectsMajors": "14,16,18,20",
+      "dep": "DEP0106",
+      "breaksWhen": "removed in Node 22: TypeError crypto.createCipher is not a function",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0106"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "EXECUTED this run: experiments/e9-createcipher.cjs: for 7 algorithms x 3 passwords x 3 plaintexts (63 cases) the helper path produces byte-identical ciphertext and decrypts createCipher output on Node 16.20.2, 18.20.8 and 20.20.2",
+        "EXECUTED this run: experiments/e4-evp-openssl.cjs: the key derivation matches `openssl enc -md md5 -nosalt` (the iv column in that output is a parsing artefact; ciphertext equality is the real test)",
+        "nexus detect rule NX-R001 (detect) exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "const c = crypto.createCipher('aes-256-cbc', password);",
+      "after": "const { key, iv } = legacyKeyIv(password, 32, 16);   // generated helper: MD5 EVP_BytesToKey, no salt\nconst c = crypto.createCipheriv('aes-256-cbc', key, iv);",
+      "safeWhen": [
+        "(offered as a PROPOSAL when) the algorithm is a string literal from a known list (key/iv lengths are known), the password is any expression (it is passed through)",
+        "NEXUS appends the helper once per file (or imports a shared one if the service has a configured shared module) and shows the diff"
+      ],
+      "staysReviewOrDetectWhen": [
+        "ALWAYS a human decision: the helper keeps a weak KDF (MD5, one round, no salt) and, because createCipher derived the IV from the password, the same password always yields the same IV: ciphertexts of equal plaintext are equal. Compatibility is preserved (verified); security is not improved",
+        "algorithm not a literal -> detect only",
+        "GCM/CCM/OCB ciphers: createCipher never supported them"
+      ],
+      "lookalikeNegatives": [
+        "createCipheriv already",
+        "a local object named crypto"
+      ],
+      "idempotency": "After the rewrite no createCipher remains; the helper is added only if absent.",
+      "languageNotes": "CJS/ESM/TS: the helper is plain code; in TS it needs `Buffer` types only.",
+      "size": "M (helper text + key/iv length table + insertion point)",
+      "outputFloor": "none (createCipheriv exists on all)",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.createcipher-evp-helper.json",
+      "note": ""
+    },
+    {
+      "rank": 8,
+      "id": "nexus.suggest.dns-result-order",
+      "title": "Add --dns-result-order=ipv4first (or dns.setDefaultResultOrder) when the service connects to \"localhost\" / IPv4-only listeners",
+      "class": "REVIEW",
+      "area": "config",
+      "status": "NEW",
+      "priority": "P0",
+      "score": 12,
+      "severity": "S",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: very common 16 -> 18 surprise: `localhost` can resolve to ::1 first while the dependency listens on 127.0.0.1 only (ECONNREFUSED). Default is `verbatim` on 18/22/24 (executed).",
+      "affectsMajors": "14,16",
+      "dep": "n/a",
+      "breaksWhen": "ECONNREFUSED / connection failures to IPv4-only localhost listeners",
+      "officialSources": [
+        "https://nodejs.org/api/dns.html#dnssetdefaultresultorderorder",
+        "https://nodejs.org/api/cli.html"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/e8-out.jsonl: dns.getDefaultResultOrder() is \"verbatim\" on 18.20.8, 22.23.5, 24.22.3; function absent on 16.20.2",
+        "EXECUTED this run: experiments/flags.out: --dns-result-order=ipv4first accepted on 24",
+        "nexus detect rule NX-R033 (detect) exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "(none)",
+      "after": "NODE_OPTIONS=--dns-result-order=ipv4first  (or dns.setDefaultResultOrder(\"ipv4first\") at start-up)",
+      "safeWhen": [
+        "(proposal offered when) code or config contains a `localhost` literal host and no family/order option"
+      ],
+      "staysReviewOrDetectWhen": [
+        "a decision: the better fix is listening on both stacks or using 127.0.0.1 explicitly; changing order process-wide affects every connection"
+      ],
+      "lookalikeNegatives": [
+        "hosts that are real DNS names"
+      ],
+      "idempotency": "Proposal not repeated once the flag/call exists.",
+      "languageNotes": "n/a",
+      "size": "S",
+      "outputFloor": "setDefaultResultOrder: 16.4 / 17.0 (second-hand)",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.dns-result-order.json",
+      "note": ""
+    },
+    {
+      "rank": 9,
+      "id": "nexus.suggest.types-node-bump",
+      "title": "@types/node -> major 24: NEXUS prints the exact command and a compile check, it never edits dependency specs or the lockfile",
+      "class": "REVIEW",
+      "area": "config",
+      "status": "NEW",
+      "priority": "P0",
+      "score": 12,
+      "severity": "M",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: every TypeScript service pins @types/node to its runtime major; newer API types (Dirent.parentPath, util.styleText) need it.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "n/a",
+      "breaksWhen": "type errors after code rewrites that use newer APIs",
+      "officialSources": [
+        "https://www.npmjs.com/package/@types/node"
+      ],
+      "evidence": [
+        "EXECUTED this run: earlier this run: editing a dependency spec makes `npm ci` fail (lockfile mismatch); editing engines does not",
+        "LEAP registry carrying @types/node@24 NOT verified"
+      ],
+      "before": "\"@types/node\": \"^14.18.0\"",
+      "after": "(command) npm install --save-dev @types/node@24 --registry <LEAP>  # then npm run build",
+      "safeWhen": [
+        "(proposal offered when) package.json devDependencies has @types/node with a major below the target"
+      ],
+      "staysReviewOrDetectWhen": [
+        "ALWAYS a command, never an edit: changing a spec desynchronises package-lock.json and `npm ci` fails"
+      ],
+      "lookalikeNegatives": [
+        "@types/node-fetch",
+        "@types/nodemailer"
+      ],
+      "idempotency": "n/a",
+      "languageNotes": "TS only.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.types-node-bump.json",
+      "note": ""
+    },
+    {
+      "rank": 10,
+      "id": "nexus.detect.async-context",
+      "title": "AsyncLocalStorage / async_hooks / executionAsyncResource (correlation-ID and APM propagation)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P0",
+      "score": 12,
+      "severity": "S",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: banks propagate correlation IDs through ALS or cls-hooked; internals changed across 16 -> 24 (24 uses AsyncContextFrame by default: second-hand).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "n/a",
+      "breaksWhen": "lost/mixed context under load: silent",
+      "officialSources": [
+        "https://nodejs.org/api/async_context.html"
+      ],
+      "evidence": [
+        "nexus detect rule NX-R036 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)",
+        "AsyncContextFrame default in 24 NOT verified"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "a local class named AsyncResource"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.async-context.json",
+      "note": ""
+    },
+    {
+      "rank": 11,
+      "id": "nexus.detect.http-global-agent-keepalive",
+      "title": "http.globalAgent keepAlive default flipped to true in Node 19+ (ECONNRESET against short idle timeouts)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P0",
+      "score": 12,
+      "severity": "S",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: matrix CM-026 P1. Executed: globalAgent.keepAlive false on 16.20.2/18.20.8, true on 22.23.5/24.22.3; server requestTimeout default 0 on 16, 300000 on 18+.",
+      "affectsMajors": "14,16,18",
+      "dep": "n/a",
+      "breaksWhen": "intermittent ECONNRESET when the upstream closes idle sockets sooner than the client reuses them",
+      "officialSources": [
+        "https://nodejs.org/api/http.html"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/e8-out.jsonl",
+        "effect on a given upstream is NOT knowable statically"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "fix is a design choice: explicit agent with keepAlive timeout below the upstream idle timeout, or retry"
+      ],
+      "lookalikeNegatives": [
+        "requests with an explicit agent"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.http-global-agent-keepalive.json",
+      "note": ""
+    },
+    {
+      "rank": 12,
+      "id": "nexus.detect.json-parse-message-assertions",
+      "title": "Tests/code that match V8 JSON.parse error text (\"Unexpected token u in JSON at position 0\")",
+      "class": "DETECT",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P0",
+      "score": 12,
+      "severity": "S",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: 14-era Jest/Mocha suites commonly assert on the message string of a parse failure. Executed: the message changes between Node 18 (\"Unexpected token u in JSON at position 0\") and 22 (\"\\\"undefined\\\" is not valid JSON\").",
+      "affectsMajors": "14,16,18",
+      "dep": "n/a (V8 change)",
+      "breaksWhen": "tests fail on message text; production code that branches on the message breaks silently",
+      "officialSources": [
+        "https://nodejs.org/api/errors.html"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/e8-out.jsonl: JSON.parse messages on 16.20.2, 18.20.8, 22.23.5, 24.22.3"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no safe rewrite: assert on error type/code instead; message text differs per V8 version"
+      ],
+      "lookalikeNegatives": [
+        "assertions on custom error messages"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Test files only.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.json-parse-message-assertions.json",
+      "note": ""
+    },
+    {
+      "rank": 13,
+      "id": "nexus.detect.tls-options",
+      "title": "TLS minVersion / secureProtocol / ciphers / rejectUnauthorized settings",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P0",
+      "score": 12,
+      "severity": "S",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: banking services set TLS options explicitly; defaults changed (TLS 1.2 minimum since 12, 1.0/1.1 gone under OpenSSL 3 security level).",
+      "affectsMajors": "14,16",
+      "dep": "n/a",
+      "breaksWhen": "handshake failures against legacy peers",
+      "officialSources": [
+        "https://nodejs.org/api/tls.html"
+      ],
+      "evidence": [
+        "nexus detect rule NX-R042 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)",
+        "TLS legacy protocol behaviour NOT executed"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "options object unrelated to tls"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.tls-options.json",
+      "note": ""
+    },
+    {
+      "rank": 14,
+      "id": "nexus.detect.weak-crypto-openssl3",
+      "title": "Algorithms and key sizes OpenSSL 3 rejects (md4, rc4, des, <2048-bit RSA/DH, legacy PFX)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P0",
+      "score": 12,
+      "severity": "S",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: matrix CM-008/CM-024 P0. Appears on 16 -> 18 (OpenSSL 3).",
+      "affectsMajors": "14,16",
+      "dep": "n/a",
+      "breaksWhen": "ERR_OSSL_EVP_UNSUPPORTED / \"digital envelope routines::unsupported\"",
+      "officialSources": [
+        "https://nodejs.org/api/crypto.html"
+      ],
+      "evidence": [
+        "nexus detect rule NX-R035 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)",
+        "EXECUTED this run: experiments/e3-out-16.json vs e3-out-24.json: md4, whirlpool, des-ecb/des-cbc, bf-cbc ... succeed on Node 16.20.2 and fail with ERR_OSSL_EVP_UNSUPPORTED on 24.22.3",
+        "scanner flags certificates/keys in the repo (matrix CM-008)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "replacing an algorithm changes data at rest and interoperability: human decision"
+      ],
+      "lookalikeNegatives": [
+        "createHash(\"sha256\")"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.weak-crypto-openssl3.json",
+      "note": ""
+    },
+    {
+      "rank": 15,
+      "id": "nexus.detect.unhandled-rejections",
+      "title": "Unhandled promise rejection crashes the process (default since Node 15)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P0",
+      "score": 12,
+      "severity": "S",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: 14 only warns; 15+ exits with code 1 (second-hand: Node 15 release notes). Fire-and-forget promises, missing .catch and async event handlers are common in 14-era services. The crash happens at runtime, not at start-up, so tests miss it.",
+      "affectsMajors": "14",
+      "dep": "DEP0018",
+      "breaksWhen": "process exits on the first unhandled rejection",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0018",
+        "https://nodejs.org/en/blog/release/v15.0.0"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "default-mode change from Node 15 release notes: URL reachable, content second-hand"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "floating promises cannot be proven by binding alone; with the TS checker, `@typescript-eslint/no-floating-promises`-style analysis can list candidates",
+        "a rewrite (adding .catch or a global handler) changes failure behaviour"
+      ],
+      "lookalikeNegatives": [
+        "awaited promises"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.unhandled-rejections.json",
+      "note": ""
+    },
+    {
+      "rank": 16,
+      "id": "nexus.detect.ci-and-runtime-selectors",
+      "title": "Runtime selectors NEXUS cannot safely rewrite: Jenkinsfile tool names, k8s manifests, PM2 interpreter, systemd ExecStart, nvm calls in scripts, glibc-limited base images",
+      "class": "DETECT",
+      "area": "config",
+      "status": "EXISTS",
+      "priority": "P0",
+      "score": 12,
+      "severity": "M",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: matrix CM-005/CM-071. In a bank these live in shared Jenkins libraries and platform repos outside the service repo.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "n/a",
+      "breaksWhen": "service keeps running (or building) on the old Node",
+      "officialSources": [
+        "https://nodejs.org/en/download"
+      ],
+      "evidence": [
+        "Jenkins/K8s/PM2/systemd/Amazon Linux glibc behaviour NOT verified; scanner part exists (matrix CM-005, CM-071)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "tool names and shared pipelines are bank-specific: NEXUS lists the file and line and the exact string to change"
+      ],
+      "lookalikeNegatives": [
+        "Jenkinsfile without a node tool"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.ci-and-runtime-selectors.json",
+      "note": ""
+    },
+    {
+      "rank": 17,
+      "id": "nexus.detect.native-addons-and-deps",
+      "title": "Dependencies that block Node 24: native addons, install scripts, engines excluding 24, lockfile v1",
+      "class": "DETECT",
+      "area": "config",
+      "status": "EXISTS",
+      "priority": "P0",
+      "score": 12,
+      "severity": "M",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: the dependency graph, not the source code, is the usual blocker for 14-era services (bcrypt, node-sass, sharp, grpc, old oracledb). Matrix CM-007.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "n/a",
+      "breaksWhen": "npm ci / node-gyp rebuild failures; prebuilt binaries missing for 24",
+      "officialSources": [
+        "https://nodejs.org/api/addons.html"
+      ],
+      "evidence": [
+        "LEAP registry content NOT verified",
+        "scanner part exists (matrix CM-007)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "NEXUS never bumps dependency specs: it names the package and the first major known to support 24 from the knowledge base; the dev updates through LEAP"
+      ],
+      "lookalikeNegatives": [
+        "pure-JS packages with similar names"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.native-addons-and-deps.json",
+      "note": ""
+    },
+    {
+      "rank": 18,
+      "id": "nexus.detect.npm-and-test-tooling",
+      "title": "Tooling that breaks on newer Node while the app code is fine: old Jest/ts-node/mocha/webpack 4, npm 11 lockfile strictness",
+      "class": "DETECT",
+      "area": "config",
+      "status": "NEW",
+      "priority": "P0",
+      "score": 12,
+      "severity": "M",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: test runners and bundlers from the Node 14 era are a common first failure; CM-084 \"mocha to node:test\" is explicitly NOT proposed (rewrites the test suite).",
+      "affectsMajors": "14,16,18",
+      "dep": "n/a",
+      "breaksWhen": "tests/build fail before any code runs",
+      "officialSources": [
+        "https://nodejs.org/api/cli.html"
+      ],
+      "evidence": [
+        "specific tool/version breakage on Node 24 NOT verified: only the dependency fingerprint is reported"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "NEXUS reports package name and version range only; versions that work with 24 come from the LEAP-approved knowledge base"
+      ],
+      "lookalikeNegatives": [
+        "jest 29+"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.npm-and-test-tooling.json",
+      "note": ""
+    },
+    {
+      "rank": 19,
+      "id": "nexus.cfg.node-flags",
+      "title": "Node CLI flags that crash Node 24: remove dead flags, rename --experimental-permission",
+      "class": "SAFE",
+      "area": "config",
+      "status": "NEW",
+      "priority": "P1",
+      "score": 8,
+      "severity": "B",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: the crash-on-start flags are rare individually, but one bad flag in an npm script, Dockerfile CMD or PM2 file takes the whole service down at start-up (executed on 24: exit 9).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0165 (trace-atomics-wait) and V8 flag removals",
+      "breaksWhen": "node exits 9 \"bad option\" on 24 (executed)",
+      "officialSources": [
+        "https://nodejs.org/api/cli.html",
+        "https://nodejs.org/api/deprecations.html#DEP0165"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/flags.out: exit codes of 50 flags on v24.22.3, CLI and NODE_OPTIONS",
+        "official page reachable (HTTP 200, 2026-11-28): https://nodejs.org/api/cli.html"
+      ],
+      "before": "\"node --trace-atomics-wait server.js\"",
+      "after": "\"node server.js\"",
+      "safeWhen": [
+        "removal list (exit 9 on 24, executed): --trace-atomics-wait (diagnostics only), --harmony-top-level-await, --harmony-weak-refs (both features are on by default)",
+        "rename: --experimental-permission -> --permission (24 accepts the new name, rejects the old: executed)",
+        "token is whitespace-delimited in an npm script string or a Dockerfile CMD/ENTRYPOINT/RUN/ENV line, or a quoted element of an exec-form array"
+      ],
+      "staysReviewOrDetectWhen": [
+        "flags that crash 24 but whose removal CHANGES behaviour (--no-experimental-fetch, --no-experimental-global-*, --experimental-policy, --experimental-network-imports, --experimental-default-type, --harmony-import-assertions)",
+        "flags that 24 accepts but that hide a real problem: --openssl-legacy-provider, --tls-min-v1.0/1.1, --insecure-http-parser, --experimental-specifier-resolution, --es-module-specifier-resolution (accepted on 24, ineffective since 19: extensionless ESM imports then fail), --loader/--experimental-loader"
+      ],
+      "lookalikeNegatives": [
+        "flag names in prose"
+      ],
+      "idempotency": "Second run finds no flag (executed).",
+      "languageNotes": "n/a (scripts/Dockerfile)",
+      "size": "M (prototype 50 LOC)",
+      "outputFloor": "--permission needs Node >= 22.13 (second-hand); rename applies at the final stage only",
+      "prototype": true,
+      "caseFile": "cases/nexus.cfg.node-flags.json",
+      "note": ""
+    },
+    {
+      "rank": 20,
+      "id": "nexus.util-extend-v2",
+      "title": "util._extend(target, { one: prop }) -> Object.assign (REPLACES the existing multi-property rewrite)",
+      "class": "SAFE",
+      "area": "code",
+      "status": "AMEND",
+      "priority": "P1",
+      "score": 8,
+      "severity": "S",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: util._extend is common in config-merging code, but this entry is about NOT breaking behaviour when rewriting it.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0060",
+      "breaksWhen": "still present on 24 (executed), runtime-deprecated; the AMEND exists to stop the current recipe changing behaviour",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0060"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/e2.out on Node 24: util._extend({}, {x:1,y:2,z:3}) yields keys [z,y,x] (it copies in REVERSE order) while Object.assign yields [x,y,z], so JSON.stringify output differs; symbol-keyed properties are NOT copied by _extend (0 vs 1); a string source gives {} vs {0:a,1:b,2:c}; a single plain property gives identical objects",
+        "SOURCE: https://github.com/nodejs/node/blob/v22.12.0/lib/internal/util.js (_extend uses ObjectKeys + a loop)"
+      ],
+      "before": "util._extend(opts, { retries: 3 });",
+      "after": "Object.assign(opts, { retries: 3 });",
+      "safeWhen": [
+        "source is an object literal with EXACTLY ONE plain (non-spread, non-computed, non-getter) property",
+        "util binding proven; two arguments"
+      ],
+      "staysReviewOrDetectWhen": [
+        "literal with two or more properties (_extend assigns keys in reverse order: executed)",
+        "non-literal source (a string or array source behaves differently: executed for strings; symbol keys are dropped by _extend)",
+        "spread or computed keys"
+      ],
+      "lookalikeNegatives": [
+        "Object.assign",
+        "underscore _.extend"
+      ],
+      "idempotency": "Second run has no util._extend (executed).",
+      "languageNotes": "Identical.",
+      "size": "S (edit the existing recipe: add the one-property precondition).",
+      "outputFloor": "none",
+      "prototype": true,
+      "caseFile": "cases/nexus.util-extend-v2.json",
+      "note": "FINDING: the existing nexus.util-extend recipe rewrites multi-property literals; this entry narrows it. CONFIRMED by execution: nexus/dist/recipes/util-extend.js rewrites `util._extend(opts,{a:1,b:2,c:3})` to `Object.assign(opts,{a:1,b:2,c:3})`, and util._extend copies keys in reverse order (executed, experiments/e2.out), so serialised output changes. The src comment says DEP0060 \"does not state equivalence for a non-object source\"; the literal case is also not equivalent."
+    },
+    {
+      "rank": 21,
+      "id": "nexus.util-is-nullish",
+      "title": "util.isNull/isUndefined/isNullOrUndefined(x) -> strict comparisons",
+      "class": "SAFE",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P1",
+      "score": 8,
+      "severity": "B",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: less common than isString/isFunction but appears in the same old helper code; removed on 24.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0050, DEP0051, DEP0058",
+      "breaksWhen": "removed in Node 23",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0050",
+        "https://nodejs.org/api/deprecations.html#DEP0051",
+        "https://nodejs.org/api/deprecations.html#DEP0058"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/e5-pairs.mjs + e5-run.cjs, 63 before/after expression pairs x 30 values on Node 16.20.2, 18.20.8, 20.20.2, 22.23.5: 0 differences; 3 deliberately unsafe control rewrites were flagged",
+        "SOURCE read this run: https://github.com/nodejs/node/blob/v14.21.3/lib/util.js"
+      ],
+      "before": "util.isNull(fn()); util.isNullOrUndefined(v)",
+      "after": "fn() === null; v === null || v === undefined",
+      "safeWhen": [
+        "same binding/argument/parenthesis rules as util-is-typeof",
+        "isNull / isUndefined: any operand (it is evaluated exactly once)",
+        "isNullOrUndefined: operand must be a plain identifier or `this` (it is read twice; a getter or call would run twice)",
+        "`undefined` must not be declared in the file (isUndefined / isNullOrUndefined)"
+      ],
+      "staysReviewOrDetectWhen": [
+        "isNullOrUndefined(member/call operand)",
+        "a file that declares `undefined` as a parameter or variable",
+        "destructured / inline require / wrong arity"
+      ],
+      "lookalikeNegatives": [
+        "local isNull helper",
+        "lodash _.isNull",
+        "name in comment"
+      ],
+      "idempotency": "Rewritten code has no util.isX call; second run is a no-op (executed).",
+      "languageNotes": "JS/TS identical.",
+      "size": "S (shares helper with util-is-typeof; prototype 20 LOC).",
+      "outputFloor": "none",
+      "prototype": true,
+      "caseFile": "cases/nexus.util-is-nullish.json",
+      "note": "Implemented by the NEXUS agent in nexus/src/recipes/util-is-typeof.ts + util-family.ts while this study ran (read, not executed: nexus/dist has no build of it). Same replacement shapes as this entry. Differences found by reading it: (a) it has an undeclared-operand rule (typeof of an undeclared name does not throw, util.isX(name) throws ReferenceError) which this study initially missed: the prototype now adopts it; (b) its isPrimitive replacement `x === null || (typeof x !== \"object\" && typeof x !== \"function\")` is the Node implementation itself and needs no shadowed-Object check: prefer it over `Object(x) !== x`; (c) it sends non-trivial operands to REVIEW instead of parenthesising them. This entry stays for the ranking, the extra cases (usable as additional tests) and the executed equivalence evidence (e5)."
+    },
+    {
+      "rank": 22,
+      "id": "nexus.util-is-types",
+      "title": "util.isDate / util.isRegExp(x) -> util.types.isDate / isRegExp(x)",
+      "class": "SAFE",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P1",
+      "score": 8,
+      "severity": "B",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: date/regex checks in validators; removed on 24.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0047, DEP0055",
+      "breaksWhen": "removed in Node 23",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0047",
+        "https://nodejs.org/api/deprecations.html#DEP0055",
+        "https://nodejs.org/api/util.html"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/e5-pairs.mjs + e5-run.cjs, 63 before/after expression pairs x 30 values on Node 16.20.2, 18.20.8, 20.20.2, 22.23.5: 0 differences; 3 deliberately unsafe control rewrites were flagged",
+        "EXECUTED this run: experiments/e2.out + e5 control: `x instanceof Date` (the DEP0047 text) is FALSE for a Date from another vm realm and TRUE for Object.create(Date.prototype); util.types.isDate is exact"
+      ],
+      "before": "util.isDate(d)",
+      "after": "util.types.isDate(d)",
+      "safeWhen": [
+        "`util` is a namespace/default binding of the util module (so `util.types` is reachable without a new import)",
+        "one argument"
+      ],
+      "staysReviewOrDetectWhen": [
+        "named import / destructured require (needs a new binding for `types`)",
+        "inline require"
+      ],
+      "lookalikeNegatives": [
+        "moment.isDate",
+        "util.types.isDate already"
+      ],
+      "idempotency": "Second run finds util.types.isDate only, which is not a util.isDate call (executed).",
+      "languageNotes": "TS: util.types.isDate is a type predicate (`value is Date`), so downstream narrowing improves; no break.",
+      "size": "S",
+      "outputFloor": "util.types exists since Node 10",
+      "prototype": true,
+      "caseFile": "cases/nexus.util-is-types.json",
+      "note": ""
+    },
+    {
+      "rank": 23,
+      "id": "nexus.dirent-path",
+      "title": "dirent.path -> dirent.parentPath when the receiver is proven a Dirent from readdir({withFileTypes:true})",
+      "class": "SAFE",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P1",
+      "score": 8,
+      "severity": "B",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: only code written for Node 18.17+/20+ uses dirent.path (it never existed on 14/16, executed); common in recent directory walkers, so it hits services already on 18/20/22.",
+      "affectsMajors": "18,20,22",
+      "dep": "DEP0178",
+      "breaksWhen": "dirent.path is undefined on 24 (executed): silent wrong paths, no exception",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0178",
+        "https://nodejs.org/api/fs.html#class-fsdirent"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/timeline.md: dirent.path string on 18/20/22, absent on 24; parentPath string on 18.20.8 and later, undefined on 16.20.2",
+        "EXECUTED this run: experiments/e6-out.jsonl parentPath typeof per version"
+      ],
+      "before": "path.join(d.path, d.name)",
+      "after": "path.join(d.parentPath, d.name)",
+      "safeWhen": [
+        "receiver is a for-of variable or callback parameter over `fs.readdirSync(...)`/`fs.promises.readdir(...)` called with an object literal containing `withFileTypes: true`, directly or through a `const` binding",
+        "property is read, not assigned",
+        "project effective Node >= 18.20 (parentPath added 18.20.0 / 20.12.0 / 21.4.0 per fs docs history: second-hand from docs, 16.20.2 lacks it: executed)"
+      ],
+      "staysReviewOrDetectWhen": [
+        "destructuring `{ path }`",
+        "assignment target",
+        "receiver reaches the code through a function parameter, a filter/sort chain or a class field (not proven)"
+      ],
+      "lookalikeNegatives": [
+        "req.path (Express)",
+        "readdir without withFileTypes (strings)",
+        "fs-extra readdir"
+      ],
+      "idempotency": "After rewrite no `.path` on a proven dirent remains (executed).",
+      "languageNotes": "TS: @types/node >= 20 types Dirent.parentPath; with @types/node 14/16 the rewrite fails to compile: gate on @types/node bump first (see nexus.suggest.types-node-bump).",
+      "size": "M (dataflow: for-of, const binding, callback parameter: prototype 45 LOC)",
+      "outputFloor": "18.20.0",
+      "prototype": true,
+      "caseFile": "cases/nexus.dirent-path.json",
+      "note": "Silent failure class: the most dangerous kind (no exception). Detect-only today (KB only)."
+    },
+    {
+      "rank": 24,
+      "id": "nexus.import-assertions-to-attributes",
+      "title": "import ... assert { type: 'json' } -> with { type: 'json' } (static and dynamic)",
+      "class": "SAFE",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P1",
+      "score": 8,
+      "severity": "B",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: ESM JSON imports are used in services already on 18-20 using `assert`; it fails to parse on 22+ (V8 12.6).",
+      "affectsMajors": "16,18,20",
+      "dep": "none (V8 / TC39)",
+      "breaksWhen": "Node 22+: SyntaxError for `assert`; flags --harmony-import-assertions / --experimental-import-assertions are \"bad option\" on 24 (executed)",
+      "officialSources": [
+        "https://nodejs.org/en/blog/release/v22.0.0",
+        "https://nodejs.org/api/esm.html"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/flags.out: both flags rejected on v24.22.3",
+        "existing nexus recipe (not re-tested here)"
+      ],
+      "before": "import d from './d.json' assert { type: 'json' };",
+      "after": "import d from './d.json' with { type: 'json' };",
+      "safeWhen": [
+        "existing preconditions",
+        "AMEND: gate on outputFloor: `with` is accepted from Node 18.20 / 20.10 (second-hand: Node release notes) and needs TypeScript >= 5.3 and the bundler/jest transformer to parse it: rewrite only when the project context proves TS >= 5.3 (or no TS) and the effective runtime >= 18.20"
+      ],
+      "staysReviewOrDetectWhen": [
+        "TS < 5.3, babel/ts-jest pipelines that cannot parse `with`"
+      ],
+      "lookalikeNegatives": [
+        "as existing"
+      ],
+      "idempotency": "as existing",
+      "languageNotes": "ESM only; CJS has no import attributes.",
+      "size": "exists + 20 LOC for the floor gate",
+      "outputFloor": "18.20.0 / 20.10.0",
+      "prototype": false,
+      "caseFile": "cases/nexus.import-assertions-to-attributes.json",
+      "note": ""
+    },
+    {
+      "rank": 25,
+      "id": "nexus.cfg.github-setup-node",
+      "title": "actions/setup-node node-version -> 24 (plain majors / x-ranges only)",
+      "class": "SAFE",
+      "area": "config",
+      "status": "EXTEND",
+      "priority": "P1",
+      "score": 8,
+      "severity": "M",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: banks mostly run Jenkins/Azure; GitHub Actions workflows exist where repos are on GitHub Enterprise. Detect-only for Jenkins (CM-005).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "n/a",
+      "breaksWhen": "CI keeps testing the old runtime",
+      "officialSources": [
+        "https://github.com/actions/setup-node"
+      ],
+      "evidence": [
+        "official page reachable (HTTP 200, 2026-11-28): https://github.com/actions/setup-node",
+        "EXECUTED this run: run-cases.mjs with the `yaml` library node ranges: quoted/unquoted, matrix, expression, CRLF"
+      ],
+      "before": "node-version: 18",
+      "after": "node-version: 24",
+      "safeWhen": [
+        "step `uses: actions/setup-node@*` with a scalar `node-version` that is a plain major or `N.x`",
+        "quotes and comments preserved; only the value token changes"
+      ],
+      "staysReviewOrDetectWhen": [
+        "list/matrix (a test-matrix decision)",
+        "`${{ }}` expressions",
+        "exact versions without an approved pin"
+      ],
+      "lookalikeNegatives": [
+        "other actions with node-version input"
+      ],
+      "idempotency": "Value >= target skipped (executed).",
+      "languageNotes": "YAML: edits are range-bounded; no re-serialisation, so key order/comments/CRLF are untouched.",
+      "size": "M (prototype 35 LOC)",
+      "outputFloor": "n/a",
+      "prototype": true,
+      "caseFile": "cases/nexus.cfg.github-setup-node.json",
+      "note": "T29 already rewrites actions/setup-node with a major-only literal. Delta here: quoted x-ranges are kept as `N.x`, version lists/matrices and `${{ }}` expressions are reported as REVIEW sites."
+    },
+    {
+      "rank": 26,
+      "id": "nexus.suggest.legacy-provider-flag",
+      "title": "--openssl-legacy-provider and weak-TLS flags: keep until the algorithm is fixed, then remove (suggest + REVIEW)",
+      "class": "REVIEW",
+      "area": "config",
+      "status": "NEW",
+      "priority": "P1",
+      "score": 8,
+      "severity": "S",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: the flag is the standard workaround when webpack 4 / md4 / old PFX files hit OpenSSL 3 (ERR_OSSL_EVP_UNSUPPORTED), appearing in package.json scripts and Dockerfiles from 17 onward. It is still accepted on 24 (executed), so removal is a decision, not a fix.",
+      "affectsMajors": "16,18,20,22",
+      "dep": "n/a",
+      "breaksWhen": "removal re-exposes ERR_OSSL_EVP_UNSUPPORTED",
+      "officialSources": [
+        "https://nodejs.org/api/cli.html"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/flags.out: --openssl-legacy-provider, --tls-min-v1.0, --tls-min-v1.1 accepted on 24 (exit 0)",
+        "which algorithm each project needs the provider for is NOT knowable statically"
+      ],
+      "before": "\"build\": \"NODE_OPTIONS=--openssl-legacy-provider webpack\"",
+      "after": "(keep) + TODO: webpack >= 5 uses xxhash64; remove the flag after the build passes without it",
+      "safeWhen": [
+        "(proposal offered when) a script/Dockerfile/PM2 file carries the flag"
+      ],
+      "staysReviewOrDetectWhen": [
+        "always: banking policy decides about legacy crypto"
+      ],
+      "lookalikeNegatives": [
+        "flag in prose"
+      ],
+      "idempotency": "n/a",
+      "languageNotes": "n/a",
+      "size": "S (same scanner as nexus.cfg.node-flags)",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.legacy-provider-flag.json",
+      "note": ""
+    },
+    {
+      "rank": 27,
+      "id": "nexus.detect.crypto-misc-removed",
+      "title": "crypto.DEFAULT_ENCODING, crypto.fips, GCM short auth tags, privateDecrypt with PKCS1 padding",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P1",
+      "score": 8,
+      "severity": "S",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: banking crypto code touches these (FIPS mode, GCM tags). crypto.DEFAULT_ENCODING absent from Node 20 (executed); fips still present (executed).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0091, DEP0093, DEP0182",
+      "breaksWhen": "varies per item",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0091",
+        "https://nodejs.org/api/deprecations.html#DEP0093",
+        "https://nodejs.org/api/deprecations.html#DEP0182"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "EXECUTED this run: experiments/timeline.md",
+        "nexus detect rule NX-R024, NX-R029, NX-R039, NX-R040 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)",
+        "privateDecrypt PKCS1 padding removal comes from the Node security releases of early 2024 (second-hand: not fetched this run)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "crypto.constants"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.crypto-misc-removed.json",
+      "note": ""
+    },
+    {
+      "rank": 28,
+      "id": "nexus.detect.module-register-loaders",
+      "title": "module.register(), --loader / --experimental-loader, ts-node ESM loader",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P1",
+      "score": 8,
+      "severity": "S",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: TypeScript services run through ts-node or loaders in dev/test. Loader hooks run off-thread in 20+ (second-hand). Executed: --experimental-loader is accepted on 24.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0205",
+      "breaksWhen": "tooling breaks, not the app: needs ts-node/loader versions compatible with the target (NOT verified)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0205",
+        "https://nodejs.org/api/module.html"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "nexus detect rule NX-R048 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)",
+        "EXECUTED this run: experiments/flags.out: --experimental-loader accepted (exit 1 only because the file was missing)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "a local object with a register method"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.module-register-loaders.json",
+      "note": ""
+    },
+    {
+      "rank": 29,
+      "id": "nexus.detect.util-log",
+      "title": "util.log(msg) (REJECTED as a rewrite: report and require a decision)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P1",
+      "score": 8,
+      "severity": "B",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: util.log is a quick-and-dirty logger in 14-era services; absent on 24 (executed).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0059",
+      "breaksWhen": "removed in Node 23",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0059"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "EXECUTED this run: experiments/timeline.md: util.log present 16-22, absent 24",
+        "nexus detect rule NX-R008 (currently severity \"must-fix\": correct; keep it detect-only) exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "util.log prints \"DD Mon HH:MM:SS - msg\" using local time; console.log(msg) drops the timestamp, console.log(new Date().toLocaleString(), msg) uses a different format: log parsers/alerts may depend on the exact text"
+      ],
+      "lookalikeNegatives": [
+        "console.log"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.util-log.json",
+      "note": ""
+    },
+    {
+      "rank": 30,
+      "id": "nexus.detect.esm-specifier-resolution",
+      "title": "Extensionless / directory ESM imports that relied on --experimental-specifier-resolution=node",
+      "class": "DETECT",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P1",
+      "score": 8,
+      "severity": "B",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: TS-to-ESM services that compile to extensionless relative imports. Executed: the flag is accepted but ineffective on 24; a missing extension fails at runtime with ERR_MODULE_NOT_FOUND.",
+      "affectsMajors": "14,16,18",
+      "dep": "n/a",
+      "breaksWhen": "ERR_MODULE_NOT_FOUND at import time",
+      "officialSources": [
+        "https://nodejs.org/api/esm.html#mandatory-file-extensions"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/flags.out: both specifier-resolution flags accepted on 24 (no effect claimed from docs; behaviour of imports NOT executed here)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "adding `.js` to specifiers changes what TypeScript expects (moduleResolution) and what bundlers do: human decision"
+      ],
+      "lookalikeNegatives": [
+        "imports that already carry .js"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.esm-specifier-resolution.json",
+      "note": ""
+    },
+    {
+      "rank": 31,
+      "id": "nexus.detect.spawn-bat-cmd-windows",
+      "title": "child_process.spawn/spawnSync of a .bat/.cmd without shell:true (EINVAL after the April 2024 security releases)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P1",
+      "score": 8,
+      "severity": "B",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: developer-machine scripts on the Windows VDI (npm.cmd, gradlew.bat, tool wrappers) spawned from build/test helpers; production Linux containers are not affected.",
+      "affectsMajors": "18,20,22",
+      "dep": "CVE-2024-27980",
+      "breaksWhen": "EINVAL on Windows for Node >= 18.20.2 / 20.12.2 / 21.7.3",
+      "officialSources": [
+        "https://nodejs.org/en/blog/vulnerability/april-2024-security-releases-2"
+      ],
+      "evidence": [
+        "official page fetched this run: \"Node.js will now error with EINVAL if a .bat or .cmd file is passed to child_process.spawn and child_process.spawnSync without the shell option set\"",
+        "Windows behaviour NOT executed (no Windows host available)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "adding shell:true re-introduces the injection risk the patch closed: arguments must be sanitised: human decision"
+      ],
+      "lookalikeNegatives": [
+        "spawn of .exe"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.spawn-bat-cmd-windows.json",
+      "note": ""
+    },
+    {
+      "rank": 32,
+      "id": "nexus.detect.http-server-timeouts",
+      "title": "http.createServer without explicit requestTimeout/headersTimeout/keepAliveTimeout (defaults changed in 18)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P1",
+      "score": 8,
+      "severity": "S",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: file-upload and slow-client endpoints. Executed: requestTimeout default 0 on 16.20.2, 300000 on 18.20.8+.",
+      "affectsMajors": "14,16",
+      "dep": "n/a",
+      "breaksWhen": "slow requests aborted after 5 minutes",
+      "officialSources": [
+        "https://nodejs.org/api/http.html"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/e8-out.jsonl"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "the right value is a service decision"
+      ],
+      "lookalikeNegatives": [
+        "server with explicit timeouts"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.http-server-timeouts.json",
+      "note": ""
+    },
+    {
+      "rank": 33,
+      "id": "nexus.buffer-ctor-literal",
+      "title": "new Buffer(\"lit\") / Buffer([..]) -> Buffer.from; new Buffer(16) -> Buffer.alloc",
+      "class": "SAFE",
+      "area": "code",
+      "status": "AMEND",
+      "priority": "P2",
+      "score": 6,
+      "severity": "W",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: `new Buffer(...)` is ubiquitous in 14-era code (base64, hex, crypto glue). It still works on 24 with DEP0005 warnings, so this is risk reduction, not an unblocker; literals are the provable subset.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0005",
+      "breaksWhen": "still works on 24 (warning outside node_modules)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0005",
+        "https://nodejs.org/api/buffer.html"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "SOURCE read this run: https://github.com/nodejs/node/blob/v14.21.3/lib/buffer.js (Buffer(arg) zero-fills numbers since Node 8)",
+        "EXECUTED this run: experiments/e5-pairs.mjs + e5-run.cjs, 63 before/after expression pairs x 30 values on Node 16.20.2, 18.20.8, 20.20.2, 22.23.5: 0 differences; 3 deliberately unsafe control rewrites were flagged"
+      ],
+      "before": "new Buffer('abc'); new Buffer(16);",
+      "after": "Buffer.from('abc'); Buffer.alloc(16);",
+      "safeWhen": [
+        "`Buffer` is the global (not declared in the file; or imported from buffer / node:buffer)",
+        "argument is a string literal / template literal (-> Buffer.from, encoding passed through only if it is a string literal), an array literal (-> Buffer.from), or a non-negative integer literal (-> Buffer.alloc)"
+      ],
+      "staysReviewOrDetectWhen": [
+        "argument of unknown type (number vs string cannot be decided: see nexus.suggest.buffer-ctor-typed)",
+        "fractional / negative / huge numeric literal",
+        "encoding is not a literal",
+        "file declares its own Buffer / safe-buffer"
+      ],
+      "lookalikeNegatives": [
+        "function Buffer(){}",
+        "safe-buffer",
+        "Buffer.from already"
+      ],
+      "idempotency": "After rewrite no `new Buffer`/`Buffer(` call remains (executed).",
+      "languageNotes": "Same on CJS/ESM/TS. TS overloads: Buffer.from(string) and Buffer.alloc(number) are typed.",
+      "size": "S",
+      "outputFloor": "none",
+      "prototype": true,
+      "caseFile": "cases/nexus.buffer-ctor-literal.json",
+      "note": "Existing detect rule NX-R012 only reports; this adds the provable literal subset."
+    },
+    {
+      "rank": 34,
+      "id": "nexus.util-is-array",
+      "title": "util.isArray(x) -> Array.isArray(x)",
+      "class": "SAFE",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P2",
+      "score": 6,
+      "severity": "W",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: very common in old code; still present on 24 (executed), so deprecation only.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0044",
+      "breaksWhen": "present on 24 (executed)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0044"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "existing nexus recipe nexus.util-is-array (not re-tested here)"
+      ],
+      "before": "util.isArray(x)",
+      "after": "Array.isArray(x)",
+      "safeWhen": [
+        "existing preconditions in nexus/src/recipes/util-is-array.ts"
+      ],
+      "staysReviewOrDetectWhen": [
+        "as existing"
+      ],
+      "lookalikeNegatives": [
+        "as existing"
+      ],
+      "idempotency": "as existing",
+      "languageNotes": "as existing",
+      "size": "exists",
+      "outputFloor": "none",
+      "prototype": false,
+      "caseFile": "cases/nexus.util-is-array.json",
+      "note": "Included so the ranking is complete. util.isArray still exists on 24 (executed). The detect rule NX-R009 now says so (severity \"verify\", read this run); an earlier read of it had an overstated severity, which the NEXUS agent has since fixed."
+    },
+    {
+      "rank": 35,
+      "id": "nexus.suggest.buffer-ctor-typed",
+      "title": "new Buffer(x) with a TypeScript-proven type -> Buffer.from / Buffer.alloc",
+      "class": "REVIEW",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P2",
+      "score": 6,
+      "severity": "W",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: after the literal cases, the remaining `new Buffer(variable)` sites are the bulk; TS projects can prove the type with the type checker.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0005",
+      "breaksWhen": "works on 24 with a warning",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0005"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "depends on ts-morph type queries; not prototyped"
+      ],
+      "before": "new Buffer(size)  // size: number",
+      "after": "Buffer.alloc(size)",
+      "safeWhen": [
+        "(proposal offered when) the checker proves the argument type is exactly `number` (-> alloc) or exactly `string` (-> from, with the encoding argument unchanged)"
+      ],
+      "staysReviewOrDetectWhen": [
+        "ALWAYS REVIEW: TypeScript types are unsound at JSON/HTTP boundaries (a field typed number can arrive as a string, and then `new Buffer` and `Buffer.alloc` behave differently: alloc throws)",
+        "any/unknown/unions/JS files: detect only"
+      ],
+      "lookalikeNegatives": [
+        "Buffer.from already"
+      ],
+      "idempotency": "Second run no-op.",
+      "languageNotes": "TS only; JS stays detect-only.",
+      "size": "M",
+      "outputFloor": "none",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.buffer-ctor-typed.json",
+      "note": ""
+    },
+    {
+      "rank": 36,
+      "id": "nexus.suggest.url-parse-whatwg",
+      "title": "url.parse(<absolute literal URL>) -> new URL(...) (only when every use of the result is provably equivalent)",
+      "class": "REVIEW",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P2",
+      "score": 6,
+      "severity": "W",
+      "frequency": "H",
+      "frequencyJustification": "Judgement: url.parse is everywhere in 14-era code (mostly on req.url, which is RELATIVE). It still works on 24 (executed) and warns for application code (DEP0169); the provable subset is small, so most sites stay detect-only.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0169",
+      "breaksWhen": "works on 24, runtime deprecation for application code since 24.0",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0169"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "nexus detect rule NX-R003 (detect) exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)",
+        "EXECUTED this run: experiments/e10-out.jsonl (16/22/24): new URL(\"/a?b=1\") throws ERR_INVALID_URL while url.parse returns pathname \"/a\"; port \"80\" vs \"\"; .auth/.path/.query do not exist on URL; experiments/e11-urlparse.txt: search null vs \"\", IPv6 hostname brackets, dot-segment normalisation"
+      ],
+      "before": "url.parse('https://a.example/x?y=1').hostname",
+      "after": "new URL('https://a.example/x?y=1').hostname",
+      "safeWhen": [
+        "(proposal offered when) the argument is an absolute http(s) string literal whose host is not an IPv6 literal, and every property read on the result is `hostname` or `protocol` (identical on every tested input), or `pathname` when the literal path has no `.`/`..` segments"
+      ],
+      "staysReviewOrDetectWhen": [
+        "argument is a variable, req.url or any relative reference (new URL throws TypeError on relative input: this is the REJECTED rewrite)",
+        "`.search`/`.hash` (url.parse gives null where URL gives \"\"), `.query`, `.auth`, `.path` (do not exist on URL), `.port` (\"80\" vs \"\" for default ports), IPv6 hostnames (\"::1\" vs \"[::1]\"), dot-segments in the path (\"/./b/../c\" vs \"/c\"), or the whole object passed on",
+        "second argument true (parseQueryString)"
+      ],
+      "lookalikeNegatives": [
+        "new URL(...) already",
+        "a local object named url",
+        "WHATWG URL.parse static (Node 22.1+)"
+      ],
+      "idempotency": "Second run has no url.parse.",
+      "languageNotes": "CJS: `URL` is a global; ESM too. TS identical.",
+      "size": "M",
+      "outputFloor": "URL global since Node 10",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.url-parse-whatwg.json",
+      "note": ""
+    },
+    {
+      "rank": 37,
+      "id": "nexus.fs-truncate-fd",
+      "title": "fs.truncate(fd,..)/truncateSync(fd,..) -> ftruncate/ftruncateSync when fd is PROVEN a descriptor",
+      "class": "SAFE",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: passing a descriptor to truncate is rare; most calls pass a path.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0081",
+      "breaksWhen": "Node 24: ERR_INVALID_ARG_TYPE (executed); 16-22 work with a DEP0081 warning (executed)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0081"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/e6-out.jsonl: truncateSync(fd) ok on 16/18/20/22 with warning DEP0081, throws ERR_INVALID_ARG_TYPE on 24; ftruncateSync(fd,2) ok on all five and leaves the file at 2 bytes"
+      ],
+      "before": "const fd = fs.openSync(f, 'r+');\nfs.truncateSync(fd, 0);",
+      "after": "const fd = fs.openSync(f, 'r+');\nfs.ftruncateSync(fd, 0);",
+      "safeWhen": [
+        "fs proven; first argument is a numeric literal, a `const` bound directly to `fs.openSync(...)`, or the second parameter of the callback passed to `fs.open(path, flags, cb)` and never assigned in the callback",
+        "namespace form only"
+      ],
+      "staysReviewOrDetectWhen": [
+        "first argument is anything else (path strings are the normal case and are never touched)",
+        "`let`/reassigned variable",
+        "named import / destructured"
+      ],
+      "lookalikeNegatives": [
+        "local fs object"
+      ],
+      "idempotency": "Second run has no truncate(fd) (executed).",
+      "languageNotes": "TS: ftruncate has the same (fd: number, len?: number) signature.",
+      "size": "S",
+      "outputFloor": "none",
+      "prototype": true,
+      "caseFile": "cases/nexus.fs-truncate-fd.json",
+      "note": ""
+    },
+    {
+      "rank": 38,
+      "id": "nexus.cfg.exports-folder-mapping",
+      "title": "package.json exports/imports \"./dir/\": \"./src/dir/\" -> \"./dir/*\": \"./src/dir/*\"",
+      "class": "SAFE",
+      "area": "config",
+      "status": "NEW",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: only shared in-house libraries that ship an `exports` map with folder mappings.",
+      "affectsMajors": "14,16",
+      "dep": "DEP0148",
+      "breaksWhen": "ERR_PACKAGE_PATH_NOT_EXPORTED when a consumer requires pkg/features/x on Node 17+ (executed on 22 and 24)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0148",
+        "https://nodejs.org/api/packages.html#subpath-patterns"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/e12-exports.sh + e12-out.txt: the folder mapping resolves on Node 16.20.2 and fails with ERR_PACKAGE_PATH_NOT_EXPORTED on 22.23.5 and 24.22.3; the pattern resolves on all three",
+        "official page reachable (HTTP 200, 2026-11-28): https://nodejs.org/api/packages.html"
+      ],
+      "before": "\"./features/\": \"./src/features/\"",
+      "after": "\"./features/*\": \"./src/features/*\"",
+      "safeWhen": [
+        "key and value are plain strings both ending in `/`, value starts with `./`",
+        "two insertions only: `*` before each closing quote"
+      ],
+      "staysReviewOrDetectWhen": [
+        "conditional / array targets"
+      ],
+      "lookalikeNegatives": [
+        "dependency key ending in /"
+      ],
+      "idempotency": "Pattern keys are skipped (executed).",
+      "languageNotes": "JSON range edits.",
+      "size": "S (prototype 20 LOC)",
+      "outputFloor": "subpath patterns exist since Node 12.20 / 14.13",
+      "prototype": true,
+      "caseFile": "cases/nexus.cfg.exports-folder-mapping.json",
+      "note": ""
+    },
+    {
+      "rank": 39,
+      "id": "nexus.dns-lookup-numeric-family",
+      "title": "dns.lookup(host, { family: '4' }) -> { family: 4 }",
+      "class": "SAFE",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: only the literal digit-string form is provable; the family usually comes from config (that stays NX-R032 detect).",
+      "affectsMajors": "14,16",
+      "dep": "DEP0153",
+      "breaksWhen": "Node 18+ throws ERR_INVALID_ARG_VALUE (executed: 18.20.8, 20.20.2, 22.23.5, 24.22.3); Node 16 accepts",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0153"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/e6-out.jsonl"
+      ],
+      "before": "dns.lookup(h, { family: '4' }, cb)",
+      "after": "dns.lookup(h, { family: 4 }, cb)",
+      "safeWhen": [
+        "dns (or dns/promises) proven",
+        "options is an object literal; `family` value is exactly the string \"4\" or \"6\""
+      ],
+      "staysReviewOrDetectWhen": [
+        "\"IPv4\"/\"IPv6\" strings (accepted on 16-24, executed: not an error)",
+        "non-literal value"
+      ],
+      "lookalikeNegatives": [
+        "net.connect({family:\"4\"})"
+      ],
+      "idempotency": "Second run no-op (executed).",
+      "languageNotes": "TS: the type of family is number | undefined in @types/node: a string literal would not compile, so TS code rarely has this.",
+      "size": "S",
+      "outputFloor": "none",
+      "prototype": true,
+      "caseFile": "cases/nexus.dns-lookup-numeric-family.json",
+      "note": ""
+    },
+    {
+      "rank": 40,
+      "id": "nexus.create-require-from-path",
+      "title": "module.createRequireFromPath(abs) -> module.createRequire(abs)",
+      "class": "SAFE",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: rare; ESM-bridging helper from 2018-2019, removed in 16 so it only matters on the 14 -> 16 hop.",
+      "affectsMajors": "14",
+      "dep": "DEP0130",
+      "breaksWhen": "removed in Node 16: TypeError (executed: absent on 16.20.2)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0130"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/e6-out.jsonl: createRequire(absolute) ok on 16..24, createRequire(\"./x\") throws ERR_INVALID_ARG_VALUE",
+        "SOURCE read this run: https://github.com/nodejs/node/blob/v14.21.3/lib/internal/modules/cjs/loader.js (both functions call the same internal)"
+      ],
+      "before": "Module.createRequireFromPath(__filename)",
+      "after": "Module.createRequire(__filename)",
+      "safeWhen": [
+        "argument is `__filename`, `__dirname`, or an absolute string literal (createRequire throws on a relative path)"
+      ],
+      "staysReviewOrDetectWhen": [
+        "argument is any other expression (cannot prove it is absolute)",
+        "named import"
+      ],
+      "lookalikeNegatives": [
+        "local object"
+      ],
+      "idempotency": "Second run no-op (executed).",
+      "languageNotes": "ESM: __filename does not exist: argument must then be `import.meta.url`-derived, which is not provably absolute -> REVIEW.",
+      "size": "S",
+      "outputFloor": "createRequire exists since Node 12.2",
+      "prototype": true,
+      "caseFile": "cases/nexus.create-require-from-path.json",
+      "note": ""
+    },
+    {
+      "rank": 41,
+      "id": "nexus.cfg.exact-pin-files",
+      "title": ".tool-versions (asdf) and package.json \"volta\" node pin -> approved exact Node",
+      "class": "SAFE",
+      "area": "config",
+      "status": "EXTEND",
+      "priority": "P2",
+      "score": 4,
+      "severity": "M",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: asdf/Volta are uncommon in bank VDI estates compared to nvm/.nvmrc.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "n/a",
+      "breaksWhen": "n/a",
+      "officialSources": [
+        "https://docs.volta.sh/guide/understanding#managing-your-project"
+      ],
+      "evidence": [
+        "Volta/asdf behaviour NOT verified (second-hand); edit is a plain string replacement"
+      ],
+      "before": "nodejs 18.19.0",
+      "after": "nodejs 24.22.3",
+      "safeWhen": [
+        "only with an approved exact pin from nexus.config.yaml"
+      ],
+      "staysReviewOrDetectWhen": [
+        "no pin configured (default): REVIEW with the exact command to run"
+      ],
+      "lookalikeNegatives": [
+        "other tools in .tool-versions"
+      ],
+      "idempotency": "Pin at target skipped.",
+      "languageNotes": "n/a",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": true,
+      "caseFile": "cases/nexus.cfg.exact-pin-files.json",
+      "note": "T29 already rewrites .tool-versions (nodejs/node). Delta here: the Volta `volta.node` pin in package.json."
+    },
+    {
+      "rank": 42,
+      "id": "nexus.fs-access-constants",
+      "title": "fs.F_OK/R_OK/W_OK/X_OK -> fs.constants.* (extend to named and destructured bindings)",
+      "class": "SAFE",
+      "area": "code",
+      "status": "EXTEND",
+      "priority": "P2",
+      "score": 4,
+      "severity": "W",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: fs.access(path, fs.R_OK) is a frequent idiom; the constants still exist on 24 (executed: number).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0176",
+      "breaksWhen": "still present on 24 (executed)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0176"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/timeline.md fs.R_OK number on every version",
+        "existing recipe; extension is design only"
+      ],
+      "before": "import { R_OK } from 'fs'; fs.access(p, R_OK);",
+      "after": "fs.access(p, fs.constants.R_OK);",
+      "safeWhen": [
+        "existing namespace form",
+        "EXTEND: named import / destructured require is rewritten by adding `constants` to the import (needs ensureImport support) or by qualifying with the namespace when one exists"
+      ],
+      "staysReviewOrDetectWhen": [
+        "no namespace binding available and ensureImport unavailable"
+      ],
+      "lookalikeNegatives": [
+        "os.constants",
+        "process.constants"
+      ],
+      "idempotency": "as existing",
+      "languageNotes": "Identical.",
+      "size": "S-M (ensureImport framework piece)",
+      "outputFloor": "fs.constants exists since Node 6.3",
+      "prototype": false,
+      "caseFile": "cases/nexus.fs-access-constants.json",
+      "note": ""
+    },
+    {
+      "rank": 43,
+      "id": "nexus.suggest.http-outgoing-headers",
+      "title": "res._headers / res._headerNames -> res.getHeaders() / res.getHeaderNames() (receiver must be proven)",
+      "class": "REVIEW",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: legacy logging/proxy middleware reads res._headers; removed on 24 (executed: undefined on 24.22.3, object on 22).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0066",
+      "breaksWhen": "Node 24: res._headers is undefined: silent (no exception until property access on it)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0066"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "EXECUTED this run: experiments/e7-out.jsonl and timeline.md: _headers descriptor object on 16/22, undefined on 24",
+        "nexus detect rule NX-R010/R011 family (detect) exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "const h = res._headers;",
+      "after": "const h = res.getHeaders();",
+      "safeWhen": [
+        "(proposal offered when) the receiver is proven an http.ServerResponse/OutgoingMessage/ClientRequest (TypeScript type, or the second parameter of the callback given to http.createServer)"
+      ],
+      "staysReviewOrDetectWhen": [
+        "the legacy value was a null-prototype object keyed by lower-case names and getHeaders() returns a null-prototype object too, but writes through `_headers` mutated the message: write sites stay detect-only",
+        "Express/Fastify wrappers: receiver type not provable"
+      ],
+      "lookalikeNegatives": [
+        "req._headers on a non-http object"
+      ],
+      "idempotency": "n/a",
+      "languageNotes": "TS: ServerResponse typed; JS: only the createServer callback pattern is provable.",
+      "size": "M",
+      "outputFloor": "getHeaders exists since 7.7",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.http-outgoing-headers.json",
+      "note": ""
+    },
+    {
+      "rank": 44,
+      "id": "nexus.suggest.process-assert",
+      "title": "process.assert(x, msg) -> assert(x, msg) with an import (suggest only)",
+      "class": "REVIEW",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: undocumented API; rare.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0100",
+      "breaksWhen": "removed in Node 23 (executed: absent on 24.22.3)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0100"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "EXECUTED this run: experiments/timeline.md: process.assert present 16-22, absent 24",
+        "nexus detect rule NX-R006 (detect) exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)",
+        "The default-message difference (no message given) is second-hand: not executed"
+      ],
+      "before": "process.assert(ok, \"bad\")",
+      "after": "const assert = require('assert');\nassert(ok, 'bad')",
+      "safeWhen": [
+        "(proposal offered when) message argument is present: the thrown message is then identical text"
+      ],
+      "staysReviewOrDetectWhen": [
+        "no message: the generated default message differs",
+        "needs an import insertion (ensureImport)"
+      ],
+      "lookalikeNegatives": [
+        "console.assert",
+        "a local process object"
+      ],
+      "idempotency": "n/a",
+      "languageNotes": "ESM needs `import assert from \"node:assert\"`.",
+      "size": "S",
+      "outputFloor": "none",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.process-assert.json",
+      "note": ""
+    },
+    {
+      "rank": 45,
+      "id": "nexus.suggest.util-is-error",
+      "title": "util.isError(x) -> x instanceof Error (suggest only)",
+      "class": "REVIEW",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: rare in app code.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0048",
+      "breaksWhen": "removed in Node 23",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0048"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "SOURCE read this run: https://github.com/nodejs/node/blob/v14.21.3/lib/util.js (isError = objectToString(e) === \"[object Error]\" || e instanceof Error)",
+        "DEP0048 text names Error.isError, which exists only on Node 24 (executed: absent on 22.23.5, present on 24.22.3)"
+      ],
+      "before": "util.isError(e)",
+      "after": "e instanceof Error   // or Error.isError(e) once the whole fleet is on 24",
+      "safeWhen": [
+        "(proposal offered when) util proven and one argument"
+      ],
+      "staysReviewOrDetectWhen": [
+        "util.isError is TRUE for objects whose toString tag is [object Error] and for cross-realm errors (vm, jest); `instanceof Error` is false for those",
+        "Error.isError (24 only) is true only for real error instances: also not identical",
+        "a human must choose"
+      ],
+      "lookalikeNegatives": [
+        "lodash.isError"
+      ],
+      "idempotency": "n/a",
+      "languageNotes": "TS: instanceof narrows; util.isError did not.",
+      "size": "S",
+      "outputFloor": "Error.isError: Node 24 only",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.util-is-error.json",
+      "note": ""
+    },
+    {
+      "rank": 46,
+      "id": "nexus.suggest.fs-rmdir-recursive",
+      "title": "fs.rmdir(p, { recursive: true }) -> leave and report, or fs.rm(p, { recursive: true }) after a human check",
+      "class": "REVIEW",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P2",
+      "score": 4,
+      "severity": "W",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: used in temp-dir cleanup helpers and tests. It still works on 24 with a runtime warning (executed), so nothing breaks; the REJECTED rewrite (-> fs.rm with force) would change behaviour.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0147",
+      "breaksWhen": "works on 24 with DEP0147 (executed); End-of-Life is v25.0.0 per deprecations.json",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0147"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "EXECUTED this run: experiments/e8-out.jsonl on 16/18/22/24: rmdirSync recursive: missing path -> ENOENT, on a FILE -> ENOTDIR; rmSync recursive+force: missing path -> ok (swallowed), on a FILE -> deletes it; rmSync recursive without force: missing -> ENOENT, file -> deletes it",
+        "nexus detect rule NX-R014 (detect) exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "fs.rmdirSync(dir, { recursive: true });",
+      "after": "fs.rmSync(dir, { recursive: true });   // NOT { force: true }",
+      "safeWhen": [
+        "(proposal offered when) fs proven and options literal is exactly { recursive: true }"
+      ],
+      "staysReviewOrDetectWhen": [
+        "rmSync deletes a FILE where rmdir threw ENOTDIR: a human confirms the path is always a directory",
+        "adding force would also swallow ENOENT: rejected"
+      ],
+      "lookalikeNegatives": [
+        "fs.rmSync already",
+        "fs.rmdir without recursive (still the right API)"
+      ],
+      "idempotency": "n/a",
+      "languageNotes": "Identical.",
+      "size": "S",
+      "outputFloor": "fs.rm exists since 14.14",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.fs-rmdir-recursive.json",
+      "note": ""
+    },
+    {
+      "rank": 47,
+      "id": "nexus.detect.removed-flags-outside-scripts",
+      "title": "Removed/rejected Node flags in places the flag recipe does not edit: PM2 node_args, k8s env NODE_OPTIONS, compose command, fork/spawn execArgv in code",
+      "class": "DETECT",
+      "area": "config",
+      "status": "NEW",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: the same flags as nexus.cfg.node-flags, but in files whose structure NEXUS does not rewrite.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0165",
+      "breaksWhen": "exit 9 on start (executed on 24 for the flag list)",
+      "officialSources": [
+        "https://nodejs.org/api/cli.html"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/flags.out"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "flag names in documentation"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.removed-flags-outside-scripts.json",
+      "note": ""
+    },
+    {
+      "rank": 48,
+      "id": "nexus.detect.timers-enroll",
+      "title": "timers.enroll / unenroll / active / _unrefActive",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: used by very old connection-pool libraries.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0095, DEP0096, DEP0126, DEP0127",
+      "breaksWhen": "absent on 24 (executed)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0095"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "EXECUTED this run: experiments/timeline.md",
+        "nexus detect rule NX-R022 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "setTimeout"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.timers-enroll.json",
+      "note": ""
+    },
+    {
+      "rank": 49,
+      "id": "nexus.detect.tls-createsecurepair",
+      "title": "tls.createSecurePair / tls.SecurePair",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: legacy TLS proxies.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0064",
+      "breaksWhen": "absent on 24 (executed)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0064"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "EXECUTED this run: experiments/timeline.md",
+        "nexus detect rule NX-R002 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "tls.TLSSocket"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.tls-createsecurepair.json",
+      "note": ""
+    },
+    {
+      "rank": 50,
+      "id": "nexus.detect.zlib-bytesread",
+      "title": "zlib stream .bytesRead (removed alias of .bytesWritten)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: rare.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0108",
+      "breaksWhen": "removed in 23: property undefined",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0108"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "a codemod exists: npx codemod @nodejs/zlib-bytesread-to-byteswritten (named in deprecations.json: not run here)",
+        "nexus detect rule NX-R019 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "receiver type must be proven a zlib stream; `.bytesRead` also exists on net.Socket (valid there)"
+      ],
+      "lookalikeNegatives": [
+        "socket.bytesRead"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.zlib-bytesread.json",
+      "note": ""
+    },
+    {
+      "rank": 51,
+      "id": "nexus.detect.tls-parsecertstring",
+      "title": "tls.parseCertString() (removed in 18; NOT replaceable by querystring.parse)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P2",
+      "score": 4,
+      "severity": "B",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: rare helper.",
+      "affectsMajors": "14,16",
+      "dep": "DEP0076",
+      "breaksWhen": "removed in Node 18",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0076"
+      ],
+      "evidence": [
+        "deprecations.json text fetched this run: \"querystring.parse() ... does not handle all certificate subjects correctly and should not be used\" (earlier Node docs suggested it: REJECTED)",
+        "nexus detect rule NX-R020 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "x509.subject"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.tls-parsecertstring.json",
+      "note": ""
+    },
+    {
+      "rank": 52,
+      "id": "nexus.detect.fs-exists-and-misc",
+      "title": "Other still-working deprecated APIs: fs.exists, Buffer#slice, new fs.Stats, util.promisify of promise-returning functions, http2 priority",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P2",
+      "score": 4,
+      "severity": "W",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: all still present on 24 (executed for fs.exists, Buffer.prototype.slice, fs.Stats, util.promisify).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0034, DEP0158, DEP0180, DEP0174, DEP0194",
+      "breaksWhen": "warnings only",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0158",
+        "https://nodejs.org/api/deprecations.html#DEP0180",
+        "https://nodejs.org/api/deprecations.html#DEP0174"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "EXECUTED this run: experiments/e7-out.jsonl",
+        "DEP0158 rewrite to subarray is REJECTED: Buffer#slice does not copy, Uint8Array#slice does; a wrong receiver type changes copy semantics"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "Array#slice"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.fs-exists-and-misc.json",
+      "note": ""
+    },
+    {
+      "rank": 53,
+      "id": "nexus.detect.spawn-shell-args",
+      "title": "spawn/execFile with an args array AND shell:true (args are not escaped)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P2",
+      "score": 4,
+      "severity": "W",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: build helpers; warning only on 24.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0190",
+      "breaksWhen": "runtime deprecation warning on 24",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0190"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "nexus detect rule NX-R015 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "spawn without shell"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.spawn-shell-args.json",
+      "note": ""
+    },
+    {
+      "rank": 54,
+      "id": "nexus.add-new-to-node-classes",
+      "title": "zlib.Gzip(), repl.REPLServer(), http.Agent() called without new -> with new",
+      "class": "SAFE",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P3",
+      "score": 2,
+      "severity": "W",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: the factory functions (createGzip) dominate; direct class calls are rare.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0184, DEP0185, DEP0195",
+      "breaksWhen": "still works on 24 (warning)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0184",
+        "https://nodejs.org/api/deprecations.html#DEP0185",
+        "https://nodejs.org/api/deprecations.html#DEP0195"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "existing nexus rule NX-R031 detects zlib/REPL; this adds http.Agent and the rewrite"
+      ],
+      "before": "zlib.Gzip({ chunkSize: 1024 })",
+      "after": "new zlib.Gzip({ chunkSize: 1024 })",
+      "safeWhen": [
+        "namespace form on a proven module",
+        "call is not optional (`?.()`)",
+        "callee is a class in the table (zlib classes, repl.REPLServer/Recoverable, http.Agent)"
+      ],
+      "staysReviewOrDetectWhen": [
+        "destructured/named binding",
+        "optional call"
+      ],
+      "lookalikeNegatives": [
+        "createGzip factory",
+        "already new"
+      ],
+      "idempotency": "Second run sees NewExpression: no-op (executed).",
+      "languageNotes": "Identical.",
+      "size": "S",
+      "outputFloor": "none",
+      "prototype": true,
+      "caseFile": "cases/nexus.add-new-to-node-classes.json",
+      "note": ""
+    },
+    {
+      "rank": 55,
+      "id": "nexus.crypto-hash-ctor",
+      "title": "new crypto.Hash(a) / new crypto.Hmac(a,k) / crypto.Hmac(a,k) -> createHash / createHmac",
+      "class": "SAFE",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P3",
+      "score": 2,
+      "severity": "W",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: nearly all code already uses createHash; direct constructors are rare.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0179, DEP0181",
+      "breaksWhen": "still works on 24 (executed: typeof crypto.Hash is function); runtime warning since 22",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0179",
+        "https://nodejs.org/api/deprecations.html#DEP0181"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/e5-pairs.mjs + e5-run.cjs, 63 before/after expression pairs x 30 values on Node 16.20.2, 18.20.8, 20.20.2, 22.23.5: 0 differences; 3 deliberately unsafe control rewrites were flagged"
+      ],
+      "before": "new crypto.Hash('sha256')",
+      "after": "crypto.createHash('sha256')",
+      "safeWhen": [
+        "crypto proven, namespace form",
+        "Hash: 1 or 2 args; Hmac: 2 or 3 args; no spread"
+      ],
+      "staysReviewOrDetectWhen": [
+        "named import",
+        "wrong arity",
+        "subclassing `class X extends crypto.Hash`"
+      ],
+      "lookalikeNegatives": [
+        "local object",
+        "createHash already"
+      ],
+      "idempotency": "Second run no-op (executed).",
+      "languageNotes": "Identical.",
+      "size": "S",
+      "outputFloor": "none",
+      "prototype": true,
+      "caseFile": "cases/nexus.crypto-hash-ctor.json",
+      "note": ""
+    },
+    {
+      "rank": 56,
+      "id": "nexus.rsa-pss-options",
+      "title": "generateKeyPair(Sync)('rsa-pss', {hash, mgf1Hash}) -> {hashAlgorithm, mgf1HashAlgorithm}",
+      "class": "SAFE",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P3",
+      "score": 2,
+      "severity": "W",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: RSA-PSS key generation is rare; banking JWT/JWS code usually loads existing keys.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0154",
+      "breaksWhen": "old names still work on 24 with a warning (executed)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0154"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/e6-out.jsonl: new names accepted on 16.20.2 through 24.22.3; old names accepted on all, warning DEP0154 on 20+"
+      ],
+      "before": "{ hash: 'sha256', mgf1Hash: 'sha256' }",
+      "after": "{ hashAlgorithm: 'sha256', mgf1HashAlgorithm: 'sha256' }",
+      "safeWhen": [
+        "first argument is the literal \"rsa-pss\"",
+        "options is an object literal without spread or computed keys",
+        "the new name is not already present"
+      ],
+      "staysReviewOrDetectWhen": [
+        "options is a variable",
+        "spread",
+        "both old and new names present"
+      ],
+      "lookalikeNegatives": [
+        "other key type"
+      ],
+      "idempotency": "Second run no-op (executed).",
+      "languageNotes": "Identical.",
+      "size": "S",
+      "outputFloor": "16.10 documented; accepted on 16.20.2 (executed)",
+      "prototype": true,
+      "caseFile": "cases/nexus.rsa-pss-options.json",
+      "note": ""
+    },
+    {
+      "rank": 57,
+      "id": "nexus.slowbuffer",
+      "title": "new SlowBuffer(n) -> Buffer.allocUnsafeSlow(n)",
+      "class": "SAFE",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P3",
+      "score": 2,
+      "severity": "W",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: rare.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0030",
+      "breaksWhen": "still present on 24 (executed)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0030"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "existing recipe"
+      ],
+      "before": "new SlowBuffer(n)",
+      "after": "Buffer.allocUnsafeSlow(n)",
+      "safeWhen": [
+        "existing preconditions"
+      ],
+      "staysReviewOrDetectWhen": [
+        "as existing"
+      ],
+      "lookalikeNegatives": [
+        "as existing"
+      ],
+      "idempotency": "as existing",
+      "languageNotes": "as existing",
+      "size": "exists",
+      "outputFloor": "none",
+      "prototype": false,
+      "caseFile": "cases/nexus.slowbuffer.json",
+      "note": ""
+    },
+    {
+      "rank": 58,
+      "id": "nexus.cfg.node-flags-hygiene",
+      "title": "Remove accepted-but-inert experimental flags (--experimental-modules, -json-modules, -top-level-await, -abortcontroller, -fetch, ...)",
+      "class": "SAFE",
+      "area": "config",
+      "status": "NEW",
+      "priority": "P3",
+      "score": 2,
+      "severity": "A",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: 14-era scripts often carry --experimental-modules / --experimental-json-modules from the ESM bring-up years.",
+      "affectsMajors": "14,16,18",
+      "dep": "n/a",
+      "breaksWhen": "nothing: 24 accepts them (executed exit 0)",
+      "officialSources": [
+        "https://nodejs.org/api/cli.html"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/flags.out: all listed flags exit 0 on v24.22.3",
+        "that each feature is on by default on 24 is second-hand (docs); inertness is inferred from exit 0 plus feature being stable"
+      ],
+      "before": "\"node --experimental-modules server.mjs\"",
+      "after": "\"node server.mjs\"",
+      "safeWhen": [
+        "stage is `final` (on Node 16 --experimental-fetch is still needed)",
+        "flag in the inert list; --experimental-vm-modules and --experimental-wasm-modules are NOT in the list (still needed)"
+      ],
+      "staysReviewOrDetectWhen": [],
+      "lookalikeNegatives": [
+        "non-node command carrying the same flag"
+      ],
+      "idempotency": "Second run no-op (executed).",
+      "languageNotes": "n/a",
+      "size": "S (shares the flag scanner)",
+      "outputFloor": "final stage only",
+      "prototype": true,
+      "caseFile": "cases/nexus.cfg.node-flags-hygiene.json",
+      "note": ""
+    },
+    {
+      "rank": 59,
+      "id": "nexus.suggest.node-protocol-prefix",
+      "title": "require('fs') -> require('node:fs') (opt-in only)",
+      "class": "REVIEW",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P3",
+      "score": 2,
+      "severity": "A",
+      "frequency": "M",
+      "frequencyJustification": "Judgement: purely stylistic; it is on the list because every migration tool offers it and people ask. Default OFF.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "n/a",
+      "breaksWhen": "nothing",
+      "officialSources": [
+        "https://nodejs.org/api/modules.html#core-modules"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/e7-out.jsonl: node:sys resolves on 16, 22, 24; node:test resolves on 16.20.2",
+        "require(\"node:x\") is accepted from 14.18 / 16.0 (second-hand from docs history); Jest < 27, webpack 4 externals, proxyquire, mock-require and rewire handling of the prefix NOT verified"
+      ],
+      "before": "const fs = require('fs');",
+      "after": "const fs = require('node:fs');",
+      "safeWhen": [
+        "(opt-in via nexus.config.yaml `style.nodeProtocol: true`) effective Node >= 16 AND package.json shows none of: jest < 27, webpack < 5, proxyquire, mock-require, rewire, mock-fs; specifier is exactly a built-in name"
+      ],
+      "staysReviewOrDetectWhen": [
+        "any of those tools present (module-mocking keyed by the bare name would stop matching)",
+        "file contains jest.mock(\"fs\") style calls with the bare name"
+      ],
+      "lookalikeNegatives": [
+        "require('./fs')",
+        "require('fs-extra')"
+      ],
+      "idempotency": "node:-prefixed specifiers are skipped.",
+      "languageNotes": "ESM `import` specifiers and require both; TS `import fs = require(...)` too.",
+      "size": "S",
+      "outputFloor": "14.18 / 16.0",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.node-protocol-prefix.json",
+      "note": ""
+    },
+    {
+      "rank": 60,
+      "id": "nexus.detect.internal-modules",
+      "title": "require('_stream_*'), require('_tls_*'), require('punycode'), repl.builtinModules",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P3",
+      "score": 2,
+      "severity": "W",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: stream libraries from 2015-2017. Executed: all of these still resolve on 24.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0040, DEP0192, DEP0193",
+      "breaksWhen": "warning only (executed: still resolve on 24)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0040",
+        "https://nodejs.org/api/deprecations.html#DEP0192",
+        "https://nodejs.org/api/deprecations.html#DEP0193"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "EXECUTED this run: experiments/e7-out.jsonl",
+        "nexus detect rule NX-R027, NX-R028 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "require('readable-stream')"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.internal-modules.json",
+      "note": ""
+    },
+    {
+      "rank": 61,
+      "id": "nexus.detect.process-binding",
+      "title": "process.binding(name)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P3",
+      "score": 2,
+      "severity": "W",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: native-addon glue and old libraries.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0111",
+      "breaksWhen": "still a function on 24 (executed); individual bindings removed over time",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0111"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "nexus detect rule NX-R013 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)",
+        "EXECUTED this run: experiments/e7-out.jsonl typeof process.binding is function on 16, 22, 24"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "a local object named process"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.process-binding.json",
+      "note": ""
+    },
+    {
+      "rank": 62,
+      "id": "nexus.detect.exit-and-multipleresolves",
+      "title": "process.exit(non-integer), process.on(\"multipleResolves\")",
+      "class": "DETECT",
+      "area": "code",
+      "status": "EXISTS",
+      "priority": "P3",
+      "score": 2,
+      "severity": "W",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: rare.",
+      "affectsMajors": "14,16,18,20",
+      "dep": "DEP0164, DEP0160",
+      "breaksWhen": "exit code coerced; listener never fires on 25",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0164",
+        "https://nodejs.org/api/deprecations.html#DEP0160"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id",
+        "nexus detect rule NX-R037, NX-R026 exists in nexus/src/detect/rules.ts (read this run; the file is being edited by another agent: re-check)"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "process.exit(1)"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.exit-and-multipleresolves.json",
+      "note": ""
+    },
+    {
+      "rank": 63,
+      "id": "nexus.process-mainmodule",
+      "title": "process.mainModule -> require.main (CommonJS files only)",
+      "class": "SAFE",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P3",
+      "score": 1,
+      "severity": "A",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: `if (process.mainModule === module)` guards exist in CLI-style entry files.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0138",
+      "breaksWhen": "still present on 24 (executed)",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0138"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/e7-out.jsonl: process.mainModule === require.main true on 16, 22, 24"
+      ],
+      "before": "if (process.mainModule === module) start();",
+      "after": "if (require.main === module) start();",
+      "safeWhen": [
+        "file is CommonJS: .cjs, or .js whose nearest package.json has no \"type\":\"module\" (project context), and it is not a TS file compiled to ESM",
+        "`require` and `process` resolve to the CJS wrapper parameter / global (not shadowed)"
+      ],
+      "staysReviewOrDetectWhen": [
+        "ESM (`require` does not exist)",
+        "TS with module: nodenext/esnext"
+      ],
+      "lookalikeNegatives": [
+        "req.mainModule",
+        "a local `process` object"
+      ],
+      "idempotency": "Second run no-op.",
+      "languageNotes": "CJS only by construction.",
+      "size": "S (needs project context: module system)",
+      "outputFloor": "none",
+      "prototype": false,
+      "caseFile": "cases/nexus.process-mainmodule.json",
+      "note": ""
+    },
+    {
+      "rank": 64,
+      "id": "nexus.sys-to-util",
+      "title": "require('sys') / import 'sys' -> 'util'",
+      "class": "SAFE",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P3",
+      "score": 1,
+      "severity": "A",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: very old pattern; still resolves on 24 (executed).",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0025",
+      "breaksWhen": "still resolves on 24; warning",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0025"
+      ],
+      "evidence": [
+        "deprecations.json fetched from nodejs.org this run lists this DEP id (research/capability-design/_work/deprecations.json)",
+        "EXECUTED this run: experiments/e7-out.jsonl: require(\"sys\") === require(\"util\") is true on 16, 22, 24 and the module still loads"
+      ],
+      "before": "const sys = require('sys');",
+      "after": "const sys = require('util');",
+      "safeWhen": [
+        "module specifier is exactly \"sys\" or \"node:sys\" in a require call or import declaration (core modules win over node_modules, so a package named sys can never be what this resolves to)",
+        "file contains no other string literal \"sys\" (jest.mock(\"sys\"), proxyquire stubs)"
+      ],
+      "staysReviewOrDetectWhen": [
+        "test files that mock \"sys\""
+      ],
+      "lookalikeNegatives": [
+        "require('./sys')",
+        "require('sys-info')"
+      ],
+      "idempotency": "Second run has no \"sys\" specifier.",
+      "languageNotes": "CJS/ESM/TS identical.",
+      "size": "S",
+      "outputFloor": "none",
+      "prototype": false,
+      "caseFile": "cases/nexus.sys-to-util.json",
+      "note": ""
+    },
+    {
+      "rank": 65,
+      "id": "nexus.suggest.events-listenercount",
+      "title": "events.listenerCount(emitter, type) -> emitter.listenerCount(type): NOT suggested (deprecation revoked)",
+      "class": "REVIEW",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P3",
+      "score": 1,
+      "severity": "A",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: rare.",
+      "affectsMajors": "14,16,18,20,22",
+      "dep": "DEP0033",
+      "breaksWhen": "nothing",
+      "officialSources": [
+        "https://nodejs.org/api/deprecations.html#DEP0033"
+      ],
+      "evidence": [
+        "deprecations.json fetched this run: DEP0033 \"Deprecation revoked\" in v24.14.0 and v25.4.0",
+        "EXECUTED this run: experiments/e7-out.jsonl: events.listenerCount is a function on 16, 22, 24"
+      ],
+      "before": "events.listenerCount(em, \"x\")",
+      "after": "(report nothing)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "deprecation revoked: rewriting would be churn"
+      ],
+      "lookalikeNegatives": [],
+      "idempotency": "n/a",
+      "languageNotes": "n/a",
+      "size": "S (an explicit NO-OP entry so nobody adds it)",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.suggest.events-listenercount.json",
+      "note": "Listed so that implementers do not add a rewrite for a deprecation Node itself has withdrawn."
+    },
+    {
+      "rank": 66,
+      "id": "nexus.detect.require-esm-handling",
+      "title": "Code relying on ERR_REQUIRE_ESM to fall back to import() (require(esm) works on 22.12+/24)",
+      "class": "DETECT",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P3",
+      "score": 1,
+      "severity": "A",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: dual-package loaders written for 14-18.",
+      "affectsMajors": "14,16,18,20",
+      "dep": "n/a",
+      "breaksWhen": "fallback path never taken; behaviour differs in subtle ways",
+      "officialSources": [
+        "https://nodejs.org/api/modules.html#loading-ecmascript-modules-using-require"
+      ],
+      "evidence": [
+        "require(esm) behaviour on 24 NOT executed here"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "other error codes"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.require-esm-handling.json",
+      "note": ""
+    },
+    {
+      "rank": 67,
+      "id": "nexus.detect.node-version-gates",
+      "title": "Code that branches on process.version / process.versions.node",
+      "class": "DETECT",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P3",
+      "score": 1,
+      "severity": "A",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: compatibility shims `if (parseInt(process.versions.node) < 16)` become dead or wrong.",
+      "affectsMajors": "14,16,18",
+      "dep": "n/a",
+      "breaksWhen": "dead branches; wrong branch if a comparison assumed a 2-digit major",
+      "officialSources": [
+        "https://nodejs.org/api/process.html#processversion"
+      ],
+      "evidence": [
+        "n/a"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "process.versions.v8"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.node-version-gates.json",
+      "note": ""
+    },
+    {
+      "rank": 68,
+      "id": "nexus.detect.global-fetch-polyfill",
+      "title": "Code that assigns or polyfills global fetch / AbortController / Headers / FormData / Blob",
+      "class": "DETECT",
+      "area": "code",
+      "status": "NEW",
+      "priority": "P3",
+      "score": 1,
+      "severity": "A",
+      "frequency": "L",
+      "frequencyJustification": "Judgement: node-fetch / whatwg-fetch polyfills installed globally in 14-era bootstraps; Node 18+ ships native versions (executed: typeof fetch is \"function\" on 18+, \"undefined\" on 16).",
+      "affectsMajors": "14,16",
+      "dep": "n/a",
+      "breaksWhen": "polyfill overrides the native implementation: behavioural differences (timeouts, redirects)",
+      "officialSources": [
+        "https://nodejs.org/api/globals.html#fetch"
+      ],
+      "evidence": [
+        "EXECUTED this run: experiments/e8-out.jsonl"
+      ],
+      "before": "",
+      "after": "(report only)",
+      "safeWhen": [],
+      "staysReviewOrDetectWhen": [
+        "no rewrite can be proven"
+      ],
+      "lookalikeNegatives": [
+        "local variable named fetch"
+      ],
+      "idempotency": "Detect-only: reports the same sites every run; nothing to apply.",
+      "languageNotes": "Binding-aware matching works the same on JS/TS/ESM/CJS.",
+      "size": "S",
+      "outputFloor": "n/a",
+      "prototype": false,
+      "caseFile": "cases/nexus.detect.global-fetch-polyfill.json",
+      "note": ""
+    }
+  ]
+}

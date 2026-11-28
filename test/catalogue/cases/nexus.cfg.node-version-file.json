@@ -1,0 +1,146 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.cfg.node-version-file",
+  "title": ".nvmrc / .node-version -> approved Node 24",
+  "class": "SAFE",
+  "status": "EXTEND",
+  "priority": "P0",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "n/a",
+  "note": "T29 (`nexus bump-runtime`, nexus/src/core/runtime-bump.ts) already rewrites .nvmrc / .node-version majors and, with --pin, exact versions. Delta here: lts/<codename> aliases, comment lines before the version (read from its code: it stops at the first significant line, which would be the comment: not executed), BOM, and the shared routing/pin config.",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "major only",
+      "file": ".nvmrc",
+      "kind": "rewrite",
+      "input": "18\n",
+      "output": "24\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "exact version needs the bank-approved pin from nexus.config.yaml",
+      "file": ".nvmrc",
+      "kind": "unchanged",
+      "input": "v16.20.2\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "exact-pin-needs-approved-version"
+        }
+      ]
+    },
+    {
+      "name": "exact version with an approved pin; the v prefix is kept",
+      "file": ".nvmrc",
+      "kind": "rewrite",
+      "input": "v16.20.2\n",
+      "output": "v24.22.3\n",
+      "ctx": {
+        "target": 24,
+        "pin": "24.22.3",
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "LTS codename",
+      "file": ".nvmrc",
+      "kind": "rewrite",
+      "input": "lts/hydrogen\n",
+      "output": "lts/krypton\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1,
+      "note": "Node 24 LTS codename is Krypton (nodejs.org/en/about/previous-releases; fetched). Verify the bank nvm mirror knows the alias."
+    },
+    {
+      "name": "floating alias is a decision",
+      "file": ".nvmrc",
+      "kind": "unchanged",
+      "input": "lts/*\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "CRLF preserved (Windows checkout)",
+      "file": ".node-version",
+      "kind": "rewrite",
+      "input": "20\r\n",
+      "output": "24\r\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "BOM preserved (Windows Notepad)",
+      "file": ".nvmrc",
+      "kind": "rewrite",
+      "input": "﻿18\n",
+      "output": "﻿24\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "already at target",
+      "file": ".nvmrc",
+      "kind": "unchanged",
+      "input": "24\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      }
+    },
+    {
+      "name": "comment line before the version",
+      "file": ".nvmrc",
+      "kind": "rewrite",
+      "input": "# node for CI\n16\n",
+      "output": "# node for CI\n24\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    }
+  ],
+  "lookalikes": []
+}

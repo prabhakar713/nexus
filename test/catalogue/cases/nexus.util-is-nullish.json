@@ -1,0 +1,82 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.util-is-nullish",
+  "title": "util.isNull/isUndefined/isNullOrUndefined(x) -> strict comparisons",
+  "class": "SAFE",
+  "status": "EXISTS",
+  "priority": "P1",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "none",
+  "note": "Implemented by the NEXUS agent in nexus/src/recipes/util-is-typeof.ts + util-family.ts while this study ran (read, not executed: nexus/dist has no build of it). Same replacement shapes as this entry. Differences found by reading it: (a) it has an undeclared-operand rule (typeof of an undeclared name does not throw, util.isX(name) throws ReferenceError) which this study initially missed: the prototype now adopts it; (b) its isPrimitive replacement `x === null || (typeof x !== \"object\" && typeof x !== \"function\")` is the Node implementation itself and needs no shadowed-Object check: prefer it over `Object(x) !== x`; (c) it sends non-trivial operands to REVIEW instead of parenthesising them. This entry stays for the ranking, the extra cases (usable as additional tests) and the executed equivalence evidence (e5).",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "isNull / isUndefined with call and member operands (evaluated once, so any operand is fine)",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const util = require('util');\nconst a = util.isNull(fn());\nconst b = util.isUndefined(obj.a);\nconst c = util.isUndefined(a || b);\n",
+      "output": "const util = require('util');\nconst a = fn() === null;\nconst b = obj.a === undefined;\nconst c = (a || b) === undefined;\n",
+      "edits": 3
+    },
+    {
+      "name": "isNullOrUndefined with an identifier operand (read twice, so it must be an identifier)",
+      "file": "b.js",
+      "kind": "rewrite",
+      "input": "const util = require('util');\nif (util.isNullOrUndefined(v)) { fail(); }\nconst z = ready && util.isNullOrUndefined(v);\nfunction g(v) { return util.isNullOrUndefined(v); }\n",
+      "output": "const util = require('util');\nif (v === null || v === undefined) { fail(); }\nconst z = ready && (v === null || v === undefined);\nfunction g(v) { return v === null || v === undefined; }\n",
+      "edits": 3
+    },
+    {
+      "name": "negation gets parentheses",
+      "file": "c.js",
+      "kind": "rewrite",
+      "input": "const util = require('util');\nconst n = !util.isNull(x);\n",
+      "output": "const util = require('util');\nconst n = !(x === null);\n",
+      "edits": 1
+    },
+    {
+      "name": "isNullOrUndefined with a member operand stays REVIEW (a getter would run twice)",
+      "file": "d.js",
+      "kind": "unchanged",
+      "input": "const util = require('util');\nif (util.isNullOrUndefined(req.user)) { return; }\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "undefined shadowed in the file stays REVIEW",
+      "file": "e.js",
+      "kind": "unchanged",
+      "input": "const util = require('util');\nfunction f(undefined) { return util.isUndefined(x); }\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "local helper called isNull",
+      "file": "l1.js",
+      "source": "function isNull(x) { return x == null; }\nisNull(a);\n",
+      "why": "not imported from util"
+    },
+    {
+      "name": "lodash",
+      "file": "l2.js",
+      "source": "const _ = require('lodash');\n_.isNull(a);\n",
+      "why": "other library"
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.suggest.buffer-ctor-typed",
+  "title": "new Buffer(x) with a TypeScript-proven type -> Buffer.from / Buffer.alloc",
+  "class": "REVIEW",
+  "status": "NEW",
+  "priority": "P2",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "none",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "number-typed parameter",
+      "file": "a.ts",
+      "kind": "review",
+      "input": "export const f = (size: number) => new Buffer(size);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "type-proven-number"
+        }
+      ],
+      "proposal": "export const f = (size: number) => Buffer.alloc(size);"
+    },
+    {
+      "name": "any-typed stays detect",
+      "file": "b.ts",
+      "kind": "review",
+      "input": "export const f = (x: any) => new Buffer(x);\n",
+      "sites": [
+        {
+          "confidence": "UNPROVEN",
+          "reason": "type-not-provable"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "Buffer.from",
+      "file": "l.ts",
+      "source": "export const f = (s: string) => Buffer.from(s);\n",
+      "why": "already the target"
+    }
+  ]
+}

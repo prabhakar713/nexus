@@ -1,0 +1,36 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.util-is-array",
+  "title": "util.isArray(x) -> Array.isArray(x)",
+  "class": "SAFE",
+  "status": "EXISTS",
+  "priority": "P2",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "none",
+  "note": "Included so the ranking is complete. util.isArray still exists on 24 (executed). The detect rule NX-R009 now says so (severity \"verify\", read this run); an earlier read of it had an overstated severity, which the NEXUS agent has since fixed.",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "namespace",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const util = require('util');\nif (util.isArray(x)) {}\n",
+      "output": "const util = require('util');\nif (Array.isArray(x)) {}\n"
+    },
+    {
+      "name": "lookalike",
+      "file": "b.js",
+      "kind": "unchanged",
+      "input": "const util = { isArray() {} };\nutil.isArray(x);\n"
+    }
+  ],
+  "lookalikes": []
+}

@@ -1,0 +1,40 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["REPLACE-ABSOLUTE-PATH-TO-KIT/claude-setup/hooks/guard-bash.mjs"]
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["REPLACE-ABSOLUTE-PATH-TO-KIT/claude-setup/hooks/audit-log.mjs"]
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["REPLACE-ABSOLUTE-PATH-TO-KIT/claude-setup/hooks/audit-log.mjs"]
+          }
+        ]
+      }
+    ]
+  }
+}

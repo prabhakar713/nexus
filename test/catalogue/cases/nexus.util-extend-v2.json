@@ -1,0 +1,77 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.util-extend-v2",
+  "title": "util._extend(target, { one: prop }) -> Object.assign (REPLACES the existing multi-property rewrite)",
+  "class": "SAFE",
+  "status": "AMEND",
+  "priority": "P1",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "none",
+  "note": "AMENDS the existing nexus.util-extend recipe, which also rewrites multi-property literals. Evidence: experiments/e2 (differential run on 22/24), Node v22.12.0 lib/internal/util.js.",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "single plain property: identical",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const util = require('util');\nutil._extend(opts, { retries: 3 });\nutil._extend(opts, { retries });\n",
+      "output": "const util = require('util');\nObject.assign(opts, { retries: 3 });\nObject.assign(opts, { retries });\n",
+      "edits": 2
+    },
+    {
+      "name": "two properties stay REVIEW: _extend copies keys in REVERSE order, so [x,y,z] becomes [z,y,x] (executed on Node 24, experiments/e2.out)",
+      "file": "b.js",
+      "kind": "unchanged",
+      "input": "const util = require('util');\nutil._extend(opts, { a: 1, b: 2 });\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "non-literal source stays REVIEW (null/undefined/primitive handling differs)",
+      "file": "c.js",
+      "kind": "unchanged",
+      "input": "const util = require('util');\nutil._extend(target, source);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "spread / computed property stays REVIEW",
+      "file": "d.js",
+      "kind": "unchanged",
+      "input": "const util = require('util');\nutil._extend(t, { ...s });\nutil._extend(t, { [k]: 1 });\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "Object.assign",
+      "file": "l1.js",
+      "source": "Object.assign(a, { b: 1 });\n",
+      "why": "already"
+    },
+    {
+      "name": "other _extend",
+      "file": "l2.js",
+      "source": "const _ = require('underscore');\n_.extend(a, { b: 1 });\n",
+      "why": "other library"
+    }
+  ]
+}

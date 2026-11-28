@@ -1,0 +1,127 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.cfg.github-setup-node",
+  "title": "actions/setup-node node-version -> 24 (plain majors / x-ranges only)",
+  "class": "SAFE",
+  "status": "EXTEND",
+  "priority": "P1",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "n/a",
+  "note": "T29 already rewrites actions/setup-node with a major-only literal. Delta here: quoted x-ranges are kept as `N.x`, version lists/matrices and `${{ }}` expressions are reported as REVIEW sites.",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "plain major",
+      "file": ".github/workflows/ci.yml",
+      "kind": "rewrite",
+      "input": "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 18\n",
+      "output": "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 24\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "quoted x-range keeps its quotes",
+      "file": ".github/workflows/ci.yml",
+      "kind": "rewrite",
+      "input": "jobs:\n  b:\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: '18.x'\n",
+      "output": "jobs:\n  b:\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: '24.x'\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "matrix list is a test-matrix decision",
+      "file": ".github/workflows/ci.yml",
+      "kind": "unchanged",
+      "input": "jobs:\n  b:\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: [16, 18]\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "version-list-is-a-test-matrix"
+        }
+      ]
+    },
+    {
+      "name": "expression stays untouched",
+      "file": ".github/workflows/ci.yml",
+      "kind": "unchanged",
+      "input": "jobs:\n  b:\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: ${{ matrix.node }}\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "expression"
+        }
+      ]
+    },
+    {
+      "name": "node-version-file points at .nvmrc, nothing to do here",
+      "file": ".github/workflows/ci.yml",
+      "kind": "unchanged",
+      "input": "jobs:\n  b:\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      }
+    },
+    {
+      "name": "exact version needs the approved pin",
+      "file": ".github/workflows/ci.yml",
+      "kind": "rewrite",
+      "input": "jobs:\n  b:\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 18.19.0\n",
+      "output": "jobs:\n  b:\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 24.22.3\n",
+      "ctx": {
+        "target": 24,
+        "pin": "24.22.3",
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "CRLF preserved",
+      "file": ".github/workflows/ci.yml",
+      "kind": "rewrite",
+      "input": "jobs:\r\n  b:\r\n    steps:\r\n      - uses: actions/setup-node@v4\r\n        with:\r\n          node-version: 20\r\n",
+      "output": "jobs:\r\n  b:\r\n    steps:\r\n      - uses: actions/setup-node@v4\r\n        with:\r\n          node-version: 24\r\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "another action with node-version input",
+      "file": ".github/workflows/ci.yml",
+      "source": "jobs:\n  b:\n    steps:\n      - uses: acme/other-action@v1\n        with:\n          node-version: 18\n",
+      "why": "not actions/setup-node"
+    }
+  ]
+}

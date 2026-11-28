@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "kind": "nexus-coverage",
+  "recordedAt": "2026-11-10T09:05:00.000Z",
+  "source": "coverage/coverage-summary.json",
+  "status": "adequate",
+  "totals": { "lines": 82.5, "statements": 81.9, "functions": 78.0, "branches": 71.0 },
+  "weakCoveragePct": 60
+}

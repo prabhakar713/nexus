@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "kind": "nexus-selftest",
+  "task": "T14",
+  "nexusVersion": "0.1.0",
+  "runAt": "2026-11-30T09:15:00.000Z",
+  "facts": {
+    "nodeMajor": 24,
+    "platform": "win32",
+    "arch": "x64",
+    "shell": "powershell",
+    "bundle": true
+  },
+  "checks": [
+    { "id": "ST-01", "name": "node-version", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-02", "name": "platform", "required": false, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-03", "name": "bundle-integrity", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-04", "name": "knowledge-base", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-05", "name": "parser", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-06", "name": "embedded-fixture", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-07", "name": "scan", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-08", "name": "detect", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-09", "name": "plan", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-10", "name": "run-dry-run", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-11", "name": "report", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-12", "name": "inventory", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-13", "name": "deps-lockfile-v1", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-14", "name": "git", "required": false, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-15", "name": "git-identity", "required": false, "status": "warn", "yes": false, "code": "NOT_CONFIGURED" },
+    { "id": "ST-16", "name": "temp-writable", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-17", "name": "path-with-spaces", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-18", "name": "path-non-ascii", "required": false, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-19", "name": "crlf-preserved", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-20", "name": "bom-preserved", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-21", "name": "long-path", "required": false, "status": "warn", "yes": false, "code": "ENAMETOOLONG" },
+    { "id": "ST-22", "name": "utf8-roundtrip", "required": true, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-23", "name": "clock-sane", "required": false, "status": "ok", "yes": true, "code": null },
+    { "id": "ST-24", "name": "audit-log-writable", "required": false, "status": "ok", "yes": true, "code": null }
+  ],
+  "summary": { "ok": 22, "warn": 2, "fail": 0, "notRun": 0 },
+  "verdict": "PASS_WITH_WARNINGS"
+}

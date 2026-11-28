@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "kind": "nexus-outcomes",
+  "service": "synthetic-express-service",
+  "fromMajor": 18,
+  "toMajor": 24,
+  "outcomes": [
+    {
+      "migId": "MIG-001",
+      "ruleId": "NX-R003",
+      "outcome": "fixed-manually",
+      "recipeId": null,
+      "fixCategory": "replace-api",
+      "label": "url.parse to WHATWG URL",
+      "durationMinutes": 25,
+      "approvedBy": "synthetic.engineer1"
+    },
+    {
+      "migId": "MIG-002",
+      "ruleId": "NX-R009",
+      "outcome": "fixed-by-recipe",
+      "recipeId": "nexus.util-is-array",
+      "fixCategory": "replace-api",
+      "label": "util.isArray to Array.isArray",
+      "durationMinutes": 2,
+      "approvedBy": "synthetic.engineer1"
+    }
+  ],
+  "dependencies": [
+    { "package": "express", "from": "4.17.1", "to": "4.21.2", "outcome": "upgraded", "testsPassedOnTarget": true },
+    { "package": "left-pad", "from": "1.3.0", "to": "1.3.0", "outcome": "unchanged", "testsPassedOnTarget": true }
+  ],
+  "effort": { "startedAt": "2026-11-10T08:00:00.000Z", "finishedAt": "2026-11-27T17:00:00.000Z", "engineerDays": 6.5 },
+  "certification": {
+    "ledgerHeadSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "certifiedBy": "synthetic.serviceowner",
+    "approvalRef": "APR-SYN-0020"
+  }
+}

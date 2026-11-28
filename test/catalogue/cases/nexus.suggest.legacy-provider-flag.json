@@ -1,0 +1,40 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.suggest.legacy-provider-flag",
+  "title": "--openssl-legacy-provider and weak-TLS flags: keep until the algorithm is fixed, then remove (suggest + REVIEW)",
+  "class": "REVIEW",
+  "status": "NEW",
+  "priority": "P1",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "n/a",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "script with the flag",
+      "file": "package.json",
+      "kind": "review",
+      "input": "{\n  \"scripts\": { \"build\": \"NODE_OPTIONS=--openssl-legacy-provider webpack\" }\n}\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "script without it",
+      "file": "package.json",
+      "source": "{\n  \"scripts\": { \"build\": \"webpack\" }\n}\n",
+      "why": "no flag"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.detect.json-parse-message-assertions",
+  "title": "Tests/code that match V8 JSON.parse error text (\"Unexpected token u in JSON at position 0\")",
+  "class": "DETECT",
+  "status": "NEW",
+  "priority": "P0",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "n/a",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "regex on the V8 text",
+      "file": "a.test.js",
+      "kind": "detect",
+      "input": "expect(() => JSON.parse(s)).toThrow(/Unexpected token .* in JSON/);\n",
+      "sites": [
+        {
+          "confidence": "UNPROVEN",
+          "reason": "v8-json-message"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "assert on SyntaxError type",
+      "file": "l.test.js",
+      "source": "expect(() => JSON.parse(s)).toThrow(SyntaxError);\n",
+      "why": "type, not message"
+    }
+  ]
+}

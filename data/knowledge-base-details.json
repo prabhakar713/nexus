@@ -1,0 +1,1599 @@
+{
+  "schema": 1,
+  "checkedOn": "2026-11-28",
+  "note": "Per-entry research detail for KB-036 to KB-104 (affected source majors, detect pattern, whether an automatic rewrite is safe, official wording, unconfirmed points). Merged from research/kb-proposals/knowledge-base-proposed.details.json with ids renumbered. KB-105 to KB-116 (T38) were added from the capability catalogue; officialWording says where wording is an executed result or not read.",
+  "entries": {
+    "KB-036": {
+      "key": "n24-musl",
+      "title": "Alpine/musl: Node 14 to 24 treat musl as experimental/unofficial; Node 26 lists musl as Tier 2",
+      "firstSeenInMajor": 14,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "BUILDING.md v14.x, v18.x, v24.x: \"GNU/Linux x64 kernel >= 3.10, musl >= 1.1.19 Experimental e.g. Alpine 3.8\"; the v24.x official-binary table has no musl row. BUILDING.md v26.x: \"GNU/Linux x64 kernel >= 6.12, musl >= 1.2.5 Tier 2 e.g. Alpine 3.22\" and an official-binary row \"linux-x64-musl Alpine 3.23 with Clang 21\".",
+      "landedIn": "BUILDING.md v14.x, v18.x, v24.x (Experimental); v26.x (Tier 2)",
+      "staticallyDetectable": "yes",
+      "detectPattern": "Dockerfile FROM *-alpine*; apk add in build.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Infrastructure.",
+      "unconfirmed": [
+        "Provenance of Docker Official Image alpine builds is not documented in the pages read; this entry only restates Node BUILDING.md."
+      ]
+    },
+    "KB-037": {
+      "key": "n15-removals",
+      "title": "Removed in Node 15: net.Server.connections property and the node debug command",
+      "affectsSourceMajors": [
+        14
+      ],
+      "officialWording": "Listed in the v15.0.0 release post: \"net: remove long deprecated server.connections property\" and \"src: remove deprecated node debug command\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "MemberExpression `.connections` read on a net.Server instance (needs type info); `node debug` in package.json scripts / shell files (text search).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "getConnections() is asynchronous; not a drop-in.",
+      "deprecationCodes": [
+        "DEP0020: `Server.connections`"
+      ],
+      "unconfirmed": [
+        "Whether DEP0020 maps 1:1 to the server.connections commit is taken from the deprecation page title only."
+      ]
+    },
+    "KB-038": {
+      "key": "n15-inspect-maxstring",
+      "title": "util.inspect and console.log truncate strings longer than 10000 characters (maxStringLength default)",
+      "affectsSourceMajors": [
+        14
+      ],
+      "officialWording": "Release post v15.0.0 lists \"util: change default value of maxStringLength to 10000\" as a semver-major change.",
+      "staticallyDetectable": "no",
+      "detectPattern": "-",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Output change only; fix is service-specific.",
+      "unconfirmed": [
+        "The release post lists only the commit title; truncation marker format not read."
+      ]
+    },
+    "KB-039": {
+      "key": "n15-streams-net",
+      "title": "Streams, net and http semantics changed in Node 15 (autoDestroy sockets, write() throws on unknown encoding, finish/prefinish timing, error on aborted request, fs streams re-implemented)",
+      "affectsSourceMajors": [
+        14
+      ],
+      "officialWording": "v15.0.0 release post lists, among others: \"net: autoDestroy Socket\", \"stream: write should throw on unknown encoding\", \"stream: fix _final and 'prefinish' timing\", \"stream: try to wait for flush to complete before 'finish'\", \"http: emit 'error' on aborted server request\", \"fs: reimplement read and write streams using stream.construct\", \"stream: cleanup and fix Readable.wrap\", \"stream: fix writable.end callback behavior\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "Classes extending Writable/Transform/Duplex that implement _final or listen for prefinish; stream.write(chunk, <non-literal encoding>).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Semantics differ; needs tests.",
+      "unconfirmed": [
+        "Exact observable difference of each commit was not read; only the commit titles in the official post."
+      ]
+    },
+    "KB-040": {
+      "key": "n15-url-whatwg",
+      "title": "WHATWG URL parser aligned with the spec in Node 15 (file URL path normalization, host code point checks, gopher no longer special)",
+      "affectsSourceMajors": [
+        14
+      ],
+      "officialWording": "Listed: \"url: file URL path normalization\", \"url: forbid lt and gt in url host code point\", \"url: remove gopher from special schemes\", \"url: verify domain is not empty after ToASCII\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "`new URL(` / `URL.canParse` with dynamic input (inventory only).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Not a code change.",
+      "unconfirmed": [
+        "Concrete before/after inputs not read."
+      ]
+    },
+    "KB-041": {
+      "key": "n15-web-globals",
+      "title": "Web-platform globals appear per major and can collide with polyfills (AbortController/EventTarget 15, atob/btoa/performance 16, structuredClone/DOMException 17, fetch/FormData/Headers/Request/Response/Blob/BroadcastChannel/web streams 18, CustomEvent/WebCrypto 19, File 20, navigator 21, WebSocket 22, CloseEvent 23, URLPattern 24, ErrorEvent 25)",
+      "firstSeenInMajor": 15,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "Per release posts: v18 \"lib: enable fetch by default\" (globals fetch, FormData, Headers, Request, Response; flag --no-experimental-fetch); v19 \"lib: enable global CustomEvent by default\", \"lib: enable global WebCrypto by default\"; v21 \"lib: add navigator.hardwareConcurrency\"; v22 \"lib: enable WebSocket by default\"; v23 \"lib: expose global CloseEvent\"; v24 URLPattern global; v25 \"lib: expose global ErrorEvent\"; v17 \"lib: add structuredClone() global\", \"lib: expose DOMException as global\"; v16 \"buffer: expose btoa and atob as globals\", \"perf_hooks: make performance a global\".",
+      "staticallyDetectable": "yes",
+      "detectPattern": "AssignmentExpression with left side global.<name>/globalThis.<name> for the names above; `typeof <name>` feature checks; imports of node-fetch/undici in 18+ services (inventory).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Removing polyfills changes behaviour (redirects, keep-alive, error types).",
+      "unconfirmed": [
+        "Node 24 URLPattern and Node 21 navigator are taken from the release posts; navigator details (platform/language) not read."
+      ]
+    },
+    "KB-042": {
+      "key": "x-v8-versions",
+      "title": "V8 engine version per Node major (language features and stack/error text change): 15 V8 8.6, 16 V8 9.0, 17 V8 9.5, 18 V8 10.1, 19 V8 10.7, 20 V8 11.3, 24 V8 13.6, 25 V8 14.1, 26 V8 14.6",
+      "firstSeenInMajor": 15,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "Release posts name: v15 V8 8.6, v16 V8 9.0, v17 V8 9.5, v18 V8 10.1, v19 V8 10.7, v20 V8 11.3, v24 V8 13.6, v26 V8 14.6; v25 commit \"deps: update V8 to 14.1.146.11\". v19 changelog: tests adapted \"to new JSON SyntaxError messages\".",
+      "staticallyDetectable": "no",
+      "detectPattern": "-",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "unconfirmed": [
+        "V8 versions for 21, 22 and 23 were not found in the post text read here: UNCONFIRMED (22 is commonly cited as 12.4)."
+      ]
+    },
+    "KB-043": {
+      "key": "n16-process-binding",
+      "title": "process.binding() is runtime-deprecated for six internal bindings from Node 16 (http_parser, url, crypto, signal_wrap, v8, async_wrap) and util returns only type checkers",
+      "affectsSourceMajors": [
+        14
+      ],
+      "officialWording": "v16.0.0 release post: \"lib: runtime deprecate access to process.binding('http_parser')\", \".. ('url')\", \".. ('crypto')\", \".. ('signal_wrap')\", \".. ('v8')\", \".. ('async_wrap')\", and \"lib: make process.binding('util') return only type checkers\". DEP0111 (Documentation-only, supports --pending-deprecation) says process.binding() as such is deprecated.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "CallExpression callee `process.binding` with a string literal first argument; also `process.binding(<dynamic>)`.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Internal API; replacement depends on binding and use.",
+      "deprecationCodes": [
+        "DEP0111: `process.binding()`"
+      ]
+    },
+    "KB-044": {
+      "key": "n16-createRequireFromPath",
+      "title": "module.createRequireFromPath() removed in Node 16",
+      "affectsSourceMajors": [
+        14
+      ],
+      "officialWording": "DEP0130 Type: End-of-Life (v16.0.0). Release post v16.0.0: \"module: remove module.createRequireFromPath\".",
+      "staticallyDetectable": "yes",
+      "detectPattern": "MemberExpression `.createRequireFromPath` on require(\"module\")/node:module or destructured import.",
+      "autoRewriteSafe": "CONDITIONAL",
+      "autoRewriteNote": "createRequire(path) is the documented replacement; verify the argument is an absolute path or file URL.",
+      "deprecationCodes": [
+        "DEP0130: `Module.createRequireFromPath()`"
+      ]
+    },
+    "KB-045": {
+      "key": "n16-fs-rmdir",
+      "title": "fs.rmdir recursive: permissive behaviour removed in Node 16 (error on missing path) and the option is runtime-deprecated",
+      "affectsSourceMajors": [
+        14
+      ],
+      "officialWording": "DEP0147 history: v14.14.0 Documentation-only; v15.0.0 \"Runtime deprecation for permissive behavior\"; v16.0.0 \"Runtime deprecation\"; v25.0.0 End-of-Life. v16.0.0 post: \"fs: remove permissive rmdir recursive\", \"fs: runtime deprecate rmdir recursive option\".",
+      "staticallyDetectable": "yes",
+      "detectPattern": "CallExpression fs.rmdir/rmdirSync/promises.rmdir with an ObjectExpression argument containing property `recursive`.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "force:true changes error behaviour (ENOENT swallowed) and rm refuses some paths rmdir accepted; official codemod npx codemod@latest @nodejs/rmdir exists but still needs review.",
+      "relatedExistingKb": [
+        "KB-023"
+      ],
+      "deprecationCodes": [
+        "DEP0147: `fs.rmdir(path, { recursive: true })`"
+      ]
+    },
+    "KB-046": {
+      "key": "n16-semver-major-behaviour",
+      "title": "Node 16 behaviour changes in http.Agent, fs validation, EventTarget, readline, perf_hooks and error aggregation",
+      "affectsSourceMajors": [
+        14
+      ],
+      "officialWording": "v16.0.0 post lists: \"http: use objects with null prototype in Agent\", \"fs: add validation for fd and path\", \"fs: fix flag and mode validation\", \"events: change EventTarget handler exception behavior\", \"readline: cursorTo throw error on NaN\", \"lib: aggregate errors to avoid error swallowing\", \"perf_hooks: complete overhaul of the implementation\", \"process: disallow adding options to process.allowedNodeEnvironmentFlags\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "agent.sockets.hasOwnProperty(...) style calls (null-prototype objects have no hasOwnProperty); fs calls with literal non-integer flags.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Needs tests.",
+      "unconfirmed": [
+        "Observable effects beyond the commit titles were not individually read."
+      ]
+    },
+    "KB-047": {
+      "key": "n16-build-toolchain",
+      "title": "Node 16 toolchain floor for native addons and source builds: Python 3 only, GCC 8.3+, Apple Silicon binaries",
+      "affectsSourceMajors": [
+        14
+      ],
+      "officialWording": "v16.0.0 post: \"build: remove support for Python 2\", \"build: default PYTHON to python3 in Makefile\", \"build: warn for gcc versions earlier than 8.3.0\"; first release with prebuilt darwin-arm64 binaries.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "binding.gyp, \"gypfile\": true, dependency on nan / node-gyp / node-pre-gyp / prebuild-install, *.node artefacts.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Rebuild, not rewrite."
+    },
+    "KB-048": {
+      "key": "n16-exports-folder-mappings",
+      "title": "package.json \"exports\"/\"imports\" folder mappings with trailing \"/\" removed in Node 17 (runtime-deprecated in 16)",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "DEP0148: Type: End-of-Life (v17.0.0); v16.0.0 runtime deprecation. Release post v17.0.0: \"module: subpath folder mappings EOL\", \"module: runtime deprecate trailing slash patterns\". DEP0128 (invalid main + index.js), DEP0155 (trailing slashes in pattern specifier), DEP0166 (double slashes) are runtime-deprecated; their End-of-Life rows read REPLACEME on main, i.e. not released.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "JSON AST: key ending in \"/\" under \"exports\" or \"imports\"; \"main\" path that does not exist on disk; target strings containing \"//\".",
+      "autoRewriteSafe": "CONDITIONAL",
+      "autoRewriteNote": "Pattern syntax rewrite is mechanical for own packages only.",
+      "deprecationCodes": [
+        "DEP0148: Folder mappings in `\"exports\"` (trailing `\"/\"`)",
+        "DEP0155: Trailing slashes in pattern specifier resolutions",
+        "DEP0166: Double slashes in imports and exports targets",
+        "DEP0128: modules with an invalid `main` entry and an `index.js` file"
+      ]
+    },
+    "KB-049": {
+      "key": "n17-dns-verbatim",
+      "title": "dns.lookup returns addresses in resolver order (verbatim=true) from Node 17",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "v17.0.0 post: \"dns: default to verbatim=true in dns.lookup()\". dns.setDefaultResultOrder(): added v16.4.0 and v14.18.0; History \"v17.0.0: Changed default value to verbatim\"; ipv6first supported from v22.1.0/v20.13.0. dns docs: --dns-result-order and dns.setDefaultResultOrder() select ipv4first/verbatim; the option has priority rules described on the page.",
+      "staticallyDetectable": "partial",
+      "detectPattern": "dns.lookup() without options.verbatim/order; net/http calls whose host is the literal \"localhost\"; listen(port, \"127.0.0.1\") paired with a client targeting \"localhost\". Also grep Dockerfile/NODE_OPTIONS for --dns-result-order.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Network-environment dependent.",
+      "flagOrDeploymentDependent": "DNS records, /etc/hosts, container IPv6 routing, NODE_OPTIONS=--dns-result-order."
+    },
+    "KB-050": {
+      "key": "n17-stream-close-error",
+      "title": "Stream error and close semantics tightened in Node 17 (no data after error/close, finished errors on errored streams, premature close throws in async iteration)",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "v17.0.0 post: \"stream: don't emit 'data' after 'error' or 'close'\", \"stream: finished should error on errored stream\", \"stream: throw on premature close in Readable[AsyncIterator]\", \"stream: destroy readable on read error\", \"stream: do not emit end on readable error\", \"stream: bypass legacy destroy for pipeline and async iteration\", \"stream: fix highwatermark threshold and add the missing error\".",
+      "staticallyDetectable": "no",
+      "detectPattern": "-",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Needs tests.",
+      "unconfirmed": [
+        "Per-commit observable behaviour not individually read."
+      ]
+    },
+    "KB-051": {
+      "key": "n17-fatal-exception-output",
+      "title": "Fatal exception output now prints the Node.js version (Node 17)",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "v17.0.0 post: \"errors: print Node.js version on fatal exceptions that cause exit\".",
+      "staticallyDetectable": "no",
+      "detectPattern": "-",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "unconfirmed": [
+        "Exact format of the line not read."
+      ]
+    },
+    "KB-052": {
+      "key": "n17-openssl-legacy",
+      "title": "OpenSSL 3.0: legacy algorithms need the legacy provider; ERR_OSSL_EVP_UNSUPPORTED; --openssl-legacy-provider exists from 16.17 and 17",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "Official Node: v17.0.0 post \"OpenSSL 3.0 ... we do anticipate some ecosystem impact due to tightened restrictions on the allowed algorithms and key sizes ... ERR_OSSL_EVP_UNSUPPORTED\". The algorithm list above comes from the OpenSSL project docs (not nodejs.org), hence second-hand.",
+      "staticallyDetectable": "partial",
+      "detectPattern": "crypto.createHash/createHmac with md4/md2/mdc2/whirlpool/ripemd160; createCipheriv/createDecipheriv with des*/bf*/cast*/rc2*/rc4*/idea*/seed*; scripts with --openssl-legacy-provider.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Changing algorithms alters stored data and interop.",
+      "flagOrDeploymentDependent": "OpenSSL provider config (openssl.cnf, --openssl-config, --openssl-legacy-provider).",
+      "unconfirmed": [
+        "Node docs cli page lists --openssl-legacy-provider as added v17.0.0 and v16.17.0 (taken from the cli docs History read earlier); RIPEMD160 in the legacy list is as printed by OpenSSL 3.0 docs; later OpenSSL 3.0.x point releases may have moved it: UNCONFIRMED."
+      ]
+    },
+    "KB-053": {
+      "key": "n17-addon-cpp17",
+      "title": "Native addon toolchain requirements rise with each major (C++17 at 17, C++20 on Windows at 22, C++20 at 23+; node-gyp 10+ for Python 3.12+)",
+      "firstSeenInMajor": 17,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "v17.0.0 post lists \"build: compile with C++17 (MSVC)\" and \"build: compile with --gnu++17\"; v22.0.0 post \"build: compile with C++20 support on Windows\"; v23.0.0 post \"build: compile with C++20 support\"; node-gyp README documents Python requirements. NODE_MODULE_VERSION: 88 (15), 93 (16), 102 (17), 108 (18), 111 (19), 115 (20), 120 (21), 127 (22), 131 (23), 137 (24), 141 (25), 147 (26); Node 14 value UNCONFIRMED here.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "See NX-R046 (proposed, not implemented).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Rebuild.",
+      "unconfirmed": [
+        "NODE_MODULE_VERSION for Node 14 not confirmed; C++20 for Node 23+ and gcc/clang minimums per BUILDING.md of each line."
+      ]
+    },
+    "KB-054": {
+      "key": "n17-dns-lookup-coercion",
+      "title": "dns.lookup option type coercion removed in Node 18 (DEP0153)",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "DEP0153: Type: End-of-Life (v18.0.0); v17.0.0 runtime deprecation; v16.8.0 documentation-only. Release post v18.0.0: \"dns: remove dns.lookup and dnsPromises.lookup options type coercion\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "dns.lookup/promises.lookup options ObjectExpression with property family/hints/all/verbatim whose value is a string literal or non-boolean literal.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Correct type depends on intent.",
+      "deprecationCodes": [
+        "DEP0153: `dns.lookup` and `dnsPromises.lookup` options type coercion"
+      ]
+    },
+    "KB-055": {
+      "key": "n18-http-timeouts",
+      "title": "HTTP server timeouts enabled by default from Node 18 (headersTimeout 60 s, requestTimeout 300 s; 408 and connection close)",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "http.html History: requestTimeout added v14.11.0, \"default request timeout changed from no timeout to 300s\" in v18.0.0; headersTimeout default became \"the minimum between 60000 (60 seconds) or requestTimeout\" in v19.4.0/v18.14.0. v18.0.0 post, \"HTTP Timeouts\": \"server.headersTimeout ... is now set to 60000 (60 seconds) by default. server.requestTimeout ... is now set to 300000 (5 minutes) by default. If these timeouts expire, the server responds with status 408 without forwarding the request to the request listener and then closes the connection.\"",
+      "staticallyDetectable": "partial",
+      "detectPattern": "http(s).createServer / http2 / framework server objects without explicit requestTimeout/headersTimeout/keepAliveTimeout assignment (inventory); assignments to server.keepAliveTimeout.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Values are an operational decision.",
+      "flagOrDeploymentDependent": "Load balancer idle timeout, reverse proxy, client behaviour, uploads over 5 minutes."
+    },
+    "KB-056": {
+      "key": "n18-http-nodelay",
+      "title": "HTTP: TCP_NODELAY is enabled by default from Node 18",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "v18.0.0 post: \"http: make TCP noDelay enabled by default\".",
+      "staticallyDetectable": "no",
+      "detectPattern": "-",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-"
+    },
+    "KB-057": {
+      "key": "n18-glibc228",
+      "title": "Official Linux binaries need glibc 2.28+ from Node 18 (RHEL 8 build host); macOS 10.15+",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "v18.0.0 post: \"Prebuilt binaries for Linux are now built on Red Hat Enterprise Linux (RHEL) 8 and are compatible with Linux distributions based on glibc 2.28 or later, for example, Debian 10, RHEL 8, Ubuntu 20.04. Prebuilt binaries for macOS now require macOS 10.15 or later.\" BUILDING.md (v18.x to v24.x footnote): official binaries are built on RHEL 8 with kernel 4.18.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "Dockerfile FROM lines (centos:7, amazonlinux:2, node:14/16 bases), `ldd --version` in build, OS fields in IaC. See NX-R047.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Infrastructure change.",
+      "flagOrDeploymentDependent": "Host/container OS image."
+    },
+    "KB-058": {
+      "key": "n18-removed-apis",
+      "title": "Removed in Node 18: tls.parseCertString (DEP0076), stream thenable support (DEP0157), ERR_INVALID_CALLBACK (DEP0159)",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "DEP0076 End-of-Life v18.0.0; DEP0157 End-of-Life v18.0.0 (doc-only 17.2.0/16.14.0); DEP0159 End-of-Life v18.0.0. Release post: \"tls: move tls.parseCertString to end-of-life\", \"stream: remove thenable support\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "MemberExpression tls.parseCertString (yes); `async` methods named _read/_write/_final/_destroy/_construct/_transform in classes extending stream classes (REVIEW); string literal \"ERR_INVALID_CALLBACK\".",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Different semantics per case; official codemods exist for some but need review.",
+      "deprecationCodes": [
+        "DEP0076: `tls.parseCertString()`",
+        "DEP0157: Thenable support in streams",
+        "DEP0159: `ERR_INVALID_CALLBACK`"
+      ]
+    },
+    "KB-059": {
+      "key": "n18-v8-serialize",
+      "title": "v8.serialize() wire format changed in Node 18 (V8 10.1): earlier Node versions cannot deserialize it",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "v18.0.0 post, \"V8 10.1\": \"The data format returned by the serialization API (v8.serialize(value)) has changed, and cannot be deserialized by earlier versions of Node.js. On the other hand, it is still possible to deserialize the previous format ...\"",
+      "staticallyDetectable": "yes",
+      "detectPattern": "CallExpression v8.serialize / v8.deserialize (inventory).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Rollout ordering issue.",
+      "flagOrDeploymentDependent": "Rolling deployments, shared Redis/DB, mixed-version fleets.",
+      "unconfirmed": [
+        "Later V8 upgrades may change the format again; not checked for 20/22/24."
+      ]
+    },
+    "KB-060": {
+      "key": "n18-semver-major-behaviour",
+      "title": "Node 18 behaviour changes: crypto checkHost/checkEmail defaults, fs.write string coercion deprecation, child_process argument validation, process.env defineProperty limits, readline, URL IPv6 NULL, writeHeapSnapshot errors",
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "v18.0.0 post lists: \"crypto: change default check(Host|Email) behavior\", \"child_process: improve argument validation\", \"process: disallow some uses of Object.defineProperty() on process.env\", \"readline: fix question still called after closed\", \"url: throw on NULL in IPv6 hostname\", \"v8: make v8.writeHeapSnapshot() error codes consistent\", \"tls: represent registeredID numerically always\", \"stream: don't emit finish after destroy\", \"crypto: use RFC2253 format in PrintGeneralName\". \"net: make server.address() return an integer for family\" was reverted in 18.4.0 per the changelog.",
+      "staticallyDetectable": "partial",
+      "detectPattern": "process.env property definitions via Object.defineProperty; child_process calls with non-string args.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "unconfirmed": [
+        "Observable effects not individually verified beyond commit titles; ICU 72 NNBSP and RSA PKCS1 padding changes are separate entries."
+      ]
+    },
+    "KB-061": {
+      "key": "n18-rsa-pkcs1",
+      "title": "crypto.privateDecrypt() with RSA_PKCS1_PADDING is disabled (security fix backported to 18.19.1, 20.11.1, 21.6.2)",
+      "firstSeenInMajor": 18,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20
+      ],
+      "officialWording": "crypto.html privateDecrypt History: v21.6.2, v20.11.1, v18.19.1 \"The RSA_PKCS1_PADDING padding was disabled unless the OpenSSL build supports implicit rejection.\" Body: \"Using crypto.constants.RSA_PKCS1_PADDING in crypto.privateDecrypt() requires OpenSSL to support implicit rejection (rsa_pkcs1_implicit_rejection). If the version of OpenSSL used by Node.js does not support this feature, attempting to use RSA_PKCS1_PADDING will fail.\"",
+      "staticallyDetectable": "partial",
+      "detectPattern": "CallExpression crypto.privateDecrypt whose first argument is an ObjectExpression with property padding referencing constants.RSA_PKCS1_PADDING (or the numeric value 1).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Peer must change padding.",
+      "unconfirmed": [
+        "Whether the OpenSSL builds bundled in each Node line support implicit rejection (which would make RSA_PKCS1_PADDING work again) was not confirmed; test on the exact target build."
+      ]
+    },
+    "KB-062": {
+      "key": "n18-icu72-nnbsp",
+      "title": "ICU 72 in Node 18.13.0 changed time formatting (U+202F narrow no-break space); reverted in 18.15.0",
+      "firstSeenInMajor": 18,
+      "officialWording": "nodejs/node issue #46123 (official issue tracker, maintainer discussion): ICU 72 in 18.13.0 produces U+202F in toLocaleTimeString; reverted by a V8 patch shipped in 18.15.0. ICU for Node 20: 73.1 landed in 20.1.0 and 74.2 in 20.12.0 (changelog).",
+      "staticallyDetectable": "partial",
+      "detectPattern": "toLocaleString/toLocaleTimeString/toLocaleDateString/Intl.DateTimeFormat in code that persists or compares output.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "supportingSources": [
+        "https://github.com/nodejs/node/issues/45171",
+        "https://github.com/nodejs/node/pull/46646"
+      ],
+      "unconfirmed": [
+        "Evidence is an issue/PR thread rather than a release note; marked verified because it is the official project tracker, but it is not one of the page types named in the brief."
+      ]
+    },
+    "KB-063": {
+      "key": "x-npm-engines",
+      "title": "npm engine ranges by version: npm 9 ^14.17 || ^16.13 || >=18; npm 10 ^18.17 || >=20.5; npm 11 ^20.17 || >=22.9 (Node 18 cannot run npm 11)",
+      "firstSeenInMajor": 18,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20
+      ],
+      "officialWording": "npm/cli releases v10.0.0 (\"engines: ^18.17.0 || >=20.5.0\") and v11.0.0 (\"^20.17.0 || >=22.9.0\") per release notes read.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "CI scripts: npm install -g npm@latest; engines fields.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Tooling.",
+      "supportingSources": [
+        "https://github.com/npm/cli/releases/tag/v11.0.0",
+        "https://github.com/npm/cli/releases/tag/v9.0.0"
+      ]
+    },
+    "KB-064": {
+      "key": "n19-process-config-readonly",
+      "title": "process.config is read-only from Node 19 (DEP0150)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "DEP0150: Type: End-of-Life (v19.0.0); runtime deprecation v16.0.0. Release post v19.0.0: \"process: make process.config read only\".",
+      "staticallyDetectable": "yes",
+      "detectPattern": "AssignmentExpression whose left side is process.config or process.config.<...>.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Intent unclear.",
+      "deprecationCodes": [
+        "DEP0150: Changing the value of `process.config`"
+      ]
+    },
+    "KB-065": {
+      "key": "n19-fs-write-coercion",
+      "title": "fs.write/writeFile no longer coerce non-string, non-buffer data to strings (DEP0162, Node 19)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "DEP0162: Type: End-of-Life (v19.0.0); runtime v18.0.0; doc-only v17.8.0/v16.15.0. Release post v19.0.0: \"fs: remove coercion to string in writing methods\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "fs write calls whose data argument is not a string literal/Buffer/TypedArray (type info needed to be exact).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Explicit conversion changes output if toString was custom.",
+      "deprecationCodes": [
+        "DEP0162: `fs.write()`, `fs.writeFileSync()` coercion to string"
+      ],
+      "unconfirmed": [
+        "Exact error code thrown now not re-read."
+      ]
+    },
+    "KB-066": {
+      "key": "n19-removed-specifier-flag",
+      "title": "Removed CLI flags and features across majors: --experimental-specifier-resolution (19), --no-experimental-fetch / --no-experimental-global-customevent / --no-experimental-global-webcrypto / --trace-atomics-wait (23), --experimental-permission renamed --permission (24), --experimental-transform-types (26); DTrace/SystemTap/ETW (19)",
+      "firstSeenInMajor": 19,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "v19.0.0 post: \"esm: remove specifier resolution flag\"; \"build: remove dtrace & etw support\". Changelog 23.0.0 (v23.0.0 post list): \"cli: remove --no-experimental-fetch flag\", \"cli: remove --no-experimental-global-customevent flag\", \"cli: remove --no-experimental-global-webcrypto flag\", \"cli: move --trace-atomics-wait to eol\", \"cli: remove deprecated V8 flag\". v24.0.0 post: \"src: drop --experimental-permission in favour of --permission\". v26.0.0 post: \"module: remove --experimental-transform-types\".",
+      "staticallyDetectable": "yes",
+      "detectPattern": "Text search across Dockerfile, *.service, ecosystem.config.*, package.json scripts, .npmrc, .env, CI YAML for the flag names.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Removing a flag can change behaviour; --experimental-specifier-resolution=node users must add file extensions or use a loader.",
+      "deprecationCodes": [
+        "DEP0165: `--trace-atomics-wait`"
+      ],
+      "unconfirmed": [
+        "Identity of the V8 flag in \"cli: remove deprecated V8 flag\" (#54761) not confirmed.",
+        "Startup behaviour when a removed flag is present not confirmed."
+      ]
+    },
+    "KB-067": {
+      "key": "n19-http-keepalive-agent",
+      "title": "Global http/https agents use keep-alive from Node 19 and server.close() closes idle connections (refinement of KB-001/KB-002)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "v19.0.0 post, \"HTTP(S)/1.1 KeepAlive by default\": \"Node.js sets keepAlive to true by default ... The default waiting window is 5 seconds. ... the Node.js HTTP server will now automatically disconnect idle clients ... when close() is invoked\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "Outbound http(s).request/get using the global agent (no agent option); new http.Agent() without keepAlive; server.close() in shutdown handlers.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Operational.",
+      "flagOrDeploymentDependent": "Peer idle timeouts, load balancers, NAT/firewall timeouts.",
+      "relatedExistingKb": [
+        "KB-001",
+        "KB-002"
+      ]
+    },
+    "KB-068": {
+      "key": "n19-other-behaviour",
+      "title": "Node 19 behaviour changes: fs read-param typechecks hardened, path.format dot handling, readline question removed from InterfaceConstructor, stream callbacks receive null (not undefined), WebCrypto and CustomEvent globals",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "v19.0.0 post lists: \"stream: use null for the error argument\", \"path: the dot will be added(path.format) if it is not specified in ext\", \"readline: remove question method from InterfaceConstructor\", \"fs: harden fs.read(params, callback) typecheck\", \"events: add null check for the signal of EventTarget\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "`=== undefined` on stream/fs callback error arguments (heuristic).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "unconfirmed": [
+        "Effects not individually verified."
+      ]
+    },
+    "KB-069": {
+      "key": "n20-autoselectfamily",
+      "title": "net: autoSelectFamily (Happy Eyeballs) is on by default from Node 20",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "net.html socket.connect(options) History: \"v20.0.0, v18.18.0: The default value for the autoSelectFamily option is now true. The --enable-network-family-autoselection CLI flag has been renamed to --network-family-autoselection.\" v19.4.0: default can be changed with setDefaultAutoSelectFamily or the CLI option. v19.3.0/v18.13.0: autoSelectFamily option added. v20.0.0 post: \"net: enable autoSelectFamily by default (#46790)\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "Inventory of net.connect/tls.connect/http(s).request/pg/mysql/redis clients with dual-stack hostnames; NODE_OPTIONS with --no-network-family-autoselection.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Operational.",
+      "flagOrDeploymentDependent": "Dual-stack DNS, firewalls, IPv6 routing; CLI flags --network-family-autoselection, --network-family-autoselection-attempt-timeout (added 20.13.0 per changelog).",
+      "relatedExistingKb": [
+        "KB-003"
+      ],
+      "promotesExistingKb": "KB-003",
+      "unconfirmed": [
+        "The 18.x docs History says the default is true from 18.18.0, but the 18.18.0 changelog lines read do not show a commit titled \"enable autoSelectFamily by default\": UNCONFIRMED for 18.x.",
+        "autoSelectFamilyAttemptTimeout default value: docs have been inconsistent (a doc fix \"fix initial default value of autoSelectFamily\" is in 20.18.1); exact value UNCONFIRMED."
+      ]
+    },
+    "KB-070": {
+      "key": "n20-host-header",
+      "title": "http.Server answers HTTP/1.1 requests without a Host header with 400 by default from Node 20 (requireHostHeader)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "http.html createServer options: \"requireHostHeader {boolean} If set to true, it forces the server to respond with a 400 (Bad Request) status code to any HTTP/1.1 request message that lacks a Host header (as mandated by the specification). Default: true.\" v20.0.0 changelog: \"http: server check Host header, to meet RFC 7230 5.4 requirement (#45597)\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "Raw HTTP/1.1 clients (net.connect + manual request text), curl/nc health checks in manifests lacking Host; createServer options.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Client-side fix.",
+      "relatedExistingKb": [
+        "KB-004"
+      ],
+      "promotesExistingKb": "KB-004",
+      "unconfirmed": [
+        "Exact version when the option name requireHostHeader was added: the v20.0.0 commit and later doc fix #48860 exist; option History not read, so only \"default true in 20.0.0\" is stated."
+      ]
+    },
+    "KB-071": {
+      "key": "n20-http-connection-handling",
+      "title": "HTTP connection handling changes in Node 20: connection closed after a body with no declared length, HTTP/1.1 connections kept alive when the Connection header is removed, http.Server options array throws",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "v20.0.0 post: \"http: close the connection after sending a body without declared length\", \"http: keep HTTP/1.1 conns alive even if the Connection header is removed\", \"http: throw error if options of http.Server is array\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "res.removeHeader(\"Connection\") / setHeader(\"Connection\", ...); createServer([...]).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-"
+    },
+    "KB-072": {
+      "key": "n20-crypto-removals",
+      "title": "Node 20 crypto removals and strictness: crypto.DEFAULT_ENCODING (DEP0091), ALPN_ENABLED and obsolete SSL_OP_* constants removed; WebCrypto arguments coerced and validated per WebIDL; RSA-PSS keygen option names runtime-deprecated",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "DEP0091: Type: End-of-Life (v20.0.0). v20.0.0 post: \"crypto: remove DEFAULT_ENCODING\", \"crypto: remove obsolete SSL_OP_* constants\", \"crypto: remove ALPN_ENABLED\", \"crypto: runtime deprecate replaced rsa-pss keygen parameters\"; \"Web Crypto API functions' arguments are now coerced and validated as per their WebIDL definitions\". DEP0154 End-of-Life v25.0.0.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "MemberExpression crypto.DEFAULT_ENCODING; crypto.constants.ALPN_ENABLED; crypto.constants.SSL_OP_* identifiers (compare to current constants list); generateKeyPair(Sync)(\"rsa-pss\", {hash|mgf1Hash}).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "DEFAULT_ENCODING users must pass encodings explicitly; constants removal needs review.",
+      "deprecationCodes": [
+        "DEP0091: `crypto.DEFAULT_ENCODING`",
+        "DEP0154: RSA-PSS generate key pair options"
+      ],
+      "unconfirmed": [
+        "Which SSL_OP_* constants were removed is not named in the release post: UNCONFIRMED. Diff crypto.constants against Node 22 at scan time."
+      ]
+    },
+    "KB-073": {
+      "key": "n20-exit-coercion",
+      "title": "process.exit(code) / process.exitCode no longer coerce non-integer values from Node 20 (DEP0164)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "DEP0164: Type: End-of-Life (v20.0.0); runtime v19.0.0; documentation-only v18.7.0/v16.17.0 (exit) and v18.10.0/v16.18.0 (exitCode). v20.0.0 post: \"process: remove process.exit(), process.exitCode coercion to integer\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "process.exit(<boolean|object|float literal>) and process.exitCode = <same>; identifiers need type info (REVIEW).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Intended exit code is unknown.",
+      "deprecationCodes": [
+        "DEP0164: `process.exit(code)`, `process.exitCode` coercion to integer"
+      ],
+      "unconfirmed": [
+        "Exact error thrown not re-read."
+      ]
+    },
+    "KB-074": {
+      "key": "n20-esm-loader-thread",
+      "title": "ESM customization hooks (--experimental-loader) run on a dedicated thread from Node 20; globalPreload removed in 21",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "v20.0.0 post: \"ESM hooks supplied via loaders (--experimental-loader=foo.mjs) now run in a dedicated thread, isolated from the main thread.\" v21.0.0 post: \"esm: remove globalPreload hook (superseded by initialize)\". v26.0.0 post: \"module: runtime-deprecate module.register()\"; DEP0205 doc-only 25.9.0/24.15.0.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "Scripts/Dockerfiles with --loader/--experimental-loader/--import with register; module.register(...) calls; exports named globalPreload in loader files.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "registerHooks() is synchronous and in-thread: different semantics.",
+      "deprecationCodes": [
+        "DEP0205: `module.register()`"
+      ]
+    },
+    "KB-075": {
+      "key": "n20-url-ada",
+      "title": "URL parsing switched to Ada 2.0 in Node 20 (no ICU needed for hostname parsing)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "v20.0.0 post, \"Ada 2.0\": \"Node.js 20 comes with the latest version of the URL parser, Ada ... eliminating the need for the ICU requirement for URL hostname parsing.\" DEP0170 history: doc-only v19.2.0/v18.13.0, Runtime v20.0.0, End-of-Life v25.0.0. DEP0169: \"Type: Application (non-node_modules code only)\"; \"Calling url.format(urlString) or url.resolve() invokes url.parse() internally, and is therefore also covered by this deprecation.\" DEP0116 history: v24.0.0 \"DEP0169 covers also url.format() and url.resolve()\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "Existing NX-R003 covers only url.parse; also report url.resolve(...) and url.format(<string>) (member calls on require(\"url\")), and url.parse(<string with non-numeric port>).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Edge-case parsing differs between legacy and WHATWG parsers.",
+      "deprecationCodes": [
+        "DEP0170: Invalid port when using `url.parse()`",
+        "DEP0169: Insecure url.parse()"
+      ],
+      "unconfirmed": [
+        "The post claims performance gains only; specific parsing differences versus the previous parser are UNCONFIRMED."
+      ]
+    },
+    "KB-076": {
+      "key": "n20-npm9",
+      "title": "npm 9 ships with Node 20: lockfile v3 default, install-links default, engine range ^14.17 || ^16.13 || >=18",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "npm/cli release v9.0.0 notes (engines ^14.17.0 || ^16.13.0 || >=18.0.0; package-lock v3 default; install-links default true). Bundled npm per Node changelog lines: 15.0.0 npm 7.0.0 (post); 16.0.0 npm 7.10.0; 17.0.0 npm 8.1.0; 18.0.0 npm 8.6.0; 20.0.0 npm 9.6.4; 22.0.0 npm 10.5.1; 24.0.0 npm 11.x (post: \"Node.js 24 comes with npm 11\").",
+      "staticallyDetectable": "yes",
+      "detectPattern": "package-lock.json lockfileVersion; .npmrc keys; \"engines.npm\"; CI npm commands (npm bin, npm set-script).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Tooling.",
+      "unconfirmed": [
+        "Each command/flag removed in npm 9 was not re-verified one by one; read the npm 9 release notes before bumping.",
+        "Bundled npm changes in minors (e.g. 20.x ships later npm 9/10) were not tracked."
+      ]
+    },
+    "KB-077": {
+      "key": "n20-misc",
+      "title": "Other Node 20 changes: WASI version option required, permission model (experimental), Windows/Node build floors",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "v20.0.0 post: \"When new WASI() is called, the version option is now required and has no default value.\" Permission model introduced behind --experimental-permission.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "new WASI( without version; --experimental-permission in scripts.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-"
+    },
+    "KB-078": {
+      "key": "n21-removals-deprecations",
+      "title": "Node 21 changes that survive into 22/24: punycode runtime deprecation (DEP0040), util.promisify on promise-returning functions (DEP0174), globalPreload removed",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20
+      ],
+      "officialWording": "DEP0174: Runtime v21.0.0, doc-only v20.8.0. DEP0040: doc-only v7.0.0; --pending-deprecation v16.6.0; Runtime v21.0.0; Application deprecation v23.7.0/v22.14.0. punycode.html: \"The version of the punycode module bundled in Node.js is being deprecated. In a future major version of Node.js this module will be removed. Users currently depending on the punycode module should switch to using the userland-provided Punycode.js module instead.\"",
+      "staticallyDetectable": "partial",
+      "detectPattern": "CallExpression util.promisify(<async function | arrow | function known to return promise>); require/import of punycode / node:punycode.",
+      "autoRewriteSafe": "CONDITIONAL",
+      "autoRewriteNote": "punycode -> userland package is mechanical if the dependency is added (name resolution must not hit the core module: use \"punycode/\" with trailing slash or the npm package alias); promisify removal needs type knowledge.",
+      "deprecationCodes": [
+        "DEP0174: calling `promisify` on a function that returns a `Promise`",
+        "DEP0040: `node:punycode` module"
+      ],
+      "unconfirmed": [
+        "Whether require(\"punycode/\") (trailing slash) is the officially documented userland selector: not found in the Node docs read; treat as second-hand practice."
+      ]
+    },
+    "KB-079": {
+      "key": "n21-behaviour",
+      "title": "Node 21 behaviour changes: chunked response framing when corking, ESM/CJS error codes harmonised, tls minDHSize validated as a number, structured clone errors, URL objects not cloneable",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20
+      ],
+      "officialWording": "v21.0.0 post lists: \"http: reduce parts in chunked response when corking\", \"module: harmonize error code between ESM and CJS\", \"tls: use validateNumber for options.minDHSize\", \"src: throw DataCloneError on transfering untransferable objects\", \"lib: mark URL/URLSearchParams as uncloneable and untransferable\", \"build: drop support for Visual Studio 2019\", \"build: bump supported macOS and Xcode versions\", \"deps: bump minimum ICU version to 73\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "String comparisons on err.code with ERR_MODULE_NOT_FOUND / MODULE_NOT_FOUND / ERR_REQUIRE_ESM; tls options minDHSize with non-number literal.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "unconfirmed": [
+        "Effect of the ESM/CJS error-code harmonisation (which codes changed) is UNCONFIRMED."
+      ]
+    },
+    "KB-080": {
+      "key": "n22-hwm",
+      "title": "Default highWaterMark for byte streams rose from 16 KiB to 64 KiB in Node 22",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20
+      ],
+      "officialWording": "v22.0.0 post: \"stream: bump default highWaterMark (#52037)\". stream.html (v22.x): getDefaultHighWaterMark added v19.9.0/v18.17.0 \"Defaults to 65536 (64 KiB), or 16 for objectMode.\" stream.html on v24.x/v26.x/main: \"For byte streams, it defaults to 65536 (64 KiB) on non-Windows platforms and 16384 (16 KiB) on Windows.\"",
+      "staticallyDetectable": "no",
+      "detectPattern": "-",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "relatedExistingKb": [
+        "KB-005"
+      ],
+      "promotesExistingKb": "KB-005",
+      "unconfirmed": [
+        "Whether Node 22.x on Windows already used 16 KiB: the v22.x docs do not mention Windows, the v24.x docs do. UNCONFIRMED for 22 on Windows."
+      ]
+    },
+    "KB-081": {
+      "key": "n22-require-esm",
+      "title": "require() of synchronous ES modules works without a flag from 22.12.0 and 20.19.0 (default in 23.0.0); ERR_REQUIRE_ESM no longer thrown for them",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "v23.0.0 post: \"With this feature enabled, Node.js will no longer throw ERR_REQUIRE_ESM if require() is used to load a ES module. It can, however, throw ERR_REQUIRE_ASYNC_MODULE if the ES module being loaded or its dependencies contain top-level await. ... can also be disabled using --no-experimental-require-module\". modules.html \"Loading ECMAScript modules using require()\" History: added v22.0.0, v20.17.0; \"v23.0.0, v22.12.0, v20.19.0: This feature is no longer behind the --experimental-require-module CLI flag.\"; \"v23.5.0, v22.13.0, v20.19.0: This feature no longer emits an experimental warning by default, though the warning can still be emitted by --trace-require-module.\"; \"v25.4.0, v24.15.0: This feature is no longer experimental.\" 22.12.0 and 20.19.0 changelogs: \"(SEMVER-MINOR) module: unflag --experimental-require-module (#55085)\". process.features.require_module reports status; \"module-sync\" exports condition.",
+      "landedIn": "22.0.0 and 20.17.0 (behind --experimental-require-module); 22.12.0, 20.19.0, 23.0.0 (no flag); 22.13.0, 20.19.0, 23.5.0 (no experimental warning by default); 24.15.0, 25.4.0 (no longer experimental)",
+      "staticallyDetectable": "partial",
+      "detectPattern": "try { require(x) } catch (e) { e.code === \"ERR_REQUIRE_ESM\" } fallbacks; dual packages with \"exports\" lacking module-sync.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "relatedExistingKb": [
+        "KB-008"
+      ],
+      "promotesExistingKb": "KB-008"
+    },
+    "KB-082": {
+      "key": "n22-syntax-detection",
+      "title": "Module syntax detection on by default from 22.7.0 and 20.19.0: ambiguous .js files run as CommonJS first, then as ESM",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "22.7.0 changelog: \"Module syntax detection is now enabled by default. Use --no-experimental-detect-module to disable it ... Syntax detection attempts to run ambiguous files as CommonJS, and if the module ...\"",
+      "landedIn": "22.7.0 (default), 20.19.0 (backport)",
+      "staticallyDetectable": "yes",
+      "detectPattern": "package.json without \"type\" in packages that contain .js files using import/export.",
+      "autoRewriteSafe": "YES",
+      "autoRewriteNote": "Adding \"type\":\"commonjs\" or \"module\" is safe only when the actual syntax of all .js files is known; CONDITIONAL in practice.",
+      "unconfirmed": [
+        "20.19.0 backport of detection default taken from the 20.19.0 changelog presence of unflag commits; the exact detect-module commit title in 20.19.0 was not separately read."
+      ]
+    },
+    "KB-083": {
+      "key": "n22-deprecated-ctors",
+      "title": "Runtime deprecations in 22: new crypto.Hash()/new crypto.Hmac() (DEP0179/DEP0181), new fs.Stats() (DEP0180), util.isArray (DEP0044), util._extend (DEP0060)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20
+      ],
+      "officialWording": "DEP0179 Hash constructor: Runtime v22.0.0 (EOL REPLACEME on main). DEP0181 Hmac: same. DEP0180 fs.Stats constructor: Runtime v22.0.0. DEP0044 util.isArray: Runtime v22.0.0 (still Runtime, not removed). DEP0060 util._extend: Runtime v22.0.0 (an EOL in v23.0.0 was reverted; see changelog 23.0.0).",
+      "staticallyDetectable": "yes",
+      "detectPattern": "NewExpression with callee crypto.Hash / crypto.Hmac / fs.Stats (or destructured); CallExpression util.isArray / util._extend.",
+      "autoRewriteSafe": "CONDITIONAL",
+      "autoRewriteNote": "Hash/Hmac -> createHash/createHmac equivalent if argument shapes match; util.isArray -> Array.isArray safe; util._extend -> Object.assign not guaranteed identical for null/non-object sources.",
+      "relatedExistingKb": [
+        "KB-020"
+      ],
+      "deprecationCodes": [
+        "DEP0179: `Hash` constructor",
+        "DEP0180: `fs.Stats` constructor",
+        "DEP0181: `Hmac` constructor",
+        "DEP0044: `util.isArray()`",
+        "DEP0060: `util._extend()`"
+      ]
+    },
+    "KB-084": {
+      "key": "n22-console-assert-http",
+      "title": "Node 22 behaviour changes: console.assert() treats non-strings as separate arguments, http writeHead keeps raw duplicate headers after setHeader, fs.Stats dates are lazy, Maglev JIT enabled, WebSocket global",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20
+      ],
+      "officialWording": "v22.0.0 post lists: \"console: treat non-strings as separate argument in console.assert()\", \"http: preserve raw header duplicates in writeHead after setHeader calls\", \"fs: make stats date fields lazy\", \"v8: enable maglev on supported architectures\", \"lib: enable WebSocket by default\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "console.assert(cond, nonString, ...); res.setHeader(...) followed by res.writeHead(status, headersObject) in the same handler (heuristic).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "unconfirmed": [
+        "Observable details of lazy Stats dates and Maglev impact not verified; \"preserve raw header duplicates\" effect described by title only."
+      ]
+    },
+    "KB-085": {
+      "key": "n22-openssl-35-line",
+      "title": "OpenSSL minor line differs by release within a major: 22.x moves from 3.0.x to 3.5.x at 22.20.0 with security level pinned to 1; in 24.x the first changelog entry upgrading to 3.5 is 24.5.0",
+      "firstSeenInMajor": 22,
+      "affectsSourceMajors": [
+        22
+      ],
+      "officialWording": "CHANGELOG_V22 22.20.0 lists \"deps: upgrade openssl sources to openssl-3.5.1/3.5.2\" (22.19.0: openssl-3.0.17); CHANGELOG_V24 24.5.0 lists openssl-3.5.1 (and 3.0.17 in the same release); CHANGELOG_V20 stays on quictls/openssl-3.0.x through 20.20.1 (3.0.19); 22.20.0 lists \"deps: fix OpenSSL security level at 1 (#59859)\"; migration guide v22-to-v24: Node 24 uses OpenSSL 3.5 with default security level 2.",
+      "landedIn": "22.20.0 (OpenSSL 3.5, \"deps: fix OpenSSL security level at 1\"), 24.5.0 (OpenSSL 3.5)",
+      "staticallyDetectable": "yes",
+      "detectPattern": "Dockerfile FROM node:<tag> floating tags (node:22, node:24, node:lts); .nvmrc/.node-version ranges.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Pinning policy.",
+      "flagOrDeploymentDependent": "Exact patch version of Node in each environment.",
+      "unconfirmed": [
+        "OpenSSL version of 24.0.0 to 24.4.0 is not stated in the changelog lines read (3.0.x is inferred): UNCONFIRMED.",
+        "Whether 22.20+ reports the same default security level to every API (tls.DEFAULT_CIPHERS etc.) was not tested."
+      ]
+    },
+    "KB-086": {
+      "key": "n23-util-is-removed",
+      "title": "Removed in Node 23: util.isBoolean, isBuffer, isDate, isError, isFunction, isNull, isNullOrUndefined, isNumber, isObject, isPrimitive, isRegExp, isString, isSymbol, isUndefined (DEP0045..DEP0058)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0045 util.isBoolean: Type: End-of-Life; history v23.0.0 End-of-Life deprecation, v22.0.0 Runtime deprecation, doc-only v4.0.0. v23.0.0 post lists \"util: move util.isBoolean to eol\" ... for each helper (and \"util: move util._extend to eol\", later reverted per changelog).",
+      "staticallyDetectable": "yes",
+      "detectPattern": "MemberExpression util.<name> for the 14 names on require(\"util\")/node:util or destructured/imported bindings.",
+      "autoRewriteSafe": "CONDITIONAL",
+      "autoRewriteNote": "typeof-based replacements are mechanical for isBoolean/isNumber/isString/isSymbol/isUndefined/isFunction/isNull; isObject (null and function handling), isPrimitive, isError, isDate, isRegExp require review.",
+      "relatedExistingKb": [
+        "KB-020"
+      ],
+      "deprecationCodes": [
+        "DEP0045: `util.isBoolean()`",
+        "DEP0046: `util.isBuffer()`",
+        "DEP0047: `util.isDate()`",
+        "DEP0048: `util.isError()`",
+        "DEP0049: `util.isFunction()`",
+        "DEP0050: `util.isNull()`",
+        "DEP0051: `util.isNullOrUndefined()`",
+        "DEP0052: `util.isNumber()`",
+        "DEP0053: `util.isObject()`",
+        "DEP0054: `util.isPrimitive()`",
+        "DEP0055: `util.isRegExp()`",
+        "DEP0056: `util.isString()`",
+        "DEP0057: `util.isSymbol()`",
+        "DEP0058: `util.isUndefined()`"
+      ]
+    },
+    "KB-087": {
+      "key": "n23-util-log-removed",
+      "title": "util.log() removed in Node 23 (DEP0059)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0059: Type: End-of-Life; history v23.0.0 End-of-Life deprecation; v22.0.0 Runtime deprecation; v6.0.0 doc-only.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "util.log( member call.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Output format (timestamp) is not reproducible without choosing one.",
+      "relatedExistingKb": [
+        "KB-020"
+      ],
+      "deprecationCodes": [
+        "DEP0059: `util.log()`"
+      ]
+    },
+    "KB-088": {
+      "key": "n23-zlib-bytesRead",
+      "title": "zlib.bytesRead removed in Node 23 (DEP0108)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0108: Type: End-of-Life (v23.0.0); runtime v11.0.0; doc-only v10.0.0.",
+      "staticallyDetectable": "partial",
+      "detectPattern": "MemberExpression `.bytesRead` where the object is a zlib stream (type info or variable assigned from zlib.create*); high false-positive risk with sockets/readers.",
+      "autoRewriteSafe": "CONDITIONAL",
+      "autoRewriteNote": "Only if the receiver is a zlib object.",
+      "deprecationCodes": [
+        "DEP0108: `zlib.bytesRead`"
+      ]
+    },
+    "KB-089": {
+      "key": "n23-win32",
+      "title": "No prebuilt 32-bit Windows binaries from Node 23",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "v23.0.0 post: \"Removing support for Windows 32-bit systems\"; \"build: remove support for 32-bit Windows (#53184)\". v22-to-v24 guide: no pre-built binaries for 32-bit Windows (x86).",
+      "landedIn": "23.0.0",
+      "staticallyDetectable": "partial",
+      "detectPattern": "CI matrices / installers with win-x86 / ia32 targets.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Infrastructure."
+    },
+    "KB-090": {
+      "key": "n23-behaviour",
+      "title": "Node 23 behaviour changes: path fixes, Buffer write beyond bounds throws, net listen host validation, TLS PSK error code typo fixed, scrypt error code removed, esm \"module.exports\" on CJS wrappers, pipeline closed streams, timers warn on negative/NaN delay",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "v23.0.0 post lists: \"path: fix bugs and inconsistencies\", \"buffer: throw when writing beyond buffer\", \"net: validate host name for server listen\", \"tls: fix 'ERR_TLS_PSK_SET_IDENTIY_HINT_FAILED' typo\", \"crypto: remove ERR_CRYPTO_SCRYPT_INVALID_PARAMETER\", \"esm: export 'module.exports' on ESM CJS wrapper\", \"stream: pipe to a closed or destroyed stream is not allowed in pipeline\", \"timers: emit warning if delay is negative or NaN\", \"string_decoder: refactor encoding validation\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "String literals equal to the renamed/removed codes; Buffer.write with offsets beyond length (dynamic).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "unconfirmed": [
+        "What \"path: fix bugs and inconsistencies\" changed is UNCONFIRMED; the replacement for ERR_CRYPTO_SCRYPT_INVALID_PARAMETER is UNCONFIRMED."
+      ]
+    },
+    "KB-091": {
+      "key": "n23-gcm-short-tags",
+      "title": "AES-GCM decipher with an auth tag shorter than 16 bytes and no authTagLength is runtime-deprecated in 23 and throws from Node 26 (DEP0182)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0182: doc-only v20.13.0; Runtime v23.0.0; End-of-Life v26.0.0 (\"crypto: move DEP0182 to End-of-Life\" in the v26.0.0 post).",
+      "staticallyDetectable": "partial",
+      "detectPattern": "CallExpression createDecipheriv with algorithm literal matching /gcm/i and options lacking authTagLength; decipher.setAuthTag(<buffer of length != 16>) (length rarely static).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Security decision; must match counterparty.",
+      "deprecationCodes": [
+        "DEP0182: Short GCM authentication tags without explicit `authTagLength`"
+      ]
+    },
+    "KB-092": {
+      "key": "n23-crypto-fips",
+      "title": "crypto.fips is runtime-deprecated from Node 23 (DEP0093); use crypto.getFips()/setFips()",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0093: doc-only v10.0.0; Runtime v23.0.0; End-of-Life row reads v27.0.0-alpha.0.0.0 (unreleased).",
+      "staticallyDetectable": "yes",
+      "detectPattern": "MemberExpression crypto.fips (read or assign).",
+      "autoRewriteSafe": "CONDITIONAL",
+      "autoRewriteNote": "Read -> getFips() is mechanical; assignment -> setFips(x) needs exception handling review.",
+      "deprecationCodes": [
+        "DEP0093: `crypto.fips` is deprecated and replaced"
+      ]
+    },
+    "KB-093": {
+      "key": "n22-http2-priority",
+      "title": "HTTP/2 priority signaling removed: DEP0194 End-of-Life in 24.2.0 and 22.23.0",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0194 history: doc-only v24.2.0/v22.17.0/v20.19.6; End-of-Life v24.2.0/v22.23.0.",
+      "landedIn": "24.2.0 and 22.23.0 (End-of-Life)",
+      "staticallyDetectable": "partial",
+      "detectPattern": "http2.connect/session.request options object with priority/weight/parent/exclusive keys; stream.priority(...); `priority` event handlers (type info needed for exactness).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Option removal; behaviour change on the wire.",
+      "deprecationCodes": [
+        "DEP0194: HTTP/2 priority signaling"
+      ],
+      "unconfirmed": [
+        "Exact API surface removed (which options) not read in the deprecation body beyond the title."
+      ]
+    },
+    "KB-094": {
+      "key": "n24-process-bindings",
+      "title": "Six process.binding() bindings are no longer exposed in Node 24 (async_wrap, crypto, http_parser, signal_wrap, url, v8)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "v24.0.0 post: \"lib: unexpose six process bindings (#57149)\". The PR description names the six bindings and says they were runtime-deprecated; DEP0111 states process.binding() remains documentation-only deprecated in general.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "CallExpression process.binding with the six literal names (must-fix); other names or dynamic names (REVIEW).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Internal API; replacement depends on use.",
+      "supportingSources": [
+        "https://nodejs.org/en/blog/release/v24.0.0"
+      ],
+      "deprecationCodes": [
+        "DEP0111: `process.binding()`"
+      ],
+      "unconfirmed": [
+        "Behaviour for the other binding names in 24 was not verified."
+      ]
+    },
+    "KB-095": {
+      "key": "n24-child-process-args-shell",
+      "title": "child_process spawn/execFile with an args array and shell option is runtime-deprecated in Node 24 (DEP0190)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0190: doc-only v23.11.0/v22.15.0; Runtime v24.0.0. v24.0.0 post: \"child_process: deprecate passing args to spawn and execFile\".",
+      "staticallyDetectable": "yes",
+      "detectPattern": "spawn/spawnSync/execFile/execFileSync with 2nd argument ArrayExpression (or identifier) and an options object with `shell` (true or string).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Escaping semantics are security-critical.",
+      "deprecationCodes": [
+        "DEP0190: Passing `args` to `node:child_process` `execFile`/`spawn` with `shell` option"
+      ]
+    },
+    "KB-096": {
+      "key": "n24-timers-eol",
+      "title": "Removed in Node 24: timers.enroll, timers.unenroll, timers.active, timers._unrefActive (DEP0095, DEP0096, DEP0126, DEP0127)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0095: Type: End-of-Life (v24.0.0); runtime v10.0.0. v24.0.0 post: \"timers: set several methods EOL (#56966)\".",
+      "staticallyDetectable": "yes",
+      "detectPattern": "MemberExpression on require(\"timers\")/node:timers: enroll, unenroll, active, _unrefActive.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Semantics differ; official codemod exists but needs review.",
+      "deprecationCodes": [
+        "DEP0095: `timers.enroll()`",
+        "DEP0096: `timers.unenroll()`",
+        "DEP0126: `timers.active()`",
+        "DEP0127: `timers._unrefActive()`"
+      ]
+    },
+    "KB-097": {
+      "key": "n24-net-tls-eol",
+      "title": "Removed in Node 24: net._setSimultaneousAccepts (DEP0121), tls Server.prototype.setOptions (DEP0122)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0121 End-of-Life v24.0.0 (runtime v12.0.0); DEP0122 End-of-Life v24.0.0 (runtime v12.0.0), body: \"Please use Server.prototype.setSecureContext() instead.\" v24.0.0 post: \"net: make _setSimultaneousAccepts() end-of-life deprecated\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "net._setSimultaneousAccepts (yes); `.setOptions(` on a tls.Server (needs type).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "setSecureContext differs in semantics.",
+      "deprecationCodes": [
+        "DEP0121: `net._setSimultaneousAccepts()`",
+        "DEP0122: `tls` `Server.prototype.setOptions()`"
+      ]
+    },
+    "KB-098": {
+      "key": "n24-runtime-new",
+      "title": "Node 24 runtime deprecations: zlib and repl classes called without new (DEP0184, DEP0185), fs.existsSync with invalid argument types (DEP0187)",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0184: doc-only v22.9.0/v20.18.0; Runtime v24.0.0. DEP0185: Runtime v24.0.0; End-of-Life v25.0.0. DEP0187: \"Passing non-supported argument types to fs.existsSync() throws an ERR_INVALID_ARG_TYPE error instead of returning false\" (Runtime v24.0.0; EOL REPLACEME).",
+      "staticallyDetectable": "yes",
+      "detectPattern": "CallExpression (no new) on zlib.Deflate/Inflate/Gzip/Gunzip/DeflateRaw/InflateRaw/Unzip/BrotliCompress/BrotliDecompress and repl.REPLServer etc.; fs.existsSync(<non string literal>) (REVIEW).",
+      "autoRewriteSafe": "YES",
+      "autoRewriteNote": "Adding `new` is safe for the zlib/repl class calls; existsSync argument typing is not.",
+      "deprecationCodes": [
+        "DEP0184: Instantiating `node:zlib` classes without `new`",
+        "DEP0185: Instantiating `node:repl` classes without `new`",
+        "DEP0187: Passing invalid argument types to `fs.existsSync`"
+      ]
+    },
+    "KB-099": {
+      "key": "n24-behaviour",
+      "title": "Node 24 behaviour changes: http2 session tracking and graceful close, readline validation, buffer length range, stream write errors forwarded, test runner awaits subtests, explicit resource management and Float16Array enabled",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "v24.0.0 post lists: \"http2: session tracking and graceful server close\", \"readline: add stricter validation for functions called after closed\", \"buffer: make buflen in integer range\", \"stream: catch and forward error from dest.write\", \"test_runner: automatically wait for subtests to finish\", \"test_runner: remove promises returned by t.test()\", \"timers: check for immediate instance in clearImmediate\", \"src: enable explicit resource management\", \"src: enable Float16Array on global object\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "await t.test( / await test( in node:test suites.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "unconfirmed": [
+        "\"lib: remove obsolete Cipher export\" (#57266) effect UNCONFIRMED; \"Revert assert,util recursive breaking change\" semantics UNCONFIRMED.",
+        "Opt-out switch for AsyncContextFrame (KB-011) is not documented in the pages read: UNCONFIRMED."
+      ]
+    },
+    "KB-100": {
+      "key": "n24-platform-dropped",
+      "title": "Node 24 platform floor: no prebuilt 32-bit Linux armv7, macOS 13.5+, ClangCL required to build Node on Windows",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "v22-to-v24 guide: \"Node.js no longer provides pre-built binaries for: 32-bit Windows (x86) as of Node.js 23.0.0. 32-bit Linux on armv7 as of Node.js 24.0.0. Pre-built binaries for macOS now require a minimum of macOS 13.5. Pre-built binaries for Linux on arm64, ppc64le, s390x and x64 continue to be compatible with glibc 2.28 and above (no change from Node.js 22).\" v24.0.0 post: \"build: downgrade armv7 support to experimental\"; \"support for MSVC has been removed, and ClangCL is now required\" to compile Node.js on Windows.",
+      "landedIn": "24.0.0",
+      "staticallyDetectable": "partial",
+      "detectPattern": "CI matrix entries (macos-12, armv7l), Dockerfile --platform linux/arm/v7.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Infrastructure.",
+      "unconfirmed": [
+        "Whether native addons on Windows need ClangCL (as opposed to building Node itself) is UNCONFIRMED."
+      ]
+    },
+    "KB-101": {
+      "key": "n25-removals",
+      "title": "Node 25 removals (End-of-Life): fs.rmdir recursive, fs.F_OK/R_OK/W_OK/X_OK, SlowBuffer, assert.CallTracker, assert.fail with multiple arguments, process multipleResolves, dns.lookup falsy host, worker.terminate(callback), TLS servername IP, FileHandle close on GC, dgram private APIs, ChildProcess._channel, legacy url bad port",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "v25.0.0 post, Deprecations and Removals: \"fs: move rmdir recursive option to end-of-life\", \"fs: remove fs.F_OK, fs.R_OK, fs.W_OK, fs.X_OK\", \"buffer: move SlowBuffer to EOL\", \"assert: move CallTracker to EOL\", \"assert: move assert.fail with multiple arguments to eol\", \"process: move multipleResolves event to EOL\", \"dns: move falsy hostname in lookup to end-of-life\", \"tls: move IP-address servername deprecation to eol\", \"fs: move FileHandle close on GC to EOL\", \"dgram: move deprecated APIs to EOL\", \"child_process: move _channel to end-of-life\", \"url: move bad port deprecation in legacy url to end-of-life\", \"crypto: move deprecated hash and mgf1Hash options to EOL\", \"async_hooks: move asyncResource property on bound function to EOL\", \"perf_hooks: move deprecated accessors to EOF\", \"fs: move fs stream open method to eol\".",
+      "staticallyDetectable": "partial",
+      "detectPattern": "See NX-R014, NX-R026, NX-R005, NX-R004; assert.CallTracker / new CallTracker (yes); worker.terminate(fn) (type info).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Varies.",
+      "beyondTarget24": true,
+      "deprecationCodes": [
+        "DEP0147: `fs.rmdir(path, { recursive: true })`",
+        "DEP0176: `fs.F_OK`, `fs.R_OK`, `fs.W_OK`, `fs.X_OK`",
+        "DEP0030: `SlowBuffer`",
+        "DEP0173: the `assert.CallTracker` class",
+        "DEP0094: Using `assert.fail()` with more than one argument",
+        "DEP0160: `process.on('multipleResolves', handler)`",
+        "DEP0118: `dns.lookup()` support for a falsy host name",
+        "DEP0132: `worker.terminate()` with callback",
+        "DEP0123: setting the TLS ServerName to an IP address",
+        "DEP0137: Closing fs.FileHandle on garbage collection",
+        "DEP0112: `dgram` private APIs",
+        "DEP0129: `ChildProcess._channel`",
+        "DEP0170: Invalid port when using `url.parse()`",
+        "DEP0154: RSA-PSS generate key pair options",
+        "DEP0172: The `asyncResource` property of `AsyncResource` bound functions",
+        "DEP0077: `Module._debug()`",
+        "DEP0135: `WriteStream.open()` and `ReadStream.open()` are internal",
+        "DEP0152: Extension PerformanceEntry properties"
+      ]
+    },
+    "KB-102": {
+      "key": "n26-removals",
+      "title": "Node 26 removals and runtime deprecations: DEP0182 GCM short tags throw, _stream_* modules removed, --experimental-transform-types removed; module.register() and CryptoKey-to-crypto APIs runtime-deprecated",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "v26.0.0 post: \"crypto: move DEP0182 to End-of-Life\", \"stream: move _stream_* to end-of-life\" (\"The legacy _stream_wrap, _stream_readable, _stream_writable, _stream_duplex, _stream_transform, and _stream_passthrough modules are now fully removed.\"), \"module: remove --experimental-transform-types\", \"module: runtime-deprecate module.register()\", \"crypto: runtime-deprecate DEP0203 and DEP0204\", \"stream: promote DEP0201 to runtime deprecation\". DEP0193 runtime in 24.2.0/22.17.0/20.19.6 for require(\"node:_stream_*\").",
+      "staticallyDetectable": "yes",
+      "detectPattern": "require/import of _stream_* modules (also _tls_common/_tls_wrap DEP0192 runtime, _http_* DEP0199 doc-only); createDecipheriv gcm without authTagLength.",
+      "autoRewriteSafe": "CONDITIONAL",
+      "autoRewriteNote": "require(\"_stream_readable\") -> require(\"stream\").Readable: the classes are documented as aliases only through the deprecation text; verify.",
+      "beyondTarget24": true,
+      "deprecationCodes": [
+        "DEP0182: Short GCM authentication tags without explicit `authTagLength`",
+        "DEP0193: `require('node:_stream_*')`",
+        "DEP0205: `module.register()`",
+        "DEP0203: Passing `CryptoKey` to `node:crypto` APIs",
+        "DEP0204: `KeyObject.from()` with non-extractable `CryptoKey`"
+      ]
+    },
+    "KB-103": {
+      "key": "n26-behaviour",
+      "title": "Node 26 behaviour: Temporal and Undici 8 (KB-030), readable streams read one buffer at a time, HTTP upgrades with bodies, localStorage without a file; Python 3.9 and older GCC dropped for builds",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "v26.0.0 post lists: \"stream: readable read one buffer at a time\", \"http: fix handling of HTTP upgrades with bodies\", \"lib: return undefined for localStorage without file\", \"util: mark proxied objects as such when inspecting them\", \"crypto: decorate async crypto job errors with OpenSSL error details\", \"crypto: default ML-KEM and ML-DSA pkcs8 export to seed-only format\", \"build: bump GCC requirement to 13.2\", \"build: drop support for Python 3.9\".",
+      "staticallyDetectable": "no",
+      "detectPattern": "-",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "-",
+      "beyondTarget24": true,
+      "unconfirmed": [
+        "Observable effects of these commits beyond their titles were not read."
+      ]
+    },
+    "KB-104": {
+      "key": "x-buffer-ctor",
+      "title": "Buffer() and new Buffer() remain deprecated (DEP0005, Application type): warnings only for non-node_modules code unless --pending-deprecation",
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0005: Type: Application (non-node_modules code only); runtime deprecation v10.0.0. \"Without --pending-deprecation, runtime warnings occur only for code not in node_modules ... With --pending-deprecation, a runtime warning results no matter where the Buffer() usage occurs.\"",
+      "staticallyDetectable": "yes",
+      "detectPattern": "NewExpression or CallExpression with callee identifier Buffer (global, not shadowed) or require(\"buffer\").Buffer.",
+      "autoRewriteSafe": "CONDITIONAL",
+      "autoRewriteNote": "Safe only when the argument type is statically known (string literal -> Buffer.from; numeric literal -> Buffer.alloc; array literal -> Buffer.from). Unknown-typed arguments need REVIEW because the replacement method depends on the type and on whether zero-filling matters.",
+      "deprecationCodes": [
+        "DEP0005: `Buffer()` constructor"
+      ]
+    },
+    "KB-105": {
+      "key": "t38-global-agent-keepalive",
+      "title": "Detect companion to KB-001 and KB-067: requests made with the global agent (keep-alive is the default from Node 19; executed: http.globalAgent.keepAlive false on 16 and 18, true on 22 and 24)",
+      "firstSeenInMajor": 19,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "v19.0.0 post, \"HTTP(S)/1.1 KeepAlive by default\": \"Node.js sets keepAlive to true by default ... The default waiting window is 5 seconds.\" (wording as recorded for KB-067). Executed, not official wording: http.globalAgent.keepAlive was false on 16.20.2 and 18.20.8 and true on 22.23.5 and 24.22.3.",
+      "landedIn": "v19.0.0 release notes; executed on 16.20.2, 18.20.8, 22.23.5, 24.22.3",
+      "staticallyDetectable": "partial",
+      "detectPattern": "http.request/get and https.request/get with a proven node:http or node:https binding and no agent property in the options (including options held in a const object literal); a file that assigns http.globalAgent or https.globalAgent is treated as configured.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Fix is a design choice: an explicit agent with a keep-alive timeout below the upstream idle timeout, or retry. Operational.",
+      "unconfirmed": [
+        "The effect on a given upstream, load balancer or partner is not knowable statically.",
+        "Node 19, 20 and 21 were not executed; the Node 19 date rests on the official release notes (KB-067)."
+      ],
+      "relatedExistingKb": [
+        "KB-001",
+        "KB-002",
+        "KB-067"
+      ],
+      "flagOrDeploymentDependent": "Peer idle timeouts, load balancers, NAT and firewall timeouts."
+    },
+    "KB-106": {
+      "key": "t38-json-parse-messages",
+      "title": "JSON.parse error message text differs between Node lines (V8): \"Unexpected token u in JSON at position 0\" on 16 and 18, \"\\\"undefined\\\" is not valid JSON\" on 22 and 24 (executed)",
+      "firstSeenInMajor": 22,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "Not an official Node.js statement: the messages come from V8 and nodejs.org does not specify them. Executed: JSON.parse(undefined) message \"Unexpected token u in JSON at position 0\" (16.20.2, 18.20.8) and \"\\\"undefined\\\" is not valid JSON\" (22.23.5, 24.22.3); JSON.parse(\"{bad\") message \"Unexpected token b in JSON at position 1\" and \"Expected property name or '}' in JSON at position 1 (line 1 column 2)\".",
+      "landedIn": "executed on 16.20.2, 18.20.8, 22.23.5, 24.22.3 (V8 change, not a Node API change)",
+      "staticallyDetectable": "partial",
+      "detectPattern": "A string, template or regular expression literal that contains V8 JSON error wording and is an argument of a matcher call (toThrow, toMatch, toContain, toBe, equal, includes, test, throws and similar), an operand of ===/!==, or the message/name property of an object argument.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "No safe rewrite: assert on the error type or code; the message text differs per V8 version.",
+      "unconfirmed": [
+        "Node 19, 20 and 21 were not executed: the first line with the new wording is unknown.",
+        "Which function threw is not proven: a custom parser that copies the wording is indistinguishable from JSON.parse."
+      ],
+      "relatedExistingKb": [
+        "KB-042"
+      ]
+    },
+    "KB-107": {
+      "key": "t38-floating-async-call",
+      "title": "Detect companion to KB-021: a call to an async function declared in the same file with no await, catch or void can leave a rejection unhandled, which terminates the process since Node 15 (DEP0018)",
+      "firstSeenInMajor": 15,
+      "affectsSourceMajors": [
+        14
+      ],
+      "officialWording": "DEP0018 (deprecations page): \"Type: End-of-Life. Unhandled promise rejections are deprecated. By default, promise rejections that are not handled terminate the Node.js process with a non-zero exit code. To change the way Node.js treats unhandled rejections, use the --unhandled-rejections command-line option.\" Changes: v15.0.0 End-of-Life; v7.0.0 Runtime deprecation. (Read from the official deprecations page copy fetched for the capability research, research/capability-design/_work/deprecations.json.)",
+      "landedIn": "v15.0.0 (End-of-Life row of DEP0018)",
+      "staticallyDetectable": "partial",
+      "detectPattern": "An expression statement that is a call to a function declared async in the same file (a function declaration, a const initialised with an async function or arrow, or this.method() of an async method of the enclosing class), not wrapped in await, return or void and not followed by .catch().",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Adding .catch() or a global handler changes failure behaviour; the right handling is a per-site decision.",
+      "unconfirmed": [
+        "A promise returned by an imported function or a method of an unknown object is not seen.",
+        "Whether the function can actually reject is not known."
+      ],
+      "relatedExistingKb": [
+        "KB-021"
+      ]
+    },
+    "KB-108": {
+      "key": "t38-tooling-fingerprint",
+      "title": "Build and test tooling from the Node 14 era (old Jest, ts-jest, ts-node, mocha, webpack 4) may fail on Node 24 before any application code runs (dependency fingerprint only, unverified)",
+      "firstSeenInMajor": null,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "No official wording exists for this entry. Second-hand: the capability catalogue (research/capability-design/recipes/catalogue.md, item 18) lists it as judgement and states \"specific tool/version breakage on Node 24 NOT verified: only the dependency fingerprint is reported\". The cited page https://nodejs.org/api/cli.html does not describe these tools.",
+      "staticallyDetectable": "partial",
+      "detectPattern": "package.json dependencies or devDependencies naming jest or ts-jest (declared range starting below 27), ts-node (below 10), mocha (below 9), webpack (below 5) or webpack-cli (below 4); the thresholds are a judgement.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Versions that work with Node 24 come from the LEAP-approved knowledge base; NEXUS never edits dependencies or the lockfile.",
+      "unconfirmed": [
+        "Whether any listed tool version runs on Node 24 was not executed or verified.",
+        "The version thresholds are a judgement, not a measurement.",
+        "npm 11 lockfile strictness is not examined."
+      ],
+      "relatedExistingKb": [
+        "KB-015",
+        "KB-063"
+      ]
+    },
+    "KB-109": {
+      "key": "t38-esm-specifier-resolution",
+      "title": "Extensionless and directory relative imports in ES modules fail with ERR_MODULE_NOT_FOUND; the --experimental-specifier-resolution flag that allowed them was removed in Node 19 (import failure not executed)",
+      "firstSeenInMajor": 19,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "Official page https://nodejs.org/api/esm.html#mandatory-file-extensions: not re-read for this entry (second-hand). Related official wording recorded for KB-066: v19.0.0 post \"esm: remove specifier resolution flag\". Executed (experiments/flags.out): --experimental-specifier-resolution=node and --es-module-specifier-resolution=node exit 0 on 24.22.3.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "Static relative specifiers of import/export declarations in .mjs, .mts, .js and .jsx files, and static relative specifiers of dynamic import() in any file, whose last segment has no .js/.mjs/.cjs/.json/.node/.wasm/.ts-family extension, or that name a directory.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Adding .js changes what TypeScript expects (moduleResolution) and what bundlers do: a human decision.",
+      "unconfirmed": [
+        "The import failure (ERR_MODULE_NOT_FOUND) was not executed.",
+        "TypeScript sources are not reported: whether the output is ES modules depends on tsconfig."
+      ],
+      "relatedExistingKb": [
+        "KB-066"
+      ]
+    },
+    "KB-110": {
+      "key": "t38-spawn-bat-cmd-windows",
+      "title": "child_process.spawn and spawnSync of a .bat or .cmd file without the shell option error with EINVAL on Windows after the April 2024 security releases (CVE-2024-27980; Node 18.20.2, 20.12.2, 21.7.3)",
+      "firstSeenInMajor": 18,
+      "affectsSourceMajors": [
+        18,
+        20,
+        22
+      ],
+      "officialWording": "April 2024 security releases page (as fetched for the capability research): \"Node.js will now error with EINVAL if a .bat or .cmd file is passed to child_process.spawn and child_process.spawnSync without the shell option set\". CVE-2024-27980. Fixed in 18.20.2, 20.12.2 and 21.7.3.",
+      "landedIn": "security releases 18.20.2, 20.12.2, 21.7.3 (April 2024)",
+      "staticallyDetectable": "yes",
+      "detectPattern": "child_process.spawn or spawnSync (proven binding) whose command is a string literal, a conditional of literals, a const initialised with one, path.join/resolve ending in a literal, or a template or concatenation ending in .bat or .cmd, with no shell option or shell: false.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "shell: true reintroduces the injection risk; arguments must be sanitised by a human.",
+      "unconfirmed": [
+        "Windows behaviour was not executed.",
+        "execFile, execFileSync and fork are not named on the advisory page.",
+        "Whether the 22.x line is affected from 22.0.0 was not confirmed."
+      ]
+    },
+    "KB-111": {
+      "key": "t38-http-server-timeouts",
+      "title": "Detect companion to KB-055: http.createServer without explicit requestTimeout, headersTimeout or keepAliveTimeout (requestTimeout default 0 on Node 16, 300000 on 18 to 24; executed)",
+      "firstSeenInMajor": 18,
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "http.html History and the v18.0.0 post, as recorded for KB-055: \"default request timeout changed from no timeout to 300s\" in v18.0.0; \"server.requestTimeout ... is now set to 300000 (5 minutes) by default. If these timeouts expire, the server responds with status 408 without forwarding the request to the request listener and then closes the connection.\" Executed: requestTimeout 0 (16.20.2), 300000 (18.20.8, 22.23.5, 24.22.3).",
+      "landedIn": "v18.0.0; executed on 16.20.2, 18.20.8, 22.23.5, 24.22.3",
+      "staticallyDetectable": "partial",
+      "detectPattern": "http.createServer or https.createServer (proven binding) in a file with no assignment to requestTimeout, headersTimeout or keepAliveTimeout and no such property in the options literal of the call.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "The right value is a service decision.",
+      "unconfirmed": [
+        "A property assignment anywhere in the file counts as configured, even on another object.",
+        "Frameworks that create the server (app.listen, fastify) are not examined."
+      ],
+      "relatedExistingKb": [
+        "KB-055"
+      ],
+      "flagOrDeploymentDependent": "Load balancer idle timeout, reverse proxy, client behaviour, uploads over 5 minutes."
+    },
+    "KB-112": {
+      "key": "t38-removed-flags-outside-scripts",
+      "title": "Node 24 exits with code 9 for removed flags (--trace-atomics-wait, --no-experimental-fetch and other --no-experimental-*, --experimental-permission, --experimental-policy and others; executed) in execArgv, spawn arguments, NODE_OPTIONS, PM2, compose and Kubernetes files",
+      "firstSeenInMajor": 24,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "Executed, not official wording (experiments/flags.out, Node 24.22.3): \"node: bad option: --trace-atomics-wait\" (exit 9); \"node: --no-experimental-fetch is an invalid negation because it is not a boolean option\" (exit 9); \"node: bad option: --experimental-permission\" (exit 9); the same exit 9 on the command line and in NODE_OPTIONS. Official removal notes for part of the list are recorded under KB-066 (DEP0165 for --trace-atomics-wait, End-of-Life in v23.0.0).",
+      "landedIn": "executed on 24.22.3; several flags were removed in earlier majors (see KB-066)",
+      "staticallyDetectable": "yes",
+      "detectPattern": "execArgv of child_process fork/spawn/spawnSync/execFile, args after node or process.execPath, exec command strings that start node, env.NODE_OPTIONS string literals, assignments to process.env.NODE_OPTIONS; flag tokens in PM2 ecosystem files, compose files and Kubernetes or Helm YAML.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "No rewrite can be proven: removing a --no-experimental-* flag turns the feature on.",
+      "unconfirmed": [
+        "Behaviour on Node 22 and earlier was not executed.",
+        "--experimental-loader exited 1 in the experiment for a missing file, which says nothing about the flag, so it is not in the list."
+      ],
+      "relatedExistingKb": [
+        "KB-066"
+      ]
+    },
+    "KB-113": {
+      "key": "t38-require-esm-handling",
+      "title": "Code that falls back to import() on ERR_REQUIRE_ESM: require() of synchronous ES modules works without a flag from 22.12.0 and 20.19.0, so the fallback may never run (detect companion to KB-008)",
+      "firstSeenInMajor": 22,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20
+      ],
+      "officialWording": "v23.0.0 post (as quoted in research/kb-proposals/verification-of-second-hand.md): \"With this feature enabled, Node.js will no longer throw ERR_REQUIRE_ESM if require() is used to load a ES module. It can, however, throw ERR_REQUIRE_ASYNC_MODULE if the ES module being loaded or its dependencies contain top-level await.\" KB-008: works without a flag from 22.12.0 and 20.19.0 (default in 23.0.0).",
+      "landedIn": "22.12.0 and 20.19.0 (flag removed), 23.0.0 (default)",
+      "staticallyDetectable": "partial",
+      "detectPattern": "The string ERR_REQUIRE_ESM and a dynamic import() call inside the same catch clause or function.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "No rewrite can be proven: the fallback may still be required on older Node.",
+      "unconfirmed": [
+        "require(esm) behaviour on Node 24 was not executed here.",
+        "A fallback that tests the message text, or a code held in a variable, is not seen."
+      ],
+      "relatedExistingKb": [
+        "KB-008"
+      ]
+    },
+    "KB-114": {
+      "key": "t38-node-version-gates",
+      "title": "Code that branches on process.version or process.versions.node: gates written for older majors become dead or wrong branches on Node 24 (advisory, unverified)",
+      "firstSeenInMajor": null,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18
+      ],
+      "officialWording": "Not read for this entry: the capability catalogue (item 67) records the evidence as \"n/a\" and cites https://nodejs.org/api/process.html#processversion. Second-hand.",
+      "staticallyDetectable": "partial",
+      "detectPattern": "Reads of process.version and process.versions.node (proven global process) other than an argument of a console call, a value in an object literal or an assignment target.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "No rewrite can be proven; which majors are still supported is a policy decision.",
+      "unconfirmed": [
+        "No executed or official evidence was read for this entry.",
+        "Where the value is stored and compared later is not followed."
+      ]
+    },
+    "KB-115": {
+      "key": "t38-global-fetch-polyfill",
+      "title": "Code that assigns or polyfills the global fetch, Headers, Request, Response, FormData, Blob or AbortController replaces the native implementation present from Node 18 (typeof fetch is \"function\" on 18 to 24, \"undefined\" on 16; executed)",
+      "firstSeenInMajor": 18,
+      "affectsSourceMajors": [
+        14,
+        16
+      ],
+      "officialWording": "As recorded for KB-041 (verified): fetch, FormData, Headers, Request, Response, Blob, BroadcastChannel and web streams appear as globals in Node 18; AbortController and EventTarget in 15. KB-025: \"Experimental fetch, FormData, Headers, Request and Response are enabled globally by default\" (v18.0.0 post). Executed: typeof fetch \"undefined\" on 16.20.2 and \"function\" on 18.20.8, 22.23.5, 24.22.3.",
+      "landedIn": "v18.0.0; executed on 16.20.2, 18.20.8, 22.23.5, 24.22.3",
+      "staticallyDetectable": "yes",
+      "detectPattern": "Assignment, Object.assign or Object.defineProperty on global or globalThis for fetch, Headers, Request, Response, FormData, Blob or AbortController that is not guarded by a missing-global check; side-effect imports of well-known polyfill packages.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "No rewrite can be proven; the polyfill may add behaviour a caller depends on.",
+      "unconfirmed": [
+        "The list of polyfill package names is second-hand.",
+        "Whether a given polyfill package overrides an existing global or only fills a missing one was not checked."
+      ],
+      "relatedExistingKb": [
+        "KB-025",
+        "KB-041"
+      ]
+    },
+    "KB-116": {
+      "key": "t38-fs-exists-and-buffer-slice",
+      "title": "fs.exists (DEP0034) and buffer.slice (DEP0158) are documentation-only deprecations that still work on Node 24; use fs.stat/fs.access and buf.subarray",
+      "firstSeenInMajor": 16,
+      "affectsSourceMajors": [
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "officialWording": "DEP0034 (deprecations page): \"Type: Documentation-only. The fs.exists(path, callback) API is deprecated. Please use fs.stat() or fs.access() instead.\" DEP0158: \"Type: Documentation-only. This method was deprecated because it is not compatible with Uint8Array.prototype.slice(), which is a superclass of Buffer. Use buffer.subarray which does the same thing instead.\" DEP0158 changes: v17.5.0 and v16.15.0 Documentation-only. (Read from the official deprecations page copy fetched for the capability research, research/capability-design/_work/deprecations.json.)",
+      "landedIn": "DEP0158 v17.5.0 and v16.15.0 (documentation-only); DEP0034 v6.12.0 / v1.0.0 (documentation-only)",
+      "staticallyDetectable": "partial",
+      "detectPattern": "fs.exists member, named import or destructured require; .slice() on a const variable assigned from Buffer.from/alloc/allocUnsafe/allocUnsafeSlow/concat, crypto.randomBytes (one argument) or fs.readFileSync (one argument), or on such a call directly.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Without a type proof the two slice methods differ in aliasing (a Buffer slice is a view, Uint8Array slice copies); the rule is detect-only.",
+      "unconfirmed": [
+        "DEP0174 and DEP0194 are not covered.",
+        "A Buffer received as a parameter or returned by another function is not proven."
+      ],
+      "relatedExistingKb": [
+        "KB-098"
+      ]
+    }
+  }
+}

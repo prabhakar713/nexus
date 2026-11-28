@@ -1,0 +1,20 @@
+openapi: 3.0.3
+info:
+  title: Synthetic accounts API
+  version: 1.0.0
+paths:
+  /accounts:
+    get:
+      summary: list
+      responses:
+        '200':
+          description: ok
+  /accounts/{id}:
+    get:
+      responses:
+        '200':
+          description: ok
+    delete:
+      responses:
+        '204':
+          description: gone

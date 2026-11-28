@@ -1,0 +1,13 @@
+{
+  "name": "synthetic-fastify-service", "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "src/app.js",
+  "scripts": {
+    "start": "node src/app.js"
+  },
+  "dependencies": {
+    "fastify": "4.26.0",
+    "mysql2": "3.9.0"
+  }
+}

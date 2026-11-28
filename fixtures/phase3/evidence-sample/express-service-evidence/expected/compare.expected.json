@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "kind": "nexus-compare",
+  "service": "synthetic-express-service",
+  "old": { "nodeVersion": "18.19.1", "nodeMajor": 18 },
+  "new": { "nodeVersion": "24.1.0", "nodeMajor": 24 },
+  "scenarioCount": 6,
+  "verdict": "FINDINGS",
+  "complete": false,
+  "summary": { "same": 2, "different": 3, "missingOld": 0, "missingNew": 1, "missingBoth": 0, "unknown": 0, "timingWarnings": 1 },
+  "scenarios": [
+    { "id": "SC-001", "result": "same", "timing": { "oldMs": 12, "newMs": 11, "ratio": 0.9167, "warn": false } },
+    { "id": "SC-002", "result": "different", "differences": ["headers"], "headersAdded": ["keep-alive"], "headersRemoved": [], "timing": { "oldMs": 40, "newMs": 42, "ratio": 1.05, "warn": false } },
+    { "id": "SC-003", "result": "different", "differences": ["body"], "timing": { "oldMs": 30, "newMs": 33, "ratio": 1.1, "warn": false } },
+    { "id": "SC-004", "result": "different", "differences": ["status"], "status": { "old": 400, "new": 422 }, "timing": { "oldMs": 8, "newMs": 9, "ratio": 1.125, "warn": false } },
+    { "id": "SC-005", "result": "missing-new" },
+    { "id": "SC-006", "result": "same", "timing": { "oldMs": 100, "newMs": 300, "ratio": 3, "warn": true } }
+  ]
+}

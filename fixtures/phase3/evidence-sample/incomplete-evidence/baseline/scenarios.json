@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "kind": "nexus-scenarios",
+  "service": "synthetic-express-service",
+  "scenarios": [
+    { "id": "SC-001", "title": "Account list returns 200", "kind": "http", "critical": true, "tags": ["accounts"] },
+    { "id": "SC-002", "title": "Transfer is accepted with 202", "kind": "http", "critical": true, "tags": ["payments"] }
+  ]
+}

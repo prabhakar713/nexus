@@ -1,0 +1,74 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.util-is-buffer",
+  "title": "util.isBuffer(x) -> Buffer.isBuffer(x)",
+  "class": "SAFE",
+  "status": "EXISTS",
+  "priority": "P0",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "none",
+  "note": "Implemented in nexus/src/recipes/util-is-buffer.ts while this study ran (header read). Cases here are extra tests.",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "namespace",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const util = require('util');\nif (util.isBuffer(chunk)) { push(chunk); }\n",
+      "output": "const util = require('util');\nif (Buffer.isBuffer(chunk)) { push(chunk); }\n",
+      "edits": 1
+    },
+    {
+      "name": "named import, specifier removed",
+      "file": "b.mjs",
+      "kind": "rewrite",
+      "input": "import { isBuffer } from 'util';\nexport const f = (x) => isBuffer(x);\n",
+      "output": "export const f = (x) => Buffer.isBuffer(x);\n",
+      "edits": 1
+    },
+    {
+      "name": "file that declares its own Buffer stays REVIEW (safe-buffer pattern)",
+      "file": "c.js",
+      "kind": "unchanged",
+      "input": "const util = require('util');\nconst Buffer = require('safe-buffer').Buffer;\nutil.isBuffer(x);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "require(...).isBuffer inline stays REVIEW",
+      "file": "d.js",
+      "kind": "unchanged",
+      "input": "require('util').isBuffer(x);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "Buffer.isBuffer already",
+      "file": "l1.js",
+      "source": "Buffer.isBuffer(x);\n",
+      "why": "already the replacement"
+    },
+    {
+      "name": "local util",
+      "file": "l2.js",
+      "source": "const util = { isBuffer() { return 1; } };\nutil.isBuffer(x);\n",
+      "why": "not the util module"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "synthetic-nest-service", "private": true,
+  "version": "1.0.0",
+  "main": "dist/main.js",
+  "scripts": {
+    "start": "nest start",
+    "start:prod": "node dist/main.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "10.3.0",
+    "@nestjs/core": "10.3.0"
+  }
+}

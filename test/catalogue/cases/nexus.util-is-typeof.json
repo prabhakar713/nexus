@@ -1,0 +1,133 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.util-is-typeof",
+  "title": "util.isBoolean/isFunction/isNumber/isString/isSymbol(x) -> typeof x === \"...\"",
+  "class": "SAFE",
+  "status": "EXISTS",
+  "priority": "P0",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "none (typeof exists everywhere)",
+  "note": "Implemented by the NEXUS agent in nexus/src/recipes/util-is-typeof.ts + util-family.ts while this study ran (read, not executed: nexus/dist has no build of it). Same replacement shapes as this entry. Differences found by reading it: (a) it has an undeclared-operand rule (typeof of an undeclared name does not throw, util.isX(name) throws ReferenceError) which this study initially missed: the prototype now adopts it; (b) its isPrimitive replacement `x === null || (typeof x !== \"object\" && typeof x !== \"function\")` is the Node implementation itself and needs no shadowed-Object check: prefer it over `Object(x) !== x`; (c) it sends non-trivial operands to REVIEW instead of parenthesising them. This entry stays for the ranking, the extra cases (usable as additional tests) and the executed equivalence evidence (e5).",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "CJS namespace: four predicates, parentheses only where the parent needs them",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const util = require('util');\nlet name, cb, n, flag;\nif (util.isString(name)) { log(name); }\nconst ok = util.isFunction(cb) && util.isNumber(n);\nconst bad = !util.isBoolean(flag);\n",
+      "output": "const util = require('util');\nlet name, cb, n, flag;\nif (typeof name === 'string') { log(name); }\nconst ok = typeof cb === 'function' && typeof n === 'number';\nconst bad = !(typeof flag === 'boolean');\n",
+      "edits": 4
+    },
+    {
+      "name": "ESM named import: import specifiers are removed when all uses were rewritten",
+      "file": "b.mjs",
+      "kind": "rewrite",
+      "input": "import { isString, isSymbol } from 'node:util';\nexport const f = (x) => isString(x) ? x : String(x);\nexport function g(y) { return isSymbol(y); }\n",
+      "output": "export const f = (x) => typeof x === 'string' ? x : String(x);\nexport function g(y) { return typeof y === 'symbol'; }\n",
+      "edits": 2
+    },
+    {
+      "name": "argument that needs parentheses under typeof; await argument needs none",
+      "file": "c.js",
+      "kind": "rewrite",
+      "input": "const util = require('util');\nconst a = util.isString(x || y);\nasync function f() { return util.isString(await get()); }\n",
+      "output": "const util = require('util');\nconst a = typeof (x || y) === 'string';\nasync function f() { return typeof await get() === 'string'; }\n",
+      "edits": 2
+    },
+    {
+      "name": "TypeScript: type annotations untouched; the unused namespace import is left (cleanup is a separate SAFE recipe, see FRAMEWORK-EXTENSIONS.md)",
+      "file": "d.ts",
+      "kind": "rewrite",
+      "input": "import * as util from 'util';\nexport function isStr(v: unknown): boolean { return util.isString(v); }\n",
+      "output": "import * as util from 'util';\nexport function isStr(v: unknown): boolean { return typeof v === 'string'; }\n",
+      "edits": 1
+    },
+    {
+      "name": "undeclared identifier operand stays REVIEW: `typeof undeclared` does not throw but util.isString(undeclared) throws ReferenceError",
+      "file": "e0.js",
+      "kind": "unchanged",
+      "input": "const util = require('util');\nutil.isString(neverDeclared);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "undeclared-operand"
+        }
+      ]
+    },
+    {
+      "name": "destructured require stays REVIEW",
+      "file": "e.js",
+      "kind": "unchanged",
+      "input": "const { isString } = require('util');\nmodule.exports = (x) => isString(x);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "destructured-require"
+        }
+      ]
+    },
+    {
+      "name": "two arguments stay REVIEW (the original ignores the second, but a second argument signals the caller thinks it means something)",
+      "file": "f.js",
+      "kind": "unchanged",
+      "input": "const util = require('util');\nutil.isString(a, b);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "unexpected-arguments"
+        }
+      ]
+    },
+    {
+      "name": "undeclared util is UNPROVEN, never rewritten",
+      "file": "g.js",
+      "kind": "unchanged",
+      "input": "function f(x) { return util.isString(x); }\n",
+      "sites": [
+        {
+          "confidence": "UNPROVEN"
+        }
+      ]
+    },
+    {
+      "name": "predicate named in a string and a comment is not code",
+      "file": "h.js",
+      "kind": "unchanged",
+      "input": "const util = require('util');\n// util.isString(x) was removed in Node 23\nconst msg = \"call util.isString(x)\";\n"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "local object called util",
+      "file": "l1.js",
+      "source": "const util = { isString: () => true };\nutil.isString(x);\n",
+      "why": "util is not the util module"
+    },
+    {
+      "name": "relative module called util",
+      "file": "l2.js",
+      "source": "const util = require('./util');\nutil.isString(x);\n",
+      "why": "require of a project file"
+    },
+    {
+      "name": "same method on another builtin",
+      "file": "l3.js",
+      "source": "const path = require('path');\npath.isString && path.isString(x);\n",
+      "why": "not util"
+    },
+    {
+      "name": "parameter shadows the import",
+      "file": "l4.js",
+      "source": "const util = require('util');\nfunction f(util) { return util.isString(1); }\n",
+      "why": "inner binding is a parameter"
+    }
+  ]
+}

@@ -1,0 +1,443 @@
+#!/usr/bin/env node
+import { realpathSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Command, CommanderError } from 'commander';
+import { scanProject } from '../scanner/index.js';
+import { detectInDir } from '../detect/index.js';
+import { SEVERITY_ORDER, type Severity } from '../detect/rules.js';
+import { planMigration } from '../kb/index.js';
+import { allRecipeMetas } from '../recipes/all.js';
+import { runRecipes } from '../core/runner.js';
+import { applyPlan } from '../core/apply.js';
+import { NEXUS_VERSION } from '../core/version.js';
+import { appendAudit, assertAuditWritable, buildAuditRecord, type AuditSummary } from '../core/audit.js';
+import { loadConfig } from '../core/config.js';
+import { writeReport, type ReportFormat } from '../commands/report.js';
+import { planProject, PLAN_EXIT_CODES } from '../commands/project-plan.js';
+import { studyEvidence } from '../commands/study.js';
+import { analyseLockfile } from '../commands/deps.js';
+import { inventoryCerts } from '../commands/certs.js';
+import { validateProject } from '../commands/validate.js';
+import { migrateAll } from '../commands/migrate.js';
+import { buildSbomResult } from '../commands/sbom.js';
+import { bumpRuntime } from '../commands/bump-runtime.js';
+import { runReportRun, legacyReportMissing } from '../commands/report-run.js';
+import { assertProjectDir } from '../core/project-dir.js';
+import { detectToVscode, reportToVscode } from '../core/format-vscode.js';
+import { makeCliContext } from './context.js';
+import { registerExplain } from './register-explain.js';
+import { registerInit } from './register-init.js';
+import { registerDoctorV2 } from './register-doctor-v2.js';
+import { registerSuggest } from './register-suggest.js';
+import { registerUpgrade } from './register-upgrade.js';
+import { registerBaseline } from './register-baseline.js';
+import { registerLeap } from './register-leap.js';
+import { registerSelftest } from './register-selftest.js';
+import { registerInventory } from './register-inventory.js';
+import { registerFleet } from './register-fleet.js';
+import { registerMemory } from './register-memory.js';
+import { assertBaselineReady } from '../commands/require-baseline.js';
+import { leapForDeps, leapOptionsFromFlags } from '../leap/check.js';
+
+const VALIDATE_WARNING = 'Running a service\'s scripts runs its code. Do this only in a sandbox with synthetic data.';
+
+function auditFrom(argv: string[]): string | undefined {
+  for (let i = 2; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--audit-log') {
+      const next = argv[i + 1];
+      if (next && !next.startsWith('-')) return next;
+    } else if (a.startsWith('--audit-log=')) return a.slice('--audit-log='.length);
+  }
+  const env = process.env.NEXUS_AUDIT_LOG;
+  return env && env.length > 0 ? env : undefined;
+}
+
+function commandPath(cmd: Command): string {
+  const parts: string[] = [];
+  let cur: Command | null = cmd;
+  while (cur && cur.parent) {
+    parts.push(cur.name());
+    cur = cur.parent;
+  }
+  return parts.reverse().join(' ') || 'nexus';
+}
+
+/** --quiet and -q are read from argv so they work before or after the command name. */
+function quietFrom(argv: string[]): boolean {
+  return argv.slice(2).some((a) => a === '--quiet' || a === '-q');
+}
+
+function withAudit(cmd: Command): Command {
+  return cmd
+    .option('--audit-log <path>', 'append one JSON audit line per run (env NEXUS_AUDIT_LOG)')
+    .option('-q, --quiet', 'suppress the banner and informational notes only. Errors, results and exit codes are never affected.');
+}
+
+function print(value: unknown): void {
+  console.log(JSON.stringify(value, null, 2));
+}
+
+export async function main(argv: string[] = process.argv): Promise<void> {
+  process.exitCode = 0;
+  const started = Date.now();
+  const auditFile = auditFrom(argv);
+  const quiet = quietFrom(argv);
+  /** Informational note on stderr. The only output --quiet removes besides the banner. */
+  const note = (message: string): void => { if (!quiet) console.error('nexus: ' + message); };
+  let auditOk = false;
+  let commandName = 'nexus';
+  const summary: AuditSummary = {};
+
+  const program = new Command();
+  program.name('nexus').description('NEXUS Code Modernization CLI').version(NEXUS_VERSION);
+  program.exitOverride();
+  program.configureOutput({
+    writeOut: (s) => process.stdout.write(s),
+    writeErr: () => { /* usage text is reprinted as nexus: */ },
+  });
+  program.option('--audit-log <path>', 'append one JSON audit line per run (env NEXUS_AUDIT_LOG)');
+  program.option('-q, --quiet', 'suppress the banner and informational notes only. Errors, results and exit codes are never affected.');
+  program.hook('preAction', (_thisCommand, actionCommand) => {
+    commandName = commandPath(actionCommand);
+    if (auditFile) {
+      assertAuditWritable(auditFile);
+      auditOk = true;
+    }
+  });
+
+  withAudit(program.command('info').description('Show environment info').allowUnknownOption(true).allowExcessArguments(true)).action(() => {
+    if (quiet) return;
+    console.log(`NEXUS Migration Platform v${NEXUS_VERSION}`);
+    console.log('Node version:', process.version);
+    console.log('Platform:', process.platform);
+  });
+
+  withAudit(program.command('scan <projectDir>').description('Scan a project (read-only) and report its configuration'))
+    .action(async (projectDir: string) => {
+      assertProjectDir(projectDir);
+      const report = await scanProject(projectDir);
+      summary.filesScanned = report.files.length;
+      print(report);
+      if (report.fileStatus.some((f) => f.status === 'error')) process.exitCode = 2;
+    });
+
+  withAudit(program.command('detect <projectDir>').description('Find uses of removed or deprecated Node.js APIs (read-only). Reports file and line only, never code.'))
+    .option('--fail-on <severity>', 'exit with code 1 if any finding at or above this severity exists (must-fix, requires-testing, verify, recommended)')
+    .option('--fail-on-inconclusive', 'exit with code 1 when the verdict is INCONCLUSIVE (a site could not be resolved, or a file was skipped)')
+    .option('--format <kind>', 'json (default) or vscode: one line per finding as file:line:column: severity code message', 'json')
+    .action(async (projectDir: string, opts: { failOn?: string; failOnInconclusive?: boolean; format: string }) => {
+      assertProjectDir(projectDir);
+      if (opts.format !== 'json' && opts.format !== 'vscode') throw new Error('--format must be json or vscode');
+      const report = await detectInDir(projectDir);
+      summary.filesScanned = report.filesScanned;
+      summary.findingsBySeverity = report.countsBySeverity;
+      if (opts.format === 'vscode') {
+        const v = detectToVscode(report, { projectDir: path.resolve(projectDir) });
+        for (const l of v.lines) console.log(l);
+        for (const w of v.warnings) note(w);
+      } else print(report);
+      if (report.errors.length > 0) process.exitCode = 2;
+      if (opts.failOnInconclusive && report.verdict === 'INCONCLUSIVE') process.exitCode = process.exitCode || 1;
+      if (opts.failOn) {
+        if (!SEVERITY_ORDER.includes(opts.failOn as Severity)) throw new Error(`--fail-on must be one of: ${SEVERITY_ORDER.join(', ')}`);
+        const limit = SEVERITY_ORDER.indexOf(opts.failOn as Severity);
+        if (report.findings.some((f) => SEVERITY_ORDER.indexOf(f.severity) <= limit)) process.exitCode = process.exitCode || 1;
+      }
+    });
+
+  withAudit(program.command('plan').description('Plan a Node.js upgrade to 24. Use --project <dir> to read the current major from the project, or --from and --to. Every major in between is evaluated.'))
+    .option('--project <dir>', 'read the current major from engines.node, .nvmrc, .node-version, .tool-versions, Dockerfile, docker-compose and CI. Exit 2 when it is unknown, ambiguous or unsupported.')
+    .option('--from <major>', 'source major, for example 14, 16, 18, 20 or 22')
+    .option('--to <major>', 'target major, for example 24')
+    .action(async (opts: { project?: string; from?: string; to?: string }) => {
+      if (opts.project !== undefined) {
+        if (opts.from !== undefined || opts.to !== undefined) throw new Error('--project cannot be combined with --from or --to');
+        assertProjectDir(opts.project);
+        const plan = await planProject(opts.project);
+        print(plan);
+        process.exitCode = PLAN_EXIT_CODES[plan.status];
+        return;
+      }
+      if (opts.from === undefined || opts.to === undefined) throw new Error('plan needs --project <dir>, or both --from <major> and --to <major>');
+      print(planMigration(Number(opts.from), Number(opts.to)));
+    });
+
+  withAudit(program.command('recipes').description('List available recipes (code and config). The kind field tells them apart.')).action(() => {
+    print(allRecipeMetas());
+  });
+
+  withAudit(program.command('run <projectDir>').description('Apply recipes. Dry run by default; --write needs a clean git working tree. Never pushes.'))
+    .requiredOption('--recipe <ids...>', 'one or more recipe ids')
+    .option('--write', 'write changes to disk (default is a dry run)')
+    .option('--force', 'skip the clean-git check (only with a backup)')
+    .option('--branch <name>', 'create this branch before writing (requires --write)')
+    .option('--commit', 'commit the changed files with message "nexus: <recipe ids>" (requires --write; never pushes)')
+    .option('--diff', 'include a unified diff in the JSON report under patch; does not by itself write source files')
+    .option('--patch-out <file>', 'write a git-apply patch to this file')
+    .option('--check', 'dry run that exits 1 when any edit would be made (for CI); cannot be combined with --write')
+    .option('--plan-out <file>', 'write a plan file (no source text) for "nexus apply"; needs a clean git tree; the file must be outside the project')
+    .option('--pin <version>', 'exact approved release for exact-pin files, for example 24.22.3 (.tool-versions, volta); without it those sites stay REVIEW')
+    .option('--stage <stage>', "rung or final. 'final' (the default when absent) also changes flags and engines for the end state; 'rung' leaves them")
+    .option('--runtime <version>', 'the Node version the code runs on today (for example 20 or 20.11.1); overrides what is read from the project')
+    .option('--require-baseline <evidenceDir>', 'refuse (exit 2, BASELINE_NOT_READY) unless "nexus baseline check" is READY for this evidence folder. Applies to a dry run too.')
+    .action(async (projectDir: string, opts: { recipe: string[]; write?: boolean; force?: boolean; branch?: string; commit?: boolean; diff?: boolean; patchOut?: string; check?: boolean; planOut?: string; pin?: string; stage?: string; runtime?: string; requireBaseline?: string }) => {
+      assertProjectDir(projectDir);
+      if (opts.requireBaseline !== undefined) assertBaselineReady(projectDir, opts.requireBaseline);
+      const report = await runRecipes(projectDir, opts.recipe, {
+        write: opts.write === true,
+        force: opts.force === true,
+        branch: opts.branch,
+        commit: opts.commit === true,
+        diff: opts.diff === true,
+        patchOut: opts.patchOut,
+        check: opts.check === true,
+        planOut: opts.planOut,
+        context: {
+          ...(opts.pin !== undefined ? { pin: opts.pin } : {}),
+          ...(opts.stage !== undefined ? { stage: opts.stage as 'rung' | 'final' } : {}),
+          ...(opts.runtime !== undefined ? { effectiveNode: opts.runtime } : {}),
+        },
+      });
+      summary.filesScanned = report.filesScanned;
+      summary.edits = report.totalEdits;
+      print(report);
+      if (report.plan) note(`plan written to ${report.plan.file} (${report.plan.files} file(s)); review it, then run: nexus apply <dir> --plan <file>`);
+      if (report.rolledBack) note('a write failed verification; every file written in this run was restored');
+      if (report.errors.length > 0) process.exitCode = 2;
+      else if (report.check?.wouldChange) process.exitCode = 1;
+    });
+
+  withAudit(program.command('bump-runtime <projectDir>').description('Opt-in config recipe: move the Node version in Dockerfile, .nvmrc, .node-version, .tool-versions, package.json engines.node and GitHub setup-node to 24. Plain literals only; never touches a digest. Dry run by default; --write needs a clean git working tree. Never commits or pushes.'))
+    .option('--write', 'write changes to disk (default is a dry run)')
+    .option('--force', 'skip the clean-git check (only with a backup)')
+    .option('--check', 'dry run that exits 1 when any edit would be made; cannot be combined with --write')
+    .option('--pin <version>', 'the approved exact 24.x.y release, used to rewrite exact version pins (otherwise those are left for review)')
+    .action(async (projectDir: string, opts: { write?: boolean; force?: boolean; check?: boolean; pin?: string }) => {
+      assertProjectDir(projectDir);
+      const report = await bumpRuntime(projectDir, { write: opts.write === true, force: opts.force === true, check: opts.check === true, pin: opts.pin });
+      summary.filesScanned = report.filesScanned;
+      summary.edits = report.totalEdits;
+      print(report);
+      if (report.rolledBack) note('a write failed verification; every file written in this run was restored');
+      if (report.errors.length > 0) process.exitCode = 2;
+      else if (report.check?.wouldChange) process.exitCode = 1;
+    });
+
+  withAudit(program.command('apply <projectDir>').description('Apply a plan made by "nexus run --plan-out". Refuses unless git HEAD, a clean tree, every file hash and the recomputed edits all match. Never pushes.'))
+    .requiredOption('--plan <file>', 'the plan file')
+    .action(async (projectDir: string, opts: { plan: string }) => {
+      const report = await applyPlan(projectDir, opts.plan);
+      summary.filesScanned = report.filesScanned;
+      summary.edits = report.totalEdits;
+      print(report);
+      if (report.rolledBack) note('a write failed verification; every file written in this run was restored');
+      else note(`applied ${report.totalEdits} edit(s) in ${report.changed.length} file(s); review with git diff, then commit`);
+      if (report.errors.length > 0) process.exitCode = 2;
+    });
+
+  const configCmd = program.command('config').description('Multi-service configuration');
+  withAudit(configCmd.command('validate <file>').description('Validate nexus.config.yaml and print the normalised config, or a list of {path, message}'))
+    .action((file: string) => {
+      const result = loadConfig(file);
+      if (!result.ok) {
+        print(result.errors);
+        process.exitCode = 2;
+        return;
+      }
+      print(result.config);
+    });
+
+  withAudit(program.command('report [projectDir]').description('Write report.json and report.md outside the project. Findings are file and line only. With --run <serviceDir>: write upgrade/service-report.html and .md for an upgrade run.'))
+    .option('--from <major>', 'source Node major')
+    .option('--to <major>', 'target Node major')
+    .option('--out <dir>', 'evidence directory outside the project (with --run: the evidence folder of the run)')
+    .option('--format <kind>', 'json (default: report.json and report.md), jsonl (findings.jsonl), csv (findings.csv) or vscode (Problems lines). jsonl and csv have a fixed schema and no code. With --run: html (default), md or json.', 'json')
+    .option('--run <serviceDir>', 'render the service report of an upgrade run after verifying its manifest')
+    .action(async (projectDir: string | undefined, opts: { from?: string; to?: string; out?: string; format: string; run?: string }, cmd: Command) => {
+      if (opts.run !== undefined) {
+        if (projectDir !== undefined || opts.from !== undefined || opts.to !== undefined) throw new Error('--run cannot be combined with <projectDir>, --from or --to');
+        const format = cmd.getOptionValueSource('format') === 'default' ? 'html' : opts.format;
+        await ctx.run(() => runReportRun({ run: opts.run!, format, out: opts.out }));
+        return;
+      }
+      const missing = legacyReportMissing(projectDir, opts);
+      if (missing !== null) throw new Error(missing);
+      assertProjectDir(projectDir!);
+      if (opts.format !== 'json' && opts.format !== 'jsonl' && opts.format !== 'csv' && opts.format !== 'vscode') throw new Error('--format must be json, jsonl, csv or vscode');
+      const report = await writeReport(projectDir!, Number(opts.from), Number(opts.to), opts.out!, (opts.format === 'vscode' ? 'json' : opts.format) as ReportFormat);
+      summary.filesScanned = report.detect.filesScanned;
+      summary.findingsBySeverity = report.detect.countsBySeverity;
+      if (opts.format === 'json') print(report);
+      else if (opts.format === 'vscode') {
+        const v = reportToVscode(report, { projectDir: path.resolve(projectDir!) });
+        for (const l of v.lines) console.log(l);
+        for (const w of v.warnings) note(w);
+      } else print({ format: opts.format, file: path.join(path.resolve(opts.out!), opts.format === 'jsonl' ? 'findings.jsonl' : 'findings.csv'), rows: report.register.length, verdict: report.detect.verdict, files: report.detect.files });
+      if (report.detect.errors.length > 0) process.exitCode = 2;
+    });
+
+  withAudit(program.command('study <evidenceRoot>').description('Count findings by rule, severity and confidence across the services in an evidence folder (from migrate-all or report --format jsonl). Reads no source code.'))
+    .action((evidenceRoot: string) => {
+      const report = studyEvidence(evidenceRoot);
+      print(report);
+      if (report.files.some((f) => f.status === 'error')) process.exitCode = 2;
+    });
+
+  withAudit(program.command('deps <projectDir>').description('Report dependency engines, install scripts, native hints and dependency-database verdicts from package-lock.json. Does not regenerate a lockfile.'))
+    .requiredOption('--target <major>', 'target Node major, for example 24 (the dependency database describes Node 24 only)')
+    .option('--compat-file <path>', 'use this dependency database instead of the built-in one (validated; refused when invalid)')
+    .option('--today <date>', 'YYYY-MM-DD used for the database staleness rules (default: the clock)')
+    .option('--strict', 'exit 1 when the database is older than 180 days, or when any package has a blocker verdict')
+    .option('--fail-on <verdict>', 'exit 1 when any package has this verdict or a more severe one (blocker, replace, upgrade, verify)')
+    .option('--leap <catalog>', 'also check every dependency against this LEAP catalog export (offline); adds a "leap" object to the report')
+    .option('--depdb <file>', 'with --leap: dependency database (nexus-depdb or dependency-compat.json); default NEXUS_DEPDB')
+    .option('--leap-host <host>', 'with --leap: a host name or registry URL that is LEAP (repeatable); default NEXUS_LEAP_HOSTS', (v: string, p: string[] = []) => [...p, v])
+    .option('--max-age-days <n>', 'with --leap: the catalog is stale when older than this many days (default 30)')
+    .option('--now <iso>', 'with --leap: the instant for the catalog age (ISO-8601; default the clock)')
+    .action((projectDir: string, opts: { target: string; compatFile?: string; today?: string; strict?: boolean; failOn?: string; leap?: string; depdb?: string; leapHost?: string[]; maxAgeDays?: string; now?: string }) => {
+      assertProjectDir(projectDir);
+      const target = Number(opts.target);
+      if (!Number.isInteger(target)) throw new Error('--target must be an integer');
+      let today: Date | undefined;
+      if (opts.today !== undefined) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.today) || Number.isNaN(Date.parse(opts.today + 'T00:00:00Z'))) throw new Error('--today must be a date such as 2026-11-28');
+        today = new Date(opts.today + 'T00:00:00Z');
+      }
+      const order = ['blocker', 'replace', 'upgrade', 'verify'];
+      if (opts.failOn !== undefined && !order.includes(opts.failOn)) throw new Error(`--fail-on must be one of: ${order.join(', ')}`);
+      const report = analyseLockfile(projectDir, target, { compatFile: opts.compatFile, today });
+      summary.filesScanned = 1;
+      const leap = opts.leap === undefined ? undefined
+        : leapForDeps(projectDir, leapOptionsFromFlags({ catalog: opts.leap, depdb: opts.depdb, leapHost: opts.leapHost, maxAgeDays: opts.maxAgeDays, now: opts.now, target: String(target) }));
+      print(leap === undefined ? report : { ...report, leap });
+      const c = report.compat;
+      if (c.evaluated && c.database && c.counts) {
+        if (c.database.stale) note(c.database.note);
+        if (opts.strict && (c.database.staleness === 'fail' || c.counts.blocker > 0)) process.exitCode = 1;
+        if (opts.failOn !== undefined) {
+          const limit = order.indexOf(opts.failOn);
+          if (order.slice(0, limit + 1).some((v) => (c.counts as Record<string, number>)[v]! > 0)) process.exitCode = 1;
+        }
+      }
+    });
+
+  withAudit(program.command('certs <projectDir>').description('Inventory certificates and key files. Reports file, type and size only. Never prints PEM or key material.'))
+    .action(async (projectDir: string) => {
+      assertProjectDir(projectDir);
+      const report = await inventoryCerts(projectDir);
+      summary.filesScanned = report.files.length;
+      print(report);
+      if (report.errors.length > 0) process.exitCode = 2;
+    });
+
+  withAudit(program.command('validate <projectDir>')
+    .description(`${VALIDATE_WARNING} Without --execute, every stage is not run.`))
+    .option('--node <major>', 'target Node major', '24')
+    .option('--provider <kind>', 'docker, path or none', 'none')
+    .option('--node-bin <path>', 'node binary used by the path provider')
+    .option('--execute', 'run install, lint, test and build. This runs the service code.')
+    .option('--allow-scripts', 'allow dependency install scripts (default is npm ci --ignore-scripts)')
+    .option('--out <dir>', 'evidence directory outside the project')
+    .action((projectDir: string, opts: { node: string; provider: string; nodeBin?: string; execute?: boolean; allowScripts?: boolean; out?: string }) => {
+      assertProjectDir(projectDir);
+      const node = Number(opts.node);
+      if (!Number.isInteger(node)) throw new Error('--node must be an integer');
+      if (opts.provider !== 'docker' && opts.provider !== 'path' && opts.provider !== 'none') {
+        throw new Error('--provider must be docker, path or none');
+      }
+      const report = validateProject(projectDir, {
+        node,
+        provider: opts.provider,
+        nodeBin: opts.nodeBin,
+        execute: opts.execute === true,
+        allowScripts: opts.allowScripts === true,
+        out: opts.out,
+      });
+      print(report);
+      if (report.stages.some((s) => s.status === 'failed')) process.exitCode = 1;
+    });
+
+  withAudit(program.command('migrate-all').description('Run scan, detect, recipes and a report for every service in a config file. One failure does not stop the others. Never pushes.'))
+    .requiredOption('--config <file>', 'path to nexus.config.yaml')
+    .requiredOption('--out <dir>', 'evidence directory outside every service')
+    .option('--write', 'write recipe changes (default is dry run; requires a clean git tree per service)')
+    .option('--concurrency <n>', 'maximum services in flight', '2')
+    .action(async (opts: { config: string; out: string; write?: boolean; concurrency: string }) => {
+      const concurrency = Number(opts.concurrency);
+      if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error('--concurrency must be a positive integer');
+      const result = await migrateAll(opts.config, { out: opts.out, write: opts.write === true, concurrency });
+      print(result);
+      if (result.failed > 0) process.exitCode = 2;
+    });
+
+  withAudit(program.command('sbom <projectDir>').description('Write a minimal CycloneDX 1.5 inventory from package-lock.json. Not a replacement for the bank\'s approved SCA tooling.'))
+    .requiredOption('--out <file>', 'where to write the JSON document')
+    .action((projectDir: string, opts: { out: string }) => {
+      assertProjectDir(projectDir);
+      const result = buildSbomResult(projectDir);
+      writeFileSync(path.resolve(opts.out), JSON.stringify(result.doc, null, 2) + '\n', 'utf8');
+      // Version 1 is partial: the printed result says so at the top level (the file stays a pure CycloneDX document).
+      print(result.partial ? { partial: true, missing: result.missing, lockfileVersion: result.lockfileVersion, ...result.doc } : result.doc);
+      if (result.partial) note('package-lock.json is lockfileVersion 1: the inventory is partial (no engines, install-script or peer data)');
+    });
+
+  const ctx = makeCliContext(program, { withAudit, print, note, summary });
+  registerExplain(ctx);
+  registerInit(ctx);
+  registerDoctorV2(ctx);
+  registerSuggest(ctx);
+  registerUpgrade(ctx);
+  registerBaseline(ctx);
+  registerLeap(ctx);
+  registerSelftest(ctx);
+  registerInventory(ctx);
+  registerFleet(ctx);
+  registerMemory(ctx);
+
+  try {
+    await program.parseAsync(argv);
+  } catch (e) {
+    if (e instanceof CommanderError) {
+      if (e.code === 'commander.helpDisplayed' || e.code === 'commander.version' || e.code === 'commander.help') {
+        process.exitCode = e.exitCode;
+      } else {
+        console.error('nexus: ' + e.message);
+        process.exitCode = 2;
+      }
+    } else {
+      console.error('nexus: ' + (e instanceof Error ? e.message : String(e)));
+      process.exitCode = 2;
+    }
+  } finally {
+    if (auditFile && auditOk) {
+      try {
+        appendAudit(auditFile, buildAuditRecord({
+          command: commandName,
+          args: argv.slice(2),
+          exitCode: process.exitCode ?? 0,
+          durationMs: Date.now() - started,
+          summary,
+        }));
+      } catch (e) {
+        console.error('nexus: ' + (e instanceof Error ? e.message : String(e)));
+        process.exitCode = 2;
+      }
+    }
+  }
+}
+
+function invokedDirectly(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
+  await main();
+}

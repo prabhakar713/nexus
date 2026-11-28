@@ -1,0 +1,55 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.sys-to-util",
+  "title": "require('sys') / import 'sys' -> 'util'",
+  "class": "SAFE",
+  "status": "NEW",
+  "priority": "P3",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "none",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "cjs",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const sys = require('sys');\n",
+      "output": "const sys = require('util');\n"
+    },
+    {
+      "name": "esm",
+      "file": "b.mjs",
+      "kind": "rewrite",
+      "input": "import sys from 'node:sys';\n",
+      "output": "import sys from 'node:util';\n"
+    },
+    {
+      "name": "mock in the same file stays REVIEW",
+      "file": "c.test.js",
+      "kind": "unchanged",
+      "input": "jest.mock('sys');\nconst sys = require('sys');\n"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "relative sys",
+      "file": "l.js",
+      "source": "require('./sys');\n",
+      "why": "project file"
+    },
+    {
+      "name": "sys-info package",
+      "file": "l2.js",
+      "source": "require('sys-info');\n",
+      "why": "different package"
+    }
+  ]
+}

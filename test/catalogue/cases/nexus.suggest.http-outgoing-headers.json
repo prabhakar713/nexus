@@ -1,0 +1,41 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.suggest.http-outgoing-headers",
+  "title": "res._headers / res._headerNames -> res.getHeaders() / res.getHeaderNames() (receiver must be proven)",
+  "class": "REVIEW",
+  "status": "NEW",
+  "priority": "P2",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "getHeaders exists since 7.7",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "createServer callback read",
+      "file": "a.js",
+      "kind": "review",
+      "input": "const http = require('http');\nhttp.createServer((req, res) => { log(res._headers); });\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ],
+      "proposal": "log(res.getHeaders());"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "unrelated _headers",
+      "file": "l.js",
+      "source": "const o = { _headers: {} };\nlog(o._headers);\n",
+      "why": "plain object"
+    }
+  ]
+}

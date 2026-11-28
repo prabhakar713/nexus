@@ -1,0 +1,12 @@
+---
+description: TypeScript and ESM conventions for NEXUS source and tests.
+globs: src/**/*.ts,test/**/*.ts,scripts/**/*.mjs
+alwaysApply: false
+---
+- The package is ESM (`"type": "module"`, `module: NodeNext`). Relative imports MUST end in `.js` (for example `import { x } from './x.js'`), even in `.ts` files.
+- `strict` is on. No `any` in new code except when parsing untyped JSON at a boundary, and then validate with zod or narrow immediately.
+- Public functions return plain serialisable objects (JSON-safe) so the CLI can print them with `JSON.stringify`.
+- Never use `process.exit()` inside library code. Throw, and let `src/cli/index.ts` set `process.exitCode` (0 ok, 1 findings at the requested severity, 2 usage or runtime error).
+- Paths: use `node:path`. Never build paths with string concatenation or hard-coded `/`. Code must work on Linux, macOS and Windows.
+- Read files as UTF-8 and preserve line endings (CRLF stays CRLF).
+- Runtime imports belong in `dependencies`, not `devDependencies`.

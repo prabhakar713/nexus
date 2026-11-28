@@ -1,0 +1,49 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.fs-access-constants",
+  "title": "fs.F_OK/R_OK/W_OK/X_OK -> fs.constants.* (extend to named and destructured bindings)",
+  "class": "SAFE",
+  "status": "EXTEND",
+  "priority": "P2",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "fs.constants exists since Node 6.3",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "namespace",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const fs = require('fs');\nfs.access(p, fs.R_OK, cb);\n",
+      "output": "const fs = require('fs');\nfs.access(p, fs.constants.R_OK, cb);\n"
+    },
+    {
+      "name": "named import (EXTEND, design only)",
+      "file": "b.mjs",
+      "kind": "rewrite",
+      "input": "import fs, { R_OK } from 'fs';\nfs.access(p, R_OK, cb);\n",
+      "output": "import fs from 'fs';\nfs.access(p, fs.constants.R_OK, cb);\n"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "os.constants",
+      "file": "l.js",
+      "source": "const os = require('os');\nos.constants.signals;\n",
+      "why": "not fs"
+    },
+    {
+      "name": "already fs.constants",
+      "file": "l2.js",
+      "source": "const fs = require('fs');\nfs.access(p, fs.constants.R_OK, cb);\n",
+      "why": "already the target"
+    }
+  ]
+}

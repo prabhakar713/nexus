@@ -1,0 +1,40 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.detect.tls-parsecertstring",
+  "title": "tls.parseCertString() (removed in 18; NOT replaceable by querystring.parse)",
+  "class": "DETECT",
+  "status": "EXISTS",
+  "priority": "P2",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "n/a",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "call",
+      "file": "a.js",
+      "kind": "detect",
+      "input": "const tls = require('tls');\nconst s = tls.parseCertString(subject);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "getPeerCertificate",
+      "file": "l.js",
+      "source": "const c = socket.getPeerCertificate();\n",
+      "why": "the real API"
+    }
+  ]
+}

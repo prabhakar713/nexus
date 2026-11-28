@@ -1,0 +1,41 @@
+NEXUS upgrade: clean-service, Node 22 to 24
+Path: 1 hop (22 to 24). This run: hop 1 (22 to 24).
+
+  1 of 8  Understand  OK       Node 22 in 2 places. Lockfile v3, 0 packages. 0
+                               certificates.
+  2 of 8  Baseline    OK       Tests passed on Node 22 (docker), <n> s.
+  3 of 8  Plan        OK       1 hop: 22 to 24.
+  4 of 8  Detect      OK       No findings. 0 unproven sites.
+
+Hop 1 of 1: Node 22 to 24
+  Rules checked  23: NX-R002 NX-R003 ... NX-R058 (none found)
+  Recipes        add-new-to-node-classes, buffer-ctor-literal,
+                 create-require-from-path, crypto-hash-ctor, dirent-path,
+                 dns-lookup-numeric-family, fs-access-constants,
+                 fs-truncate-fd, import-assertions-to-attributes,
+                 process-mainmodule, rsa-pss-options, slowbuffer, sys-to-util,
+                 util-extend, util-is-array, util-is-buffer, util-is-typeof,
+                 util-is-types
+  5 of 8  Dry run     OK       0 edits.
+  6 of 8  Apply       SKIPPED  Nothing to change.
+  7 of 8  Verify      OK       Tests passed on Node 24 (docker), <n> s. Same
+                               result as the Node 22 baseline.
+  Move 2 runtime declarations in 2 files to Node 24? Nothing else will
+  change. [y/N] y
+  7b      Runtime     OK       2 declarations moved to 24 (.nvmrc,
+                               package.json). Commit <sha>.
+
+============================================================================
+ clean-service: GREEN   Node 22 to 24, 1 of 1 hops done
+ No rule fired: every gate is green and nothing needs a person.
+============================================================================
+ Changed    0 edits in 0 files, 2 runtime declarations (1 commit: <sha>)
+ Needs you  0 items (0 must-fix). List: service-report.html, section 2
+ Tests      Node 22 baseline PASSED Node 24 PASSED (same result)
+ Deps       0 blocked, 0 accepted, 0 native modules
+ Certs      0 checked, 0 weak
+ Evidence   <evidence>
+============================================================================
+GREEN is not approval to deploy: it means NEXUS found nothing it can
+prove wrong.
+Next: give service-report.html to a reviewer; NEXUS never pushes.

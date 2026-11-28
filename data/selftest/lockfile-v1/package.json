@@ -1,0 +1,7 @@
+{
+  "name": "nexus-selftest-service-v1",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": "14.21.3" },
+  "dependencies": { "express": "4.17.1" }
+}

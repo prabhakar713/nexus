@@ -1,0 +1,41 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.process-mainmodule",
+  "title": "process.mainModule -> require.main (CommonJS files only)",
+  "class": "SAFE",
+  "status": "NEW",
+  "priority": "P3",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "none",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "cjs entry guard",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "if (process.mainModule === module) { start(); }\n",
+      "output": "if (require.main === module) { start(); }\n",
+      "ctx": {
+        "moduleSystem": "commonjs"
+      }
+    },
+    {
+      "name": "esm file is untouched",
+      "file": "b.mjs",
+      "kind": "unchanged",
+      "input": "console.log(process.mainModule);\n",
+      "ctx": {
+        "moduleSystem": "esm"
+      }
+    }
+  ],
+  "lookalikes": []
+}

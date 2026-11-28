@@ -1,0 +1,701 @@
+{
+  "schema": "nexus.upgrade/1",
+  "nexusVersion": "0.2.0",
+  "command": "upgrade",
+  "exitCode": 0,
+  "status": "complete",
+  "run": {
+    "id": "20261128T104503Z-7f3a",
+    "startedAt": "2026-11-28T10:45:03Z",
+    "finishedAt": "2026-11-28T11:12:40Z",
+    "startedBy": "a.rahman",
+    "ticket": "CHG0012345"
+  },
+  "git": {
+    "startHead": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    "endHead": "8d41e07a1b2c3d4e5f60718293a4b5c6d7e8f901",
+    "branch": "node24/CHG0012345"
+  },
+  "verdict": "AMBER",
+  "verdictRule": "A2",
+  "verdictReason": "1 must-fix item and 5 other items need a person before this service can be called done",
+  "service": {
+    "name": "payments-api",
+    "dir": "C:/w/projects/payments-api",
+    "project": "."
+  },
+  "node": {
+    "from": 18,
+    "fromSource": "declared",
+    "to": 24,
+    "sources": [
+      {
+        "file": "package.json",
+        "kind": "engines",
+        "declared": ">=18 <19",
+        "major": 18
+      },
+      {
+        "file": ".nvmrc",
+        "kind": "nvmrc",
+        "declared": "18",
+        "major": 18
+      },
+      {
+        "file": "Dockerfile",
+        "kind": "dockerfile",
+        "declared": "18-alpine",
+        "major": 18
+      },
+      {
+        "file": ".github/workflows/ci.yml",
+        "kind": "ci",
+        "declared": "18.x",
+        "major": 18
+      }
+    ]
+  },
+  "path": {
+    "mode": "stepwise",
+    "currentHop": null,
+    "hops": [
+      {
+        "index": 1,
+        "from": 18,
+        "to": 20,
+        "majors": [
+          19,
+          20
+        ],
+        "detectRules": [
+          "NX-R024",
+          "NX-R025",
+          "NX-R037",
+          "NX-R044"
+        ],
+        "recipes": [],
+        "edits": 0,
+        "status": "verified"
+      },
+      {
+        "index": 2,
+        "from": 20,
+        "to": 22,
+        "majors": [
+          21,
+          22
+        ],
+        "detectRules": [
+          "NX-R001",
+          "NX-R007",
+          "NX-R009",
+          "NX-R010",
+          "NX-R028",
+          "NX-R030"
+        ],
+        "recipes": [
+          "nexus.util-extend",
+          "nexus.util-is-array",
+          "nexus.import-assertions-to-attributes"
+        ],
+        "edits": 4,
+        "status": "verified"
+      },
+      {
+        "index": 3,
+        "from": 22,
+        "to": 24,
+        "majors": [
+          23,
+          24
+        ],
+        "detectRules": [
+          "NX-R002",
+          "NX-R003",
+          "NX-R004",
+          "NX-R005",
+          "NX-R006",
+          "NX-R008",
+          "NX-R011",
+          "NX-R015",
+          "NX-R016",
+          "NX-R017",
+          "NX-R018",
+          "NX-R019",
+          "NX-R022",
+          "NX-R023",
+          "NX-R027",
+          "NX-R029",
+          "NX-R031",
+          "NX-R036",
+          "NX-R039",
+          "NX-R048"
+        ],
+        "recipes": [
+          "nexus.fs-access-constants",
+          "nexus.slowbuffer"
+        ],
+        "edits": 1,
+        "status": "verified"
+      }
+    ]
+  },
+  "mode": {
+    "apply": true,
+    "execute": true,
+    "provider": "docker",
+    "check": false,
+    "commit": true,
+    "allowScripts": true,
+    "bumpRuntime": false
+  },
+  "stages": [
+    {
+      "name": "understand",
+      "hop": null,
+      "status": "ok",
+      "durationMs": 2100,
+      "summary": "Node 18 declared in 4 places; npm lockfile v3; 312 packages",
+      "calls": [
+        "doctor",
+        "scan",
+        "plan --project",
+        "deps",
+        "certs",
+        "sbom"
+      ],
+      "artifacts": [
+        "01-discovery/scan.json",
+        "01-discovery/plan.json",
+        "01-discovery/deps.json",
+        "01-discovery/certs.json",
+        "01-discovery/sbom-before.json"
+      ]
+    },
+    {
+      "name": "baseline",
+      "hop": null,
+      "status": "ok",
+      "durationMs": 98000,
+      "summary": "tests passed on Node 18 (docker)",
+      "calls": [
+        "validate --node 18 --execute"
+      ],
+      "artifacts": [
+        "02-baseline-old-node/install.log",
+        "02-baseline-old-node/test.log",
+        "02-baseline-old-node/build.log"
+      ]
+    },
+    {
+      "name": "plan",
+      "hop": null,
+      "status": "ok",
+      "durationMs": 40,
+      "summary": "3 hops: 18 to 20, 20 to 22, 22 to 24",
+      "calls": [
+        "plan --project"
+      ],
+      "artifacts": [
+        "01-discovery/plan.json"
+      ]
+    },
+    {
+      "name": "detect",
+      "hop": null,
+      "status": "ok",
+      "durationMs": 3100,
+      "summary": "7 findings, 2 UNPROVEN sites",
+      "calls": [
+        "detect"
+      ],
+      "artifacts": [
+        "01-discovery/detect.json"
+      ]
+    },
+    {
+      "name": "dry-run",
+      "hop": 1,
+      "status": "ok",
+      "durationMs": 2700,
+      "summary": "no automatic edits exist for this hop",
+      "calls": [
+        "run --recipe (none)"
+      ],
+      "artifacts": []
+    },
+    {
+      "name": "apply",
+      "hop": 1,
+      "status": "skipped",
+      "durationMs": 0,
+      "summary": "nothing to change",
+      "calls": [],
+      "artifacts": []
+    },
+    {
+      "name": "verify",
+      "hop": 1,
+      "status": "ok",
+      "durationMs": 118000,
+      "summary": "tests passed on Node 20",
+      "calls": [
+        "validate --node 20 --execute",
+        "detect"
+      ],
+      "artifacts": [
+        "07-validate-node24/hop-1-node20/test.log"
+      ]
+    },
+    {
+      "name": "dry-run",
+      "hop": 2,
+      "status": "ok",
+      "durationMs": 2900,
+      "summary": "4 SAFE edits in 3 files",
+      "calls": [
+        "run --recipe ... --plan-out"
+      ],
+      "artifacts": [
+        "03-recipes/hop-2.plan.json"
+      ]
+    },
+    {
+      "name": "apply",
+      "hop": 2,
+      "status": "ok",
+      "durationMs": 800,
+      "summary": "applied 4 edits; committed",
+      "calls": [
+        "apply",
+        "git commit"
+      ],
+      "artifacts": []
+    },
+    {
+      "name": "verify",
+      "hop": 2,
+      "status": "ok",
+      "durationMs": 121000,
+      "summary": "tests passed on Node 22",
+      "calls": [
+        "validate --node 22 --execute",
+        "detect"
+      ],
+      "artifacts": [
+        "07-validate-node24/hop-2-node22/test.log"
+      ]
+    },
+    {
+      "name": "dry-run",
+      "hop": 3,
+      "status": "ok",
+      "durationMs": 2800,
+      "summary": "1 SAFE edit in 1 file",
+      "calls": [
+        "run --recipe ... --plan-out"
+      ],
+      "artifacts": [
+        "03-recipes/hop-3.plan.json"
+      ]
+    },
+    {
+      "name": "apply",
+      "hop": 3,
+      "status": "ok",
+      "durationMs": 700,
+      "summary": "applied 1 edit; committed",
+      "calls": [
+        "apply",
+        "git commit"
+      ],
+      "artifacts": []
+    },
+    {
+      "name": "verify",
+      "hop": 3,
+      "status": "ok",
+      "durationMs": 126000,
+      "summary": "tests passed on Node 24",
+      "calls": [
+        "validate --node 24 --execute",
+        "detect",
+        "deps"
+      ],
+      "artifacts": [
+        "07-validate-node24/hop-3-node24/test.log"
+      ]
+    },
+    {
+      "name": "evidence",
+      "hop": null,
+      "status": "ok",
+      "durationMs": 900,
+      "summary": "report written; 23 files hashed",
+      "calls": [
+        "report",
+        "sbom"
+      ],
+      "artifacts": [
+        "08-evidence-summary/sbom-after.json"
+      ]
+    }
+  ],
+  "gates": [
+    {
+      "id": "environment",
+      "status": "green",
+      "detail": "doctor: 0 fail, 1 warn"
+    },
+    {
+      "id": "repository",
+      "status": "green",
+      "detail": "clean tree on branch node24/CHG0012345"
+    },
+    {
+      "id": "node-version",
+      "status": "green",
+      "detail": "Node 18 declared in 4 places"
+    },
+    {
+      "id": "baseline",
+      "status": "green",
+      "detail": "install, test, build passed on Node 18"
+    },
+    {
+      "id": "dependencies",
+      "status": "amber",
+      "detail": "1 dependency accepted by a person; 1 upgrade verdict"
+    },
+    {
+      "id": "certificates",
+      "status": "amber",
+      "detail": "1 weak key (rsa 1024)",
+      "code": "NX-W404"
+    },
+    {
+      "id": "open-items",
+      "status": "amber",
+      "detail": "6 items need a person",
+      "code": "NX-W501"
+    },
+    {
+      "id": "changes",
+      "status": "green",
+      "detail": "second dry run reports 0 edits"
+    },
+    {
+      "id": "target-tests",
+      "status": "green",
+      "detail": "install, test, build passed on Node 24"
+    },
+    {
+      "id": "evidence",
+      "status": "green",
+      "detail": "23 files hashed"
+    }
+  ],
+  "changes": {
+    "edits": 5,
+    "files": [
+      {
+        "file": "src/config/load.mjs",
+        "edits": 2
+      },
+      {
+        "file": "src/routes/transfer.js",
+        "edits": 1
+      },
+      {
+        "file": "src/util/files.js",
+        "edits": 1
+      },
+      {
+        "file": "src/util/merge.js",
+        "edits": 1
+      }
+    ],
+    "commits": [
+      {
+        "hop": 2,
+        "sha": "3f9c2ab"
+      },
+      {
+        "hop": 3,
+        "sha": "8d41e07"
+      }
+    ],
+    "planDigest": "9531a0306c1c76a4ed90003d034e12fec3ab8d31c23238ce3ec56bdb964382de",
+    "rolledBack": false
+  },
+  "openItems": [
+    {
+      "id": "OI-001",
+      "kind": "FINDING",
+      "code": "NX-R001",
+      "recipe": null,
+      "severity": "must-fix",
+      "confidence": "SAFE",
+      "file": "src/crypto/vault.js",
+      "line": 57,
+      "note": "removed API; needs a security decision"
+    },
+    {
+      "id": "OI-002",
+      "kind": "REVIEW",
+      "code": "NX-R012",
+      "recipe": null,
+      "severity": "requires-testing",
+      "confidence": "REVIEW",
+      "file": "src/legacy/pad.js",
+      "line": 14,
+      "note": "replacement depends on the argument type"
+    },
+    {
+      "id": "OI-003",
+      "kind": "UNPROVEN",
+      "code": "NX-U001",
+      "recipe": null,
+      "severity": null,
+      "confidence": "UNPROVEN",
+      "file": "src/plugins/loader.js",
+      "line": 12,
+      "note": "dynamic require: NEXUS cannot see what it loads"
+    },
+    {
+      "id": "OI-004",
+      "kind": "CERT",
+      "code": null,
+      "recipe": null,
+      "severity": null,
+      "confidence": null,
+      "file": "test/fixtures/legacy-client.pem",
+      "line": null,
+      "note": "rsa 1024 bits; Node 24 rejects keys under 2048"
+    },
+    {
+      "id": "OI-005",
+      "kind": "DEPENDENCY",
+      "code": "NX-W411",
+      "recipe": null,
+      "severity": null,
+      "confidence": null,
+      "file": "package-lock.json",
+      "line": null,
+      "note": "bcrypt: the dependency database says upgrade for Node 24"
+    },
+    {
+      "id": "OI-006",
+      "kind": "RUNTIME",
+      "code": "NX-W312",
+      "recipe": null,
+      "severity": null,
+      "confidence": null,
+      "file": ".nvmrc",
+      "line": 1,
+      "note": "4 runtime declarations still name Node 18 (use bump-runtime)"
+    }
+  ],
+  "dependencies": {
+    "lockfileVersion": 3,
+    "partial": false,
+    "engineBlocked": [],
+    "native": [
+      "bcrypt"
+    ],
+    "installScripts": 4,
+    "accepted": [
+      "legacy-pdf"
+    ],
+    "compat": {
+      "evaluated": true,
+      "checkedOn": "2026-11-12",
+      "staleness": "fresh",
+      "counts": {
+        "blocker": 0,
+        "replace": 0,
+        "upgrade": 1,
+        "verify": 2,
+        "unknown-package": 7,
+        "supported": 290
+      }
+    }
+  },
+  "acceptances": [
+    {
+      "kind": "dependency",
+      "subject": "legacy-pdf",
+      "reason": null
+    }
+  ],
+  "certs": {
+    "certificates": 3,
+    "weak": 1,
+    "privateKeys": 0,
+    "cannotInspect": 0
+  },
+  "tests": {
+    "baseline": {
+      "node": 18,
+      "provider": "docker",
+      "stages": [
+        {
+          "stage": "install",
+          "status": "passed",
+          "exitCode": 0,
+          "durationMs": 38000
+        },
+        {
+          "stage": "lint",
+          "status": "not-run",
+          "reason": "script not defined"
+        },
+        {
+          "stage": "test",
+          "status": "passed",
+          "exitCode": 0,
+          "durationMs": 61000
+        },
+        {
+          "stage": "build",
+          "status": "passed",
+          "exitCode": 0,
+          "durationMs": 24000
+        }
+      ]
+    },
+    "target": {
+      "node": 24,
+      "provider": "docker",
+      "stages": [
+        {
+          "stage": "install",
+          "status": "passed",
+          "exitCode": 0,
+          "durationMs": 41000
+        },
+        {
+          "stage": "lint",
+          "status": "not-run",
+          "reason": "script not defined"
+        },
+        {
+          "stage": "test",
+          "status": "passed",
+          "exitCode": 0,
+          "durationMs": 58000
+        },
+        {
+          "stage": "build",
+          "status": "passed",
+          "exitCode": 0,
+          "durationMs": 27000
+        }
+      ],
+      "comparison": "same"
+    }
+  },
+  "evidence": {
+    "dir": "C:/w/evidence/payments-api",
+    "manifestSha256": "d936d4d7dbc0f380434c061f66c4c3ee1b90d2c44402e1d1217126ddc070e6f0",
+    "files": [
+      {
+        "path": "01-discovery/scan.json",
+        "sha256": "3465b9ea9cfa9dad9b770a316af8eecacba7047f4a0a841855dbe9fb0533d9e7"
+      },
+      {
+        "path": "01-discovery/detect.json",
+        "sha256": "d667988af518606ecc96a4e4fe6885f386503203fa8f0272de5686ab352209ac"
+      },
+      {
+        "path": "01-discovery/plan.json",
+        "sha256": "17f1f20dfb937d761d242b956b8fffc12b81415c435ad168a35c9eaa6ce7c756"
+      },
+      {
+        "path": "01-discovery/deps.json",
+        "sha256": "87707cada154e954dc1b580d449fd320173d9adf4ad0ec1eab2485baa96b24b6"
+      },
+      {
+        "path": "01-discovery/certs.json",
+        "sha256": "f135e0dbe832aa15f0c818bdfc7ff371bd835e31fe28853f22ee08150153ec77"
+      },
+      {
+        "path": "01-discovery/sbom-before.json",
+        "sha256": "4719ac56c8ad938992e04239e2aeb68c79f3451958b9b9fcaef152f391ea3143"
+      },
+      {
+        "path": "01-discovery/report/report.json",
+        "sha256": "6adfac954a719654141a4e3bb2992484f48db18f9054b73a6f0a87e495ad623e"
+      },
+      {
+        "path": "01-discovery/report/report.md",
+        "sha256": "7e29764c558215cf11d95a4d16963454cf38450f44bcce2d58b17c6791527b14"
+      },
+      {
+        "path": "01-discovery/report/findings.csv",
+        "sha256": "5e19f024952523b693bbe0aa03049e3354fa84c719f51b87d6437d6638b65954"
+      },
+      {
+        "path": "02-baseline-old-node/install.log",
+        "sha256": "7119c0da83d7abc390052ca56be321b0b7c1ab85b5265d8abc6e83543e857585"
+      },
+      {
+        "path": "02-baseline-old-node/test.log",
+        "sha256": "d66a6f83103df45175a0246a78df169b14b87c766b854ed6b7e99aec49ffcc3e"
+      },
+      {
+        "path": "02-baseline-old-node/build.log",
+        "sha256": "c2460d221f604c5c8b63c9d020f2d67ca3d0361fd419acaeb5913b23005b6c37"
+      },
+      {
+        "path": "03-recipes/hop-2.plan.json",
+        "sha256": "1f00d13d55984eb847d9a938e980a40fe7f317bd491e86f1709082b0b5814689"
+      },
+      {
+        "path": "03-recipes/hop-3.plan.json",
+        "sha256": "ec235e31ddf3899f223d0c01baeaae6a5fc907005bcd1768dd512c15f82c097c"
+      },
+      {
+        "path": "07-validate-node24/hop-1-node20/test.log",
+        "sha256": "d8d0670658b6be6ae2b1f4efe32bfb2c756c405c2cf3493fef70e31ff9819d3f"
+      },
+      {
+        "path": "07-validate-node24/hop-2-node22/test.log",
+        "sha256": "54aa91df9a56c5ce11a327cfba003ee55849722f2b7936afc5d01ccaf259d7b6"
+      },
+      {
+        "path": "07-validate-node24/hop-3-node24/install.log",
+        "sha256": "b674845a7a246574e3a103c58c83f85d9c5da0fab7f3ba3c615323771abdeed1"
+      },
+      {
+        "path": "07-validate-node24/hop-3-node24/test.log",
+        "sha256": "27b031ee9eefe3fa445fdb017d97a72723b0f5b627827ebc8aba05cae312fd36"
+      },
+      {
+        "path": "07-validate-node24/hop-3-node24/build.log",
+        "sha256": "f1fb18b13980519002841b532f4411436f3e48213fe5c85d84a59607f7357beb"
+      },
+      {
+        "path": "08-evidence-summary/sbom-after.json",
+        "sha256": "ab3ab80b961d0f51e911f0c87bd6ce5c4cbd2890cda8787e1be594afdb311e02"
+      },
+      {
+        "path": "08-evidence-summary/detect-final.json",
+        "sha256": "0458af84441822098ee839918333f2ab29357bbe79a9d94c2e57378b7d4eea11"
+      },
+      {
+        "path": "commands.csv",
+        "sha256": "0f96f76fa08c951db81d536af9f6c62bea5e7b93283334ea52b0e218ea78cb92"
+      },
+      {
+        "path": "nexus-audit.jsonl",
+        "sha256": "e579656872f799a2ed153eab51ad0c3dbefa3d883017631d1f4aa12ccbc2107d"
+      }
+    ]
+  },
+  "errors": [],
+  "next": {
+    "hint": "Give upgrade/service-report.html to a reviewer, then open a pull request through your normal process (NEXUS never pushes).",
+    "command": null
+  }
+}

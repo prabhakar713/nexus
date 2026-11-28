@@ -1,0 +1,20 @@
+{
+  "id": "RP-0001",
+  "type": "recipe-proposal",
+  "status": "proposed",
+  "ruleId": "NX-R003",
+  "label": "url.parse to WHATWG URL",
+  "fixCategory": "replace-api",
+  "supportingServices": ["svc-alpha", "svc-beta", "svc-gamma"],
+  "supportingCount": 3,
+  "firstSeenAt": "2026-10-30T00:00:00.000Z",
+  "proposedAt": "2026-11-12T00:00:00.000Z",
+  "bankingSensitive": null,
+  "neverAutoApplied": true,
+  "graduation": {
+    "requires": ["four-recipe-tests", "approval"],
+    "fourRecipeTests": { "changesWhatItShould": false, "leavesLookalikesAlone": false, "secondRunChangesNothing": false, "formattingOutsideTargetUntouched": false },
+    "recipeId": null,
+    "approvals": []
+  }
+}

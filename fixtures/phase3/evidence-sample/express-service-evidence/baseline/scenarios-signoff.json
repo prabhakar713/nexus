@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "kind": "nexus-signoff",
+  "scope": "scenarios",
+  "role": "domain-owner",
+  "approver": "synthetic.domainowner",
+  "approvalRef": "APR-SYN-0010",
+  "ticket": "CHG-SYN-0010",
+  "decision": "approved",
+  "recordedAt": "2026-11-10T11:00:00.000Z",
+  "recordedBy": "synthetic.engineer1",
+  "identityVerified": false,
+  "bindsTo": {
+    "file": "baseline/scenarios.json",
+    "canonicalSha256": "5959ae77354fa6e1d91af83a837c1cd840952b7921d9ee021eff10f9f46683d3"
+  }
+}

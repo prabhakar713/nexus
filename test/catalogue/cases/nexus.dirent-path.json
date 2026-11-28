@@ -1,0 +1,84 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.dirent-path",
+  "title": "dirent.path -> dirent.parentPath when the receiver is proven a Dirent from readdir({withFileTypes:true})",
+  "class": "SAFE",
+  "status": "NEW",
+  "priority": "P1",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "18.20.0",
+  "note": "Silent failure class: the most dangerous kind (no exception). Detect-only today (KB only).",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "for-of over readdirSync(withFileTypes)",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const fs = require('fs');\nconst path = require('path');\nfor (const d of fs.readdirSync(dir, { withFileTypes: true })) {\n  console.log(path.join(d.path, d.name));\n}\n",
+      "output": "const fs = require('fs');\nconst path = require('path');\nfor (const d of fs.readdirSync(dir, { withFileTypes: true })) {\n  console.log(path.join(d.parentPath, d.name));\n}\n",
+      "edits": 1,
+      "note": "outputFloor: parentPath exists from Node 18.20.0 / 20.12.0 / 21.4.0 (fs docs history). On 16 it does not exist, so this is applied only when the project already runs >= 18.20."
+    },
+    {
+      "name": "const entries then forEach callback parameter",
+      "file": "b.js",
+      "kind": "rewrite",
+      "input": "const fs = require('fs');\nconst entries = fs.readdirSync(dir, { withFileTypes: true });\nentries.forEach((e) => { out.push(e.path); });\n",
+      "output": "const fs = require('fs');\nconst entries = fs.readdirSync(dir, { withFileTypes: true });\nentries.forEach((e) => { out.push(e.parentPath); });\n",
+      "edits": 1
+    },
+    {
+      "name": "fs/promises with await",
+      "file": "c.mjs",
+      "kind": "rewrite",
+      "input": "import fsp from 'node:fs/promises';\nfor (const d of await fsp.readdir(dir, { withFileTypes: true })) { use(d.path); }\n",
+      "output": "import fsp from 'node:fs/promises';\nfor (const d of await fsp.readdir(dir, { withFileTypes: true })) { use(d.parentPath); }\n",
+      "edits": 1
+    },
+    {
+      "name": "destructuring the property stays REVIEW",
+      "file": "d.js",
+      "kind": "unchanged",
+      "input": "const fs = require('fs');\nfor (const d of fs.readdirSync(dir, { withFileTypes: true })) { const { path: p } = d; }\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "readdir without withFileTypes returns strings: no dirent",
+      "file": "e.js",
+      "kind": "unchanged",
+      "input": "const fs = require('fs');\nfor (const d of fs.readdirSync(dir)) { d.path; }\n"
+    },
+    {
+      "name": "req.path and friends are never touched",
+      "file": "f.js",
+      "kind": "unchanged",
+      "input": "app.get('/', (req) => req.path);\n"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "Express request",
+      "file": "l1.js",
+      "source": "function h(req, res) { return req.path + res.path; }\n",
+      "why": ".path on non-dirent"
+    },
+    {
+      "name": "fs-extra",
+      "file": "l2.js",
+      "source": "const fse = require('fs-extra');\nfor (const d of fse.readdirSync(dir, { withFileTypes: true })) d.path;\n",
+      "why": "not the fs module; fs-extra re-exports but the binding is not proven"
+    }
+  ]
+}

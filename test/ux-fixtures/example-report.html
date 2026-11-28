@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS service report: payments-api</title>
+<style>@page{size:A4;margin:11mm}*{box-sizing:border-box}html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font:8.2pt/1.24 Arial,"Segoe UI",Helvetica,sans-serif;color:#111;margin:0;max-width:188mm}
+h1{font-size:12pt;margin:0 0 1mm}h2{font-size:9pt;margin:2mm 0 .6mm;border-bottom:.3mm solid #444;padding-bottom:.3mm}
+.meta{color:#333;margin:0 0 1.5mm}.banner{padding:1.8mm 3mm;margin:1.5mm 0 1mm;font-size:10.5pt}
+.banner b{font-size:15pt;letter-spacing:.3mm}.GREEN{border:.9mm solid #1b6e2d;background:#e6f4ea}.AMBER{border:1.4mm double #9a6700;background:#fff6dc}.RED{border:.9mm dashed #a40e26;background:#fde8ea}
+table{border-collapse:collapse;width:100%}th,td{border:.2mm solid #777;padding:.35mm 1.1mm;text-align:left;vertical-align:top}th{background:#eee}
+.mono{font-family:Consolas,"Courier New",monospace;font-size:7.8pt}.small{font-size:7.4pt;color:#333;margin:.6mm 0}.nw{white-space:nowrap}.sig td{height:8mm}
+ul{margin:.5mm 0 0 4mm;padding:0}</style></head><body>
+<h1>NEXUS service report: payments-api</h1>
+<p class="meta">Node 18 to Node 24 (stepwise, 3 hops: 18 to 20, 20 to 22, 22 to 24) &middot; ticket CHG0012345 &middot; run 20261128T104503Z-7f3a &middot; NEXUS 0.2.0 &middot; finished 2026-11-28T11:12:40Z &middot; by a.rahman</p>
+<div class="banner AMBER" role="status"><b>AMBER</b> &nbsp; Rule A2: at least one must-fix finding is still open.<br>1 must-fix item and 5 other items need a person before this service can be called done. A person must review before this service is certified.</div>
+
+<h2>1. What NEXUS changed</h2>
+<table><tr><th>Hop</th><th>SAFE recipes on this hop</th><th>Edits</th><th>Commit</th></tr>
+<tr><td>18 to 20</td><td>none for this hop</td><td>0</td><td>none</td></tr>
+<tr><td>20 to 22</td><td>util-extend, util-is-array, import-assertions-to-attributes</td><td>4</td><td>3f9c2ab</td></tr>
+<tr><td>22 to 24</td><td>fs-access-constants, slowbuffer</td><td>1</td><td>8d41e07</td></tr></table>
+<p class="small">5 edits in 4 files, SAFE sites only: <span class="mono">src/config/load.mjs (2), src/routes/transfer.js (1), src/util/files.js (1), src/util/merge.js (1)</span>. REVIEW and UNPROVEN sites were left unchanged. Nothing was pushed.</p>
+
+<h2>2. Needs a human (6)</h2>
+<table><tr><th>Id</th><th>Kind</th><th>Where (file:line)</th><th>Code</th><th>What</th></tr>
+<tr><td><span class="nw">OI-001</span></td><td><span class="nw">FINDING</span></td><td><span class="mono">src/crypto/vault.js:57</span></td><td><span class="nw">NX-R001</span></td><td>must-fix: removed API; needs a security decision</td></tr>
+<tr><td><span class="nw">OI-002</span></td><td><span class="nw">REVIEW</span></td><td><span class="mono">src/legacy/pad.js:14</span></td><td><span class="nw">NX-R012</span></td><td>requires-testing: replacement depends on the argument type</td></tr>
+<tr><td><span class="nw">OI-003</span></td><td><span class="nw">UNPROVEN</span></td><td><span class="mono">src/plugins/loader.js:12</span></td><td><span class="nw">NX-U001</span></td><td>dynamic require: NEXUS cannot see what it loads</td></tr>
+<tr><td><span class="nw">OI-004</span></td><td><span class="nw">CERT</span></td><td><span class="mono">test/fixtures/legacy-client.pem</span></td><td><span class="nw">-</span></td><td>rsa 1024 bits; Node 24 rejects keys under 2048</td></tr>
+<tr><td><span class="nw">OI-005</span></td><td><span class="nw">DEPENDENCY</span></td><td><span class="mono">package-lock.json</span></td><td><span class="nw">NX-W411</span></td><td>bcrypt: the dependency database says upgrade for Node 24</td></tr>
+<tr><td><span class="nw">OI-006</span></td><td><span class="nw">RUNTIME</span></td><td><span class="mono">.nvmrc:1</span></td><td><span class="nw">NX-W312</span></td><td>4 runtime declarations still name Node 18 (use bump-runtime)</td></tr>
+
+</table>
+
+<h2>3. Dependencies and certificates</h2>
+<table><tr><th>Check</th><th>Result</th></tr>
+<tr><td>Dependencies</td><td>lockfile v3; blocked: none; accepted by a person: legacy-pdf; native modules to watch: bcrypt; install scripts: 4</td></tr>
+<tr><td>Dependency database</td><td>checked 2026-11-12 (fresh); verdicts: 0 blocker, 0 replace, 1 upgrade, 2 verify, 7 unknown package, 290 supported</td></tr>
+<tr><td>Certificates</td><td>3 checked, 1 weak key, 0 private key file, 0 could not be inspected</td></tr></table>
+
+<h2>4. Tests: old Node vs Node 24</h2>
+<table><tr><th>Run</th><th>Stages</th><th>Provider</th></tr>
+<tr><td>Baseline, Node 18</td><td>install PASSED 38 s; lint NOT RUN; test PASSED 61 s; build PASSED 24 s</td><td>docker</td></tr>
+<tr><td>Target, Node 24</td><td>install PASSED 41 s; lint NOT RUN; test PASSED 58 s; build PASSED 27 s</td><td>docker</td></tr></table>
+<p class="small">Comparison: <b>SAME</b>. NEXUS records pass or fail per stage, not test counts.</p>
+
+<h2>5. Gates</h2>
+<p class="small">environment <b>GREEN</b> &middot; repository <b>GREEN</b> &middot; node-version <b>GREEN</b> &middot; baseline <b>GREEN</b> &middot; dependencies <b>AMBER</b> &middot; certificates <b>AMBER</b> &middot; open-items <b>AMBER</b> &middot; changes <b>GREEN</b> &middot; target-tests <b>GREEN</b> &middot; evidence <b>GREEN</b><br>dependencies: 1 dependency accepted by a person; 1 upgrade verdict &middot; certificates (NX-W404): 1 weak key (rsa 1024) &middot; open-items (NX-W501): 6 items need a person</p>
+
+<h2>6. Evidence</h2>
+<p class="small">Folder: <span class="mono">C:\w\evidence\payments-api</span> &middot; 23 files hashed (SHA-256) in <span class="mono">upgrade\manifest.json</span>; manifest hash <span class="mono">d936d4d7dbc0f380434c061f66c4c3ee</span><br>
+<span class="mono">6adfac954a71</span> 01-discovery\report\report.json &middot; <span class="mono">0458af844418</span> 08-evidence-summary\detect-final.json &middot; <span class="mono">1f00d13d5598</span> 03-recipes\hop-2.plan.json &middot; <span class="mono">ec235e31ddf3</span> 03-recipes\hop-3.plan.json</p>
+
+<h2>7. Approvals (to be completed by people)</h2>
+<table class="sig"><tr><th style="width:44%">Check</th><th>Name</th><th style="width:16%">Date</th><th style="width:22%">Signature</th></tr>
+<tr><td>[ ] Open items above reviewed or ticketed</td><td></td><td></td><td></td></tr>
+<tr><td>[ ] Diff reviewed: git diff a1b2c3d..8d41e07</td><td></td><td></td><td></td></tr>
+<tr><td>[ ] Tests on Node 24 accepted (section 4)</td><td></td><td></td><td></td></tr></table>
+
+<h2>8. Rollback</h2>
+<p class="small">Committed changes stay in git. To undo: <span class="mono">git revert 8d41e07 3f9c2ab</span> (newest first) on branch <span class="mono">node24/CHG0012345</span>, or return to <span class="mono">a1b2c3d</span>. NEXUS does not change engines, .nvmrc, Dockerfile or CI, and never pushes. Baseline logs: <span class="mono">02-baseline-old-node</span>.</p>
+<p class="small">This page holds file names, line numbers, counts and hashes only. No source code, no secrets. Generated by NEXUS 0.2.0; if the evidence folder changed after the manifest hash was taken, treat this page as stale.</p>
+</body></html>

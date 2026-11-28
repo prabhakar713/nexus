@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "kind": "nexus-scenario-results",
+  "service": "synthetic-express-service",
+  "runtime": { "label": "new", "nodeVersion": "24.1.0", "nodeMajor": 24 },
+  "recordedAt": "2026-11-20T10:00:00.000Z",
+  "harness": "synthetic-replay",
+  "results": [
+    { "id": "SC-001", "status": 200, "headers": ["content-type", "x-powered-by"], "bodySha256": "19cefefba65e538bbf704d6f40a0e32cdf54e1f09947b18fb1a63f028bf25f21", "durationMs": 11 },
+    { "id": "SC-002", "status": 202, "headers": ["content-type", "keep-alive", "x-powered-by"], "bodySha256": "59f5056ad2cdefa5d43983469e26263509d6554bc6a1cbb1ef7734f7a1f817ef", "durationMs": 42 },
+    { "id": "SC-003", "status": 200, "headers": ["content-type", "x-powered-by"], "bodySha256": "935b04cc221b3b7395417df9ec94630656d60eb91e05b2073d63bf309fa4165d", "durationMs": 33 },
+    { "id": "SC-004", "status": 422, "headers": ["content-type", "x-powered-by"], "bodySha256": "919792fef056c9af0b4640d7719a09065f1f34a9f3d6ca02252dc0648a240177", "durationMs": 9 },
+    { "id": "SC-006", "status": 200, "headers": ["content-type", "x-powered-by"], "bodySha256": "0ea16ce4bd7422d6b3838a981774588161f22f911ba8c0ea3c8cfd28812e0a58", "durationMs": 300 }
+  ]
+}

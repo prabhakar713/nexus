@@ -1,0 +1,63 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.rsa-pss-options",
+  "title": "generateKeyPair(Sync)('rsa-pss', {hash, mgf1Hash}) -> {hashAlgorithm, mgf1HashAlgorithm}",
+  "class": "SAFE",
+  "status": "NEW",
+  "priority": "P3",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "16.10 documented; accepted on 16.20.2 (executed)",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "literal options object with the legacy names",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const crypto = require('crypto');\ncrypto.generateKeyPairSync('rsa-pss', { modulusLength: 2048, hash: 'sha256', mgf1Hash: 'sha256', saltLength: 32 });\n",
+      "output": "const crypto = require('crypto');\ncrypto.generateKeyPairSync('rsa-pss', { modulusLength: 2048, hashAlgorithm: 'sha256', mgf1HashAlgorithm: 'sha256', saltLength: 32 });\n",
+      "edits": 1,
+      "note": "Floor: the new names are accepted on 16.20.2 (executed). Old names still work on 24 with a warning; the rewrite is hygiene, not an unblocker."
+    },
+    {
+      "name": "shorthand property keeps its value",
+      "file": "b.js",
+      "kind": "rewrite",
+      "input": "const crypto = require('crypto');\nconst hash = 'sha256';\ncrypto.generateKeyPair('rsa-pss', { modulusLength: 2048, hash }, cb);\n",
+      "output": "const crypto = require('crypto');\nconst hash = 'sha256';\ncrypto.generateKeyPair('rsa-pss', { modulusLength: 2048, hashAlgorithm: hash }, cb);\n",
+      "edits": 1
+    },
+    {
+      "name": "spread options stay REVIEW",
+      "file": "c.js",
+      "kind": "unchanged",
+      "input": "const crypto = require('crypto');\ncrypto.generateKeyPairSync('rsa-pss', { ...base, hash: 'sha256' });\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "rsa (not rsa-pss) is untouched",
+      "file": "d.js",
+      "kind": "unchanged",
+      "input": "const crypto = require('crypto');\ncrypto.generateKeyPairSync('rsa', { modulusLength: 2048, hash: 'x' });\n"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "other lib",
+      "file": "l1.js",
+      "source": "const k = require('keygen');\nk.generateKeyPairSync('rsa-pss', { hash: 'sha256' });\n",
+      "why": "not crypto"
+    }
+  ]
+}

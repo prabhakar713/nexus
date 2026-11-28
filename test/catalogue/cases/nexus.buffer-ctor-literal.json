@@ -1,0 +1,80 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.buffer-ctor-literal",
+  "title": "new Buffer(\"lit\") / Buffer([..]) -> Buffer.from; new Buffer(16) -> Buffer.alloc",
+  "class": "SAFE",
+  "status": "AMEND",
+  "priority": "P2",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "none",
+  "note": "AMENDS nexus.* detect-only NX-R012: only literal arguments are SAFE. Alloc is zero-filled where `new Buffer(n)` was zero-filled since Node 8 (Node v14.21.3 lib/buffer.js; Node 8+ docs).",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "string, array and template literals -> Buffer.from; numeric literal -> Buffer.alloc",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const b1 = new Buffer('abc');\nconst b2 = new Buffer('6162', 'hex');\nconst b3 = Buffer([1, 2, 3]);\nconst b4 = new Buffer(16);\nconst b5 = new Buffer(`a${x}`);\nconst s = new Buffer('abc').toString('base64');\n",
+      "output": "const b1 = Buffer.from('abc');\nconst b2 = Buffer.from('6162', 'hex');\nconst b3 = Buffer.from([1, 2, 3]);\nconst b4 = Buffer.alloc(16);\nconst b5 = Buffer.from(`a${x}`);\nconst s = Buffer.from('abc').toString('base64');\n",
+      "edits": 6
+    },
+    {
+      "name": "ESM import from node:buffer",
+      "file": "b.mjs",
+      "kind": "rewrite",
+      "input": "import { Buffer } from 'node:buffer';\nexport const x = new Buffer('a');\n",
+      "output": "import { Buffer } from 'node:buffer';\nexport const x = Buffer.from('a');\n",
+      "edits": 1
+    },
+    {
+      "name": "unknown argument type stays REVIEW (number -> alloc zero-filled, string -> from; cannot choose)",
+      "file": "c.js",
+      "kind": "unchanged",
+      "input": "function f(size) { return new Buffer(size); }\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "non-literal encoding, fractional, negative and buffer arguments stay REVIEW",
+      "file": "d.js",
+      "kind": "unchanged",
+      "input": "new Buffer(str, enc);\nnew Buffer(1.5);\nnew Buffer(-1);\nnew Buffer(other);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "Buffer.from is not a constructor call",
+      "file": "e.js",
+      "kind": "unchanged",
+      "input": "const b = Buffer.from('x');\n"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "local class named Buffer",
+      "file": "l1.js",
+      "source": "function Buffer(x) { this.x = x; }\nnew Buffer(3);\n",
+      "why": "file-local binding"
+    },
+    {
+      "name": "safe-buffer",
+      "file": "l2.js",
+      "source": "const { Buffer } = require('safe-buffer');\nnew Buffer('a');\n",
+      "why": "not a Node builtin; safe-buffer polyfills (REVIEW at most)"
+    }
+  ]
+}

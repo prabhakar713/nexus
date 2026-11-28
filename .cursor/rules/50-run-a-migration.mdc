@@ -1,0 +1,7 @@
+---
+description: Use when asked to run a Node.js 18 to 24 migration on a real service repository (not when developing NEXUS itself).
+alwaysApply: false
+---
+Follow `docs/PLAYBOOK.md` exactly. In short: Phase 0 approvals first; discovery is read-only; baseline on Node 18 before any change;
+work in a branch or worktree; one change group at a time; `npm run verify` is for NEXUS, but for the service you run its own lint, test and build
+scripts on BOTH Node 18 and the target. Stop at every human gate in the playbook. Never run on production hosts.

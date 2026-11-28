@@ -1,0 +1,39 @@
+NEXUS upgrade: service-node18, Node 18 to 24
+Path: 3 hops (18 to 20, 20 to 22, 22 to 24). This run: all 3 hops.
+
+  1 of 8  Understand  OK       Node 18 (given by --from; the project names it
+                               in 4 places). Lockfile v3, 0 packages. 0
+                               certificates.
+  2 of 8  Baseline    OK       Tests passed on Node 18 (docker), <n> s.
+  3 of 8  Plan        OK       3 hops: 18 to 20, 20 to 22, 22 to 24.
+  4 of 8  Detect      WARN     13 findings (4 must-fix). 0 unproven sites.
+
+Hop 1 of 3: Node 18 to 20
+  Rules checked  6: NX-R024 NX-R025 NX-R037 NX-R044 NX-R049 NX-R053 (5 found)
+  Recipes        buffer-ctor-literal, create-require-from-path,
+                 dns-lookup-numeric-family, process-mainmodule,
+                 rsa-pss-options, sys-to-util
+  5 of 8  Dry run     OK       0 edits. 1 site left for review.
+  6 of 8  Apply       SKIPPED  Nothing to change.
+  7 of 8  Verify      OK       Tests passed on Node 20 (docker), <n> s.
+
+Hop 2 of 3: Node 20 to 22
+  Rules checked  8: NX-R001 NX-R007 ... NX-R057 (5 found)
+  Recipes        crypto-hash-ctor, import-assertions-to-attributes,
+                 util-extend, util-is-array
+  5 of 8  Dry run     OK       3 edits in 2 files, all SAFE.
+  Apply 3 edits in 2 files for hop 2 (20 to 22)? Nothing else will
+  change. [y/N] y
+  6 of 8  Apply       OK       3 edits written and checked. Commit <sha>.
+  7 of 8  Verify      FAIL     Tests FAILED on Node 22 (docker), test, exit 1.
+                               They passed on Node 18. Log:
+                               07-validate-node24/hop-2-node22/test.log
+
+Result: BLOCKED at hop 2 of 3, verify (20 to 22). Earlier hops of this
+run were kept (see the commits). (exit code 1, NX-E702)
+Why: The target run failed where the baseline passed, so the hop or its
+edits likely broke something.
+Open on this hop: src/config.mjs:2 NX-R010
+Progress is saved. 1 hop done and need no repeat.
+Next: Open src/config.mjs:2 and look for the cause, commit, then run this
+      again.

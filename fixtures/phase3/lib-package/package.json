@@ -1,0 +1,9 @@
+{
+  "name": "@synthetic/money-utils", "private": true,
+  "version": "2.1.0",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./math": "./src/math.js"
+  }
+}

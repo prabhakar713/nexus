@@ -1,0 +1,66 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.crypto-hash-ctor",
+  "title": "new crypto.Hash(a) / new crypto.Hmac(a,k) / crypto.Hmac(a,k) -> createHash / createHmac",
+  "class": "SAFE",
+  "status": "NEW",
+  "priority": "P3",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "none",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "new Hash / new Hmac / call without new",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const crypto = require('crypto');\nconst h = new crypto.Hash('sha256');\nconst m = new crypto.Hmac('sha256', key);\nconst m2 = crypto.Hmac('sha256', key);\nconst h2 = new crypto.Hash('shake256', { outputLength: 8 });\n",
+      "output": "const crypto = require('crypto');\nconst h = crypto.createHash('sha256');\nconst m = crypto.createHmac('sha256', key);\nconst m2 = crypto.createHmac('sha256', key);\nconst h2 = crypto.createHash('shake256', { outputLength: 8 });\n",
+      "edits": 4
+    },
+    {
+      "name": "wrong argument counts stay REVIEW",
+      "file": "b.js",
+      "kind": "unchanged",
+      "input": "const crypto = require('crypto');\nnew crypto.Hash();\nnew crypto.Hmac('sha256');\nnew crypto.Hash(...args);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "named import stays REVIEW",
+      "file": "c.mjs",
+      "kind": "unchanged",
+      "input": "import { Hash } from 'node:crypto';\nnew Hash('sha1');\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "named-import"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "local object",
+      "file": "l1.js",
+      "source": "const crypto = { Hash: class {} };\nnew crypto.Hash('x');\n",
+      "why": "not the crypto module"
+    },
+    {
+      "name": "createHash already",
+      "file": "l2.js",
+      "source": "require('crypto').createHash('sha256');\n",
+      "why": "already the replacement"
+    }
+  ]
+}

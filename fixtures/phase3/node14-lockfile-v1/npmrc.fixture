@@ -1,0 +1,3 @@
+registry=https://leap.example.invalid/repository/npm/
+//leap.example.invalid/repository/npm/:_authToken=FAKE_TOKEN_DO_NOT_READ
+always-auth=true

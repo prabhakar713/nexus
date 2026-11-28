@@ -1,0 +1,160 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.cfg.engines-node",
+  "title": "package.json engines.node -> >=24 (after validate passes)",
+  "class": "SAFE",
+  "status": "EXTEND",
+  "priority": "P0",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "n/a",
+  "note": "T29 already handles engines.node as >=N, N, N.x, ^N. Delta here: `||` alternations and ranges that have an upper bound still below 24 (`>=18 <22`), the REVIEW rule for upper bounds reaching 24, and the explicit `final`-stage rule.",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "simple lower bound",
+      "file": "package.json",
+      "kind": "rewrite",
+      "input": "{\n  \"name\": \"svc\",\n  \"version\": \"1.0.0\",\n  \"engines\": {\n    \"node\": \">=18\"\n  }\n}\n",
+      "output": "{\n  \"name\": \"svc\",\n  \"version\": \"1.0.0\",\n  \"engines\": {\n    \"node\": \">=24\"\n  }\n}\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "caret alternatives",
+      "file": "package.json",
+      "kind": "rewrite",
+      "input": "{\n  \"name\": \"svc\",\n  \"version\": \"1.0.0\",\n  \"engines\": {\n    \"node\": \"^18.17.0 || ^20.5.0\"\n  }\n}\n",
+      "output": "{\n  \"name\": \"svc\",\n  \"version\": \"1.0.0\",\n  \"engines\": {\n    \"node\": \">=24\"\n  }\n}\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "range wholly below 24 (>=18 <22)",
+      "file": "package.json",
+      "kind": "rewrite",
+      "input": "{\n  \"name\": \"svc\",\n  \"version\": \"1.0.0\",\n  \"engines\": {\n    \"node\": \">=18 <22\"\n  }\n}\n",
+      "output": "{\n  \"name\": \"svc\",\n  \"version\": \"1.0.0\",\n  \"engines\": {\n    \"node\": \">=24\"\n  }\n}\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "upper bound that reaches 24 is a policy decision",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"name\": \"svc\",\n  \"version\": \"1.0.0\",\n  \"engines\": {\n    \"node\": \">=18 <26\"\n  }\n}\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "upper-bound-reaches-24"
+        }
+      ]
+    },
+    {
+      "name": "before the validate stage passes, engines is not touched (npm ci stays green either way, but engines is the LAST edit)",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"name\": \"svc\",\n  \"version\": \"1.0.0\",\n  \"engines\": {\n    \"node\": \">=18\"\n  }\n}\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "rung"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "already >=24",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"name\": \"svc\",\n  \"version\": \"1.0.0\",\n  \"engines\": {\n    \"node\": \">=24\"\n  }\n}\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      }
+    },
+    {
+      "name": "no engines field",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"name\": \"svc\"\n}\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      }
+    },
+    {
+      "name": "unparseable range",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"name\": \"svc\",\n  \"version\": \"1.0.0\",\n  \"engines\": {\n    \"node\": \"latest\"\n  }\n}\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "range-not-parseable"
+        }
+      ]
+    },
+    {
+      "name": "CRLF + tab indentation preserved",
+      "file": "package.json",
+      "kind": "rewrite",
+      "input": "{\r\n\t\"name\": \"svc\",\r\n\t\"engines\": { \"node\": \">=16\" }\r\n}\r\n",
+      "output": "{\r\n\t\"name\": \"svc\",\r\n\t\"engines\": { \"node\": \">=24\" }\r\n}\r\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "engines.npm only",
+      "file": "package.json",
+      "source": "{\n  \"engines\": { \"npm\": \">=8\" }\n}\n",
+      "why": "not node"
+    },
+    {
+      "name": "a dependency literally named engines",
+      "file": "package.json",
+      "source": "{\n  \"dependencies\": { \"engines\": \">=1\" }\n}\n",
+      "why": "not the engines field"
+    }
+  ]
+}

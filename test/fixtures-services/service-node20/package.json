@@ -1,0 +1,11 @@
+{
+  "name": "service-node20",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SYNTHETIC fixture for NEXUS golden corpus. Not a real service.",
+  "engines": { "node": ">=20 <21", "npm": ">=10 <11" },
+  "scripts": {
+    "test": "node test/smoke.js"
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.suggest.createcipher-evp-helper",
+  "title": "crypto.createCipher/createDecipher(alg, password) -> createCipheriv with a generated MD5 EVP_BytesToKey helper",
+  "class": "REVIEW",
+  "status": "NEW",
+  "priority": "P0",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "none (createCipheriv exists on all)",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "createCipher with a literal algorithm yields a REVIEW proposal, source unchanged",
+      "file": "a.js",
+      "kind": "review",
+      "input": "const crypto = require('crypto');\nconst c = crypto.createCipher('aes-256-cbc', password);\nconst out = c.update(text, 'utf8', 'hex') + c.final('hex');\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "createCipher-proposal"
+        }
+      ],
+      "proposal": "const { key, iv } = legacyKeyIv(password, 32, 16);\nconst c = crypto.createCipheriv('aes-256-cbc', key, iv);"
+    },
+    {
+      "name": "dynamic algorithm is detect only",
+      "file": "b.js",
+      "kind": "review",
+      "input": "const crypto = require('crypto');\ncrypto.createCipher(alg, password);\n",
+      "sites": [
+        {
+          "confidence": "UNPROVEN",
+          "reason": "algorithm-not-literal"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "createCipheriv",
+      "file": "l.js",
+      "source": "const crypto = require('crypto');\ncrypto.createCipheriv('aes-256-cbc', key, iv);\n",
+      "why": "already the target API"
+    }
+  ]
+}

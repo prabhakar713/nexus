@@ -1,0 +1,81 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.fs-truncate-fd",
+  "title": "fs.truncate(fd,..)/truncateSync(fd,..) -> ftruncate/ftruncateSync when fd is PROVEN a descriptor",
+  "class": "SAFE",
+  "status": "NEW",
+  "priority": "P2",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "none",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "descriptor from openSync in a const binding",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const fs = require('fs');\nconst fd = fs.openSync(file, 'r+');\nfs.truncateSync(fd, 0);\nfs.closeSync(fd);\n",
+      "output": "const fs = require('fs');\nconst fd = fs.openSync(file, 'r+');\nfs.ftruncateSync(fd, 0);\nfs.closeSync(fd);\n",
+      "edits": 1
+    },
+    {
+      "name": "descriptor parameter of the fs.open callback (second parameter, never assigned)",
+      "file": "b.js",
+      "kind": "rewrite",
+      "input": "const fs = require('fs');\nfs.open(f, 'r+', (err, fd) => { fs.truncate(fd, 10, cb); });\n",
+      "output": "const fs = require('fs');\nfs.open(f, 'r+', (err, fd) => { fs.ftruncate(fd, 10, cb); });\n",
+      "edits": 1
+    },
+    {
+      "name": "callback parameter that is reassigned stays REVIEW",
+      "file": "b2.js",
+      "kind": "unchanged",
+      "input": "const fs = require('fs');\nfs.open(f, 'r+', (err, fd) => { fd = other; fs.truncate(fd, 10, cb); });\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "numeric literal is a descriptor",
+      "file": "c.js",
+      "kind": "rewrite",
+      "input": "const fs = require('fs');\nfs.truncateSync(3, 0);\n",
+      "output": "const fs = require('fs');\nfs.ftruncateSync(3, 0);\n",
+      "edits": 1
+    },
+    {
+      "name": "path argument is the common case and stays untouched",
+      "file": "d.js",
+      "kind": "unchanged",
+      "input": "const fs = require('fs');\nfs.truncateSync('/tmp/a.log', 0);\nfs.truncate(file, 0, cb);\n"
+    },
+    {
+      "name": "let binding stays REVIEW",
+      "file": "e.js",
+      "kind": "unchanged",
+      "input": "const fs = require('fs');\nlet fd = fs.openSync(f, 'r+');\nfs.truncateSync(fd, 0);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "local fs",
+      "file": "l1.js",
+      "source": "const fs = { truncateSync() {} };\nfs.truncateSync(3, 0);\n",
+      "why": "not the fs module"
+    }
+  ]
+}

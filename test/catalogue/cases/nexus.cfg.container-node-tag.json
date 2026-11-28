@@ -1,0 +1,209 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.cfg.container-node-tag",
+  "title": "FROM node:<old> in Dockerfile / docker-compose / .gitlab-ci.yml / bitbucket-pipelines -> node:24",
+  "class": "SAFE",
+  "status": "EXTEND",
+  "priority": "P0",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "n/a",
+  "note": "Also routed: .gitlab-ci.yml `image:`, bitbucket-pipelines.yml `image:`, k8s manifests are NOT routed (detect only). T29 already rewrites `FROM node:<major>[-slim|-alpine|-bookworm|-bookworm-slim]` and marks digest / variable / os-specific tags REVIEW. Delta here: `ARG NODE_VERSION=` defaults behind `FROM node:${ARG}`, `COPY --from=node:<tag>`, and the image: key in docker-compose, .gitlab-ci.yml and bitbucket-pipelines.yml.",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "multi-stage Dockerfile, plain major with safe suffix",
+      "file": "Dockerfile",
+      "kind": "rewrite",
+      "input": "FROM node:18-alpine AS build\nWORKDIR /app\nFROM node:18-alpine\nCOPY --from=build /app /app\nCMD [\"node\", \"server.js\"]\n",
+      "output": "FROM node:24-alpine AS build\nWORKDIR /app\nFROM node:24-alpine\nCOPY --from=build /app /app\nCMD [\"node\", \"server.js\"]\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 2
+    },
+    {
+      "name": "exact tag needs the approved pin (no pin: REVIEW)",
+      "file": "Dockerfile",
+      "kind": "unchanged",
+      "input": "FROM node:18.19.1-slim\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "exact-pin-needs-approved-version"
+        }
+      ]
+    },
+    {
+      "name": "exact tag with the approved pin",
+      "file": "Dockerfile",
+      "kind": "rewrite",
+      "input": "FROM node:18.19.1-slim\n",
+      "output": "FROM node:24.22.3-slim\n",
+      "ctx": {
+        "target": 24,
+        "pin": "24.22.3",
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "distro suffix is a decision (bullseye/buster images may not exist for 24; availability NOT verified)",
+      "file": "Dockerfile",
+      "kind": "unchanged",
+      "input": "FROM node:16-bullseye\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "distro-or-alpine-version-suffix"
+        }
+      ]
+    },
+    {
+      "name": "private registry base image is never edited",
+      "file": "Dockerfile",
+      "kind": "unchanged",
+      "input": "FROM registry.bank.local/base/node:18\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "private-registry-or-digest-image"
+        }
+      ]
+    },
+    {
+      "name": "digest pin is never edited",
+      "file": "Dockerfile",
+      "kind": "unchanged",
+      "input": "FROM node:18@sha256:0123456789abcdef\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "digest-pinned"
+        }
+      ]
+    },
+    {
+      "name": "ARG default behind FROM node:${ARG}",
+      "file": "Dockerfile",
+      "kind": "rewrite",
+      "input": "ARG NODE_VERSION=18\nFROM node:${NODE_VERSION}-alpine\n",
+      "output": "ARG NODE_VERSION=24\nFROM node:${NODE_VERSION}-alpine\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "ARG whose FROM adds a distro suffix stays REVIEW",
+      "file": "Dockerfile",
+      "kind": "unchanged",
+      "input": "ARG NODE_VERSION=18\nFROM node:${NODE_VERSION}-bullseye\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "--platform and AS are preserved; COPY --from=node:18 is also an image reference",
+      "file": "Dockerfile",
+      "kind": "rewrite",
+      "input": "FROM --platform=linux/amd64 node:18 AS base\nCOPY --from=node:18 /usr/local/bin/node /usr/local/bin/\n",
+      "output": "FROM --platform=linux/amd64 node:24 AS base\nCOPY --from=node:24 /usr/local/bin/node /usr/local/bin/\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 2
+    },
+    {
+      "name": "CRLF preserved",
+      "file": "Dockerfile",
+      "kind": "rewrite",
+      "input": "FROM node:18\r\nRUN npm ci\r\n",
+      "output": "FROM node:24\r\nRUN npm ci\r\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "docker-compose image",
+      "file": "docker-compose.yml",
+      "kind": "rewrite",
+      "input": "services:\n  api:\n    image: node:18-alpine\n    command: node server.js\n",
+      "output": "services:\n  api:\n    image: node:24-alpine\n    command: node server.js\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      },
+      "edits": 1
+    },
+    {
+      "name": "already at target",
+      "file": "Dockerfile",
+      "kind": "unchanged",
+      "input": "FROM node:24-alpine\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "final"
+      }
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "nginx:18 is not node",
+      "file": "Dockerfile",
+      "source": "FROM nginx:18\n",
+      "why": "not the node image"
+    },
+    {
+      "name": "image whose name merely ends in node",
+      "file": "Dockerfile",
+      "source": "FROM acme/mynode:18\n",
+      "why": "different repository"
+    }
+  ]
+}

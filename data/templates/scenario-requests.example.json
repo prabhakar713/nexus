@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "kind": "scenario-requests",
+  "note": "SYNTHETIC requests only. Never put real customer data, tokens or passwords in this file. The ids must match the ids of baseline/scenarios.json.",
+  "ignoreKeys": ["requestId", "generatedAt"],
+  "replacements": [{ "pattern": "session-[0-9a-f]{12}", "with": "<session>" }],
+  "requests": [
+    { "id": "SC-001", "method": "GET", "path": "/health" },
+    { "id": "SC-002", "method": "GET", "path": "/items?limit=2" },
+    { "id": "SC-003", "method": "POST", "path": "/items", "body": { "name": "synthetic item" } },
+    { "id": "SC-004", "method": "POST", "path": "/items", "body": { "name": "" } }
+  ]
+}

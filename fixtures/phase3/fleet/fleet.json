@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "fleetId": "synthetic-fleet",
+  "synthetic": true,
+  "policy": {
+    "maxInProgress": 1,
+    "allowParallel": false,
+    "blockedFreesSlot": false,
+    "requireDependenciesCertified": true,
+    "separationOfDuties": true
+  },
+  "roles": {
+    "engineer": ["synthetic.engineer1", "synthetic.engineer2"],
+    "domain-owner": ["synthetic.domainowner"],
+    "service-owner": ["synthetic.serviceowner"],
+    "qa": ["synthetic.qa"],
+    "security": ["synthetic.security"],
+    "release-manager": ["synthetic.releasemgr"],
+    "operations": ["synthetic.ops"]
+  },
+  "services": [
+    {
+      "name": "accounts-api",
+      "path": "../projects/accounts-api",
+      "dependsOn": ["shared-lib-core"],
+      "from": 18,
+      "risk": 4,
+      "frameworks": ["Express"],
+      "packageManager": "npm",
+      "tags": ["accounts"],
+      "keyDeps": ["lodash"]
+    },
+    {
+      "name": "cards-api",
+      "path": "../projects/cards-api",
+      "dependsOn": [],
+      "from": 16,
+      "risk": 4,
+      "frameworks": ["Hapi"],
+      "packageManager": "npm",
+      "tags": ["cards"],
+      "keyDeps": []
+    },
+    {
+      "name": "notifications-worker",
+      "path": "../projects/notifications-worker",
+      "dependsOn": [],
+      "from": 20,
+      "risk": 1,
+      "frameworks": ["Kafka"],
+      "packageManager": "npm",
+      "tags": ["worker"],
+      "keyDeps": []
+    },
+    {
+      "name": "payments-api",
+      "path": "../projects/payments-api",
+      "dependsOn": ["shared-lib-core"],
+      "from": 18,
+      "risk": 5,
+      "frameworks": ["Express"],
+      "packageManager": "npm",
+      "tags": ["payments"],
+      "keyDeps": []
+    },
+    {
+      "name": "shared-lib-core",
+      "path": "../projects/shared-lib-core",
+      "dependsOn": [],
+      "from": 16,
+      "risk": 3,
+      "frameworks": [],
+      "packageManager": "npm",
+      "tags": ["library"],
+      "keyDeps": ["lodash"]
+    },
+    {
+      "name": "statements-batch",
+      "path": "../projects/statements-batch",
+      "dependsOn": [],
+      "from": 14,
+      "risk": 2,
+      "frameworks": [],
+      "packageManager": "npm",
+      "tags": ["batch", "cron"],
+      "keyDeps": []
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.cfg.node-flags-hygiene",
+  "title": "Remove accepted-but-inert experimental flags (--experimental-modules, -json-modules, -top-level-await, -abortcontroller, -fetch, ...)",
+  "class": "SAFE",
+  "status": "NEW",
+  "priority": "P3",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "final stage only",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "inert flag removed at the final stage (accepted on 24, exit 0, no effect: features are on by default)",
+      "file": "package.json",
+      "kind": "rewrite",
+      "input": "{\n  \"scripts\": {\n    \"start\": \"node --experimental-modules --experimental-json-modules server.mjs\"\n  }\n}\n",
+      "output": "{\n  \"scripts\": {\n    \"start\": \"node server.mjs\"\n  }\n}\n",
+      "edits": 2
+    },
+    {
+      "name": "not touched before the final stage (on Node 16, --experimental-fetch is still required)",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"scripts\": {\n    \"start\": \"node --experimental-fetch server.js\"\n  }\n}\n",
+      "ctx": {
+        "target": 24,
+        "pin": null,
+        "stage": "rung"
+      }
+    },
+    {
+      "name": "flags still needed on 24 are kept (--experimental-vm-modules for Jest ESM, --experimental-wasm-modules)",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"scripts\": {\n    \"test\": \"node --experimental-vm-modules node_modules/jest/bin/jest.js\"\n  }\n}\n"
+    },
+    {
+      "name": "Dockerfile CMD shell form",
+      "file": "Dockerfile",
+      "kind": "rewrite",
+      "input": "FROM node:24\nCMD node --experimental-top-level-await app.mjs\n",
+      "output": "FROM node:24\nCMD node app.mjs\n",
+      "edits": 1
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "flag in a non-node command",
+      "file": "package.json",
+      "source": "{\n  \"scripts\": {\n    \"lint\": \"eslint --experimental-modules .\"\n  }\n}\n",
+      "why": "the command is not node"
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.cfg.node-flags",
+  "title": "Node CLI flags that crash Node 24: remove dead flags, rename --experimental-permission",
+  "class": "SAFE",
+  "status": "NEW",
+  "priority": "P1",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "--permission needs Node >= 22.13 (second-hand); rename applies at the final stage only",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "flag removed from an npm script (verified: Node 24 exits 9 \"bad option\")",
+      "file": "package.json",
+      "kind": "rewrite",
+      "input": "{\n  \"scripts\": {\n    \"start\": \"node --trace-atomics-wait server.js\"\n  }\n}\n",
+      "output": "{\n  \"scripts\": {\n    \"start\": \"node server.js\"\n  }\n}\n",
+      "edits": 1
+    },
+    {
+      "name": "--experimental-permission renamed to --permission (verified: 24 accepts --permission, rejects the old name)",
+      "file": "package.json",
+      "kind": "rewrite",
+      "input": "{\n  \"scripts\": {\n    \"start\": \"node --experimental-permission --allow-fs-read=* index.js\"\n  }\n}\n",
+      "output": "{\n  \"scripts\": {\n    \"start\": \"node --permission --allow-fs-read=* index.js\"\n  }\n}\n",
+      "edits": 1
+    },
+    {
+      "name": "--openssl-legacy-provider is a decision (Node 24 still accepts it; it hides ERR_OSSL_EVP_UNSUPPORTED)",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"scripts\": {\n    \"build\": \"NODE_OPTIONS=--openssl-legacy-provider webpack\"\n  }\n}\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "--no-experimental-fetch crashes 24 but removing it re-enables fetch: decision",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"scripts\": {\n    \"start\": \"node --no-experimental-fetch app.js\"\n  }\n}\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "Dockerfile exec form",
+      "file": "Dockerfile",
+      "kind": "rewrite",
+      "input": "FROM node:24\nCMD [\"node\", \"--harmony-weak-refs\", \"server.js\"]\n",
+      "output": "FROM node:24\nCMD [\"node\", \"server.js\"]\n",
+      "edits": 1
+    },
+    {
+      "name": "Dockerfile shell form",
+      "file": "Dockerfile",
+      "kind": "rewrite",
+      "input": "FROM node:24\nCMD node --harmony-top-level-await server.js\n",
+      "output": "FROM node:24\nCMD node server.js\n",
+      "edits": 1
+    },
+    {
+      "name": "Dockerfile ENV with a legacy-provider flag",
+      "file": "Dockerfile",
+      "kind": "unchanged",
+      "input": "FROM node:24\nENV NODE_OPTIONS=--openssl-legacy-provider\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "scripts without node flags are untouched",
+      "file": "package.json",
+      "kind": "unchanged",
+      "input": "{\n  \"scripts\": {\n    \"start\": \"node server.js\",\n    \"test\": \"mocha --require ts-node/register\"\n  }\n}\n"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "a flag name inside an unrelated string",
+      "file": "package.json",
+      "source": "{\n  \"description\": \"mentions --trace-atomics-wait in prose\"\n}\n",
+      "why": "not a script"
+    }
+  ]
+}

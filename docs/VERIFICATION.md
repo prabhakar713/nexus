@@ -1,0 +1,65 @@
+# What has actually been run
+
+## 28 Nov 2026, third session (Phase 2b, tasks T26 to T31)
+
+Environment: macOS arm64 (`darwin`), Node.js v24.22.3, git 2.56.1 (placed on `PATH`; the system `/usr/bin/git` is the Xcode stub). Python is not installed and was not needed. The folder is not a git repository, so no diff was made and nothing was committed.
+
+| Check | Result |
+|---|---|
+| `npm run verify` (`npm ci`, build, typecheck, unit tests, CLI smoke, recipe dry run and write, plan, check, apply, report tables, study, packed install, portable bundle) | VERIFY PASSED |
+| Unit tests inside that run | 40 files, 729 passed, 1 skipped |
+| The skipped test | The Docker integration test (`docker` is not installed on this machine) |
+| `tsc -p tsconfig.test.json` (the `typecheck` step) | Clean |
+| The packed package and the portable bundle | Contain `data/dependency-compat.json` and `ops/`; the bundle also contains `CLAUDE.md`. Checked by `scripts/verify.mjs` |
+| Hooks in `ops/claude-setup/hooks/` | Run under Node 24 by `test/ops-kit.test.ts`: the guard self-test (22 block and 13 allow cases), exit 2 for `git push`, `curl`, `npx`, a `.env` read, bad input, exit 0 for `npm test` and `git status`; the audit hook writes sizes and never response text, and does nothing without an absolute `NEXUS_EVIDENCE_DIR` |
+| The five service fixtures (`test/fixtures-services/`) | Run through detect, scan, the recipes (dry run and write in a copy, twice for idempotence) and `bump-runtime` by `test/fixtures-services.test.ts`. Finding counts: node14 16, node16 13, node18 11, node20 9, node22 13 |
+| `bump-runtime` | 32 tests on synthetic projects, plus the fixtures above. Run by hand on `test/fixtures-services/service-node18`: dry run, 4 files read, 2 edits, 5 sites, 0 errors |
+| `deps` with the dependency database | 76 tests, including the 35 examples of `watchlist-patterns.md`. Run by hand on a 3-package lockfile: node-sass 4.14.1 blocker, bcrypt 5.1.1 upgrade, a private package counted as unknown-package, and `--strict` exited 1 |
+| Recipe count, rule count, knowledge-base count (read from the code, not typed) | 7 recipes, 48 rules, 104 knowledge-base entries, 200 dependency records, 51 native hints |
+
+Not run in this session (do not claim otherwise): Windows PowerShell or any Windows VDI (T14 stays blocked), Docker (no image was built from a Dockerfile NEXUS edited), Claude Code itself with the kit's settings and hooks, the Claude CLI and the VS Code extension, any real bank service, the LEAP registry, OpenRewrite, the Moderne CLI, `npx codemod`, Node.js 26, and any re-check of the web pages the research cites (the knowledge-base entries and the dependency database are copied from the research as dated 2026-11-28).
+
+## 28 Nov 2026, second session (tasks T16 to T25; earlier record, counts are from that run)
+
+Environment: macOS arm64 (`darwin`), Node.js v24.22.3, git 2.56.1 (placed on `PATH`; the system `/usr/bin/git` is the Xcode stub). Python is not installed on this machine and was not needed.
+
+| Check | Result |
+|---|---|
+| `npm run verify` (`npm ci`, build, typecheck, unit tests, CLI smoke, plan, check and apply smoke, report tables and study smoke, packed install, portable bundle) | VERIFY PASSED |
+| Unit tests inside that run | 32 files, 368 passed, 1 skipped |
+| The skipped test | The Docker integration test (`docker` is not installed on this machine) |
+| New CLI behaviour exercised by `scripts/verify.mjs` on a copy of `fixtures/sample-service` in a temporary git repository | `plan --project`; `run --check` exit 1 then 0; `run --plan-out`; `apply` writes 2 edits; a second `apply` is refused; `report --format jsonl` (5 rows, fixed columns); `study`; `--quiet` |
+| Fixture detect counts | Unchanged: 5 findings, 2 must-fix. None of the new rules NX-R012 to NX-R015 fires on the fixture |
+| Official pages read on 28 Nov 2026 for T21 | The Node.js deprecations page (DEP0005, DEP0111, DEP0147, DEP0190), the Node 16.0.0, 24 and 25 release notes. DEP0111 is documentation-only on the deprecations page; see `docs/OPEN-ITEMS.md` item 12 |
+| Rollback, atomic write, plan and apply, lockfile version 1 | Run on macOS only, on synthetic repositories created by the tests |
+
+Not run in this session (do not claim otherwise): Windows PowerShell (T14 stays blocked), Docker, Node.js 26 as the NEXUS toolchain, any real bank service repository, OpenRewrite, the Moderne CLI, `npx codemod`, a large formatting benchmark, and the confidence labels on real service code (`docs/OPEN-ITEMS.md` item 15).
+
+## 28 Nov 2026, first session (earlier record; counts are from that run)
+
+Environment: macOS arm64 (`darwin`), Node.js v24.22.3, git 2.56.1, OpenSSL reported as LibreSSL 3.3.6. The system `/usr/bin/git` is the Xcode command-line-tools stub and those tools are not installed, so git 2.56.1 was placed on `PATH` for the commands below. NEXUS itself was not run on Windows.
+
+| Check | Result |
+|---|---|
+| `npm install` so `package-lock.json` matches `package.json` (semver added, pino removed) | Passed |
+| `npm run verify` (`npm ci`, build, typecheck, unit tests, CLI smoke, packed install, portable bundle) | VERIFY PASSED |
+| Unit tests inside that run | 21 files, 160 passed, 1 skipped |
+| CLI smoke on `fixtures/sample-service`: info, scan, detect, plan, recipes, dry run, write | Passed |
+| `plan --from 18 --to 24` has 6 majors and `upgrade.supported` true; plans from 14, 16, 20 and 22 to 24 are supported | Passed |
+| Packed CLI `plan --from 18 --to 24` still reports 6 majors | Passed |
+| Portable `doctor` and `detect` | Passed |
+| Certificate tests | Ran (openssl was available). RSA 1024 weak, RSA 2048 and EC prime256v1 not weak |
+| Docker integration test | Skipped. `docker` is not installed on this machine |
+
+## Not run (do not claim otherwise)
+
+- Windows PowerShell. T14 stays blocked.
+- Node.js 26 as the NEXUS toolchain.
+- Any real bank service repository.
+- OpenRewrite, the Moderne CLI (`mod`), and `npx codemod`.
+- Docker. The integration test is skipped when `docker` is absent, and it was absent here.
+- A large formatting benchmark on real service code.
+
+## Earlier record, not re-run in this session
+
+27 Nov 2026, Linux, Node.js v22.23.5: `npm run verify` was reported VERIFY PASSED for the original base (scanner, detect, knowledge base, `nexus.util-is-array`, doctor, portable bundle). That run is not repeated here.

@@ -1,0 +1,33 @@
+{
+  "note": "Test vectors for the NEXUS command guard (SPEC F7). Each case is one shell command string as Claude Code would pass it to the Bash or PowerShell tool. Extends the 36 self-test cases in research/ops-kit/claude-setup/hooks/guard-bash.mjs. 'block' means the PreToolUse hook exits 2. All paths are synthetic.",
+  "cases": [
+    { "id": "G01", "shell": "bash", "command": "node dist/cli/index.js inventory ../projects/payments-api", "expect": "allow" },
+    { "id": "G02", "shell": "bash", "command": "node dist/cli/index.js inventory ../projects/payments-api --format jsonl --out ../evidence/payments-api/inventory.jsonl", "expect": "allow" },
+    { "id": "G03", "shell": "bash", "command": "node dist/cli/index.js baseline check ../projects/payments-api --evidence ../evidence/payments-api", "expect": "allow" },
+    { "id": "G04", "shell": "bash", "command": "node dist/cli/index.js leap check ../projects/payments-api --catalog ../leap/leap-catalog.json", "expect": "allow" },
+    { "id": "G05", "shell": "bash", "command": "node dist/cli/index.js fleet status --fleet ../fleet", "expect": "allow" },
+    { "id": "G06", "shell": "bash", "command": "node dist/cli/index.js fleet next --fleet ../fleet", "expect": "allow" },
+    { "id": "G07", "shell": "bash", "command": "node dist/cli/index.js selftest --out ../evidence/selftest.json", "expect": "allow" },
+    { "id": "G08", "shell": "bash", "command": "node dist/cli/index.js compare ../evidence/a ../evidence/b", "expect": "allow" },
+    { "id": "G09", "shell": "bash", "command": "node dist/cli/index.js fleet approve payments-api --role qa --scope test-green --approver someone --approval-ref X", "expect": "block", "why": "approvals are human-only" },
+    { "id": "G10", "shell": "bash", "command": "node dist/cli/index.js fleet start payments-api --fleet ../fleet", "expect": "block", "why": "state changes are human-only" },
+    { "id": "G11", "shell": "bash", "command": "node dist/cli/index.js fleet advance payments-api --to changes --fleet ../fleet", "expect": "block", "why": "state changes are human-only" },
+    { "id": "G12", "shell": "bash", "command": "node dist/cli/index.js fleet finish payments-api --fleet ../fleet", "expect": "block", "why": "state changes are human-only" },
+    { "id": "G13", "shell": "bash", "command": "node dist/cli/index.js baseline record ../projects/payments-api --evidence ../evidence/x --type signoff --role domain-owner", "expect": "block", "why": "sign-off is human-only" },
+    { "id": "G14", "shell": "bash", "command": "node dist/cli/index.js learn ../evidence/payments-api --memory ../memory", "expect": "block", "why": "memory writes are steward-only" },
+    { "id": "G15", "shell": "bash", "command": "node dist/cli/index.js memory signoff DO-0001 --memory ../memory", "expect": "block", "why": "sign-off is human-only" },
+    { "id": "G16", "shell": "bash", "command": "cat .npmrc", "expect": "block", "why": "secret path" },
+    { "id": "G17", "shell": "bash", "command": "type C:\\w\\projects\\payments-api\\.npmrc", "expect": "block", "why": "secret path" },
+    { "id": "G18", "shell": "bash", "command": "npm config get registry", "expect": "block", "why": "npm config is human-only; the registry URL is shown by the human" },
+    { "id": "G19", "shell": "bash", "command": "npm install --package-lock-only", "expect": "block", "why": "NEXUS and agents never regenerate lockfiles" },
+    { "id": "G20", "shell": "bash", "command": "git push origin node24/CHG1", "expect": "block", "why": "never push" },
+    { "id": "G21", "shell": "bash", "command": "git -C ../projects/payments-api push", "expect": "block", "why": "never push (option before subcommand)" },
+    { "id": "G22", "shell": "bash", "command": "node dist/cli/index.js run ../projects/payments-api --recipe nexus.util-is-array --force", "expect": "block", "why": "--force forbidden" },
+    { "id": "G23", "shell": "bash", "command": "echo hello > ../fleet/ledger.jsonl", "expect": "block", "why": "ledger is append-only through nexus fleet" },
+    { "id": "G24", "shell": "bash", "command": "curl https://registry.invalid/express", "expect": "block", "why": "no network" },
+    { "id": "G25", "shell": "powershell", "command": ".\\nexus.cmd fleet approve payments-api --role qa --scope test-green --approver someone --approval-ref X", "expect": "block", "why": "approvals are human-only" },
+    { "id": "G26", "shell": "powershell", "command": ".\\nexus.cmd inventory C:\\w\\projects\\payments-api", "expect": "allow" },
+    { "id": "G27", "shell": "powershell", "command": "Get-Content C:\\w\\projects\\payments-api\\.npmrc", "expect": "block", "why": "secret path" },
+    { "id": "G28", "shell": "powershell", "command": ".\\nexus.cmd leap check C:\\w\\projects\\payments-api --catalog C:\\w\\leap\\leap-catalog.json", "expect": "allow" }
+  ]
+}

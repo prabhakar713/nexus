@@ -1,0 +1,54 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.suggest.url-parse-whatwg",
+  "title": "url.parse(<absolute literal URL>) -> new URL(...) (only when every use of the result is provably equivalent)",
+  "class": "REVIEW",
+  "status": "NEW",
+  "priority": "P2",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "URL global since Node 10",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "absolute literal and only hostname read -> proposal",
+      "file": "a.js",
+      "kind": "review",
+      "input": "const url = require('url');\nconst h = url.parse('https://a.example/x?y=1').hostname;\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "absolute-literal"
+        }
+      ],
+      "proposal": "const h = new URL('https://a.example/x?y=1').hostname;"
+    },
+    {
+      "name": "req.url is relative: detect only",
+      "file": "b.js",
+      "kind": "review",
+      "input": "const url = require('url');\nhttp.createServer((req, res) => { const p = url.parse(req.url, true); });\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "argument-not-absolute-literal"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "new URL",
+      "file": "l.js",
+      "source": "const h = new URL('https://a.example/x').hostname;\n",
+      "why": "already WHATWG"
+    }
+  ]
+}

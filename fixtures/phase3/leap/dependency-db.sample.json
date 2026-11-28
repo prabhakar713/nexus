@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "synthetic": true,
+  "note": "SYNTHETIC. Not real compatibility claims. Real file is produced from research/dependency-db by the export step described in SPEC F3.",
+  "builtAt": "2026-11-27T00:00:00Z",
+  "entries": [
+    {
+      "name": "express",
+      "evidence": "declared-engines",
+      "source": "npm-registry-metadata",
+      "ranges": [
+        { "range": "<4.21.0", "node24": "needs-upgrade", "recommendedTarget": "4.21.2" },
+        { "range": ">=4.21.0 <5", "node24": "works", "recommendedTarget": null }
+      ]
+    },
+    {
+      "name": "left-pad",
+      "evidence": "declared-engines",
+      "source": "npm-registry-metadata",
+      "ranges": [
+        { "range": "*", "node24": "works", "recommendedTarget": "1.3.0" }
+      ]
+    },
+    {
+      "name": "mocha",
+      "evidence": "declared-engines",
+      "source": "npm-registry-metadata",
+      "ranges": [
+        { "range": "<10", "node24": "works", "recommendedTarget": "10.8.2" }
+      ]
+    }
+  ]
+}

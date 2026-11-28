@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "kind": "nexus-scenarios",
+  "service": "synthetic-express-service",
+  "scenarios": [
+    { "id": "SC-001", "title": "Account list returns 200", "kind": "http", "critical": true, "tags": ["accounts"] },
+    { "id": "SC-002", "title": "Transfer is accepted with 202", "kind": "http", "critical": true, "tags": ["payments"] },
+    { "id": "SC-003", "title": "Statement export formatting", "kind": "http", "critical": false, "tags": ["statements"] },
+    { "id": "SC-004", "title": "Invalid transfer is rejected", "kind": "http", "critical": true, "tags": ["validation"] },
+    { "id": "SC-005", "title": "Limits update", "kind": "http", "critical": false, "tags": ["limits"] },
+    { "id": "SC-006", "title": "Readiness probe", "kind": "http", "critical": false, "tags": ["health"] }
+  ]
+}

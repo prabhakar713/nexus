@@ -1,0 +1,45 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.import-assertions-to-attributes",
+  "title": "import ... assert { type: 'json' } -> with { type: 'json' } (static and dynamic)",
+  "class": "SAFE",
+  "status": "EXISTS",
+  "priority": "P1",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "18.20.0 / 20.10.0",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "static",
+      "file": "a.mjs",
+      "kind": "rewrite",
+      "input": "import d from './d.json' assert { type: 'json' };\n",
+      "output": "import d from './d.json' with { type: 'json' };\n"
+    },
+    {
+      "name": "dynamic",
+      "file": "b.mjs",
+      "kind": "rewrite",
+      "input": "const d = await import('./d.json', { assert: { type: 'json' } });\n",
+      "output": "const d = await import('./d.json', { with: { type: 'json' } });\n"
+    },
+    {
+      "name": "TS below 5.3 stays REVIEW (needs project context)",
+      "file": "c.ts",
+      "kind": "unchanged",
+      "input": "import d from './d.json' assert { type: 'json' };\n",
+      "ctx": {
+        "typescript": "5.2.2"
+      }
+    }
+  ],
+  "lookalikes": []
+}

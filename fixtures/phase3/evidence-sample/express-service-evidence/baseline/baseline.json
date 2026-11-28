@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "kind": "nexus-baseline",
+  "service": "synthetic-express-service",
+  "fromMajor": 18,
+  "toMajor": 24,
+  "createdAt": "2026-11-10T08:00:00.000Z",
+  "createdBy": "synthetic.engineer1",
+  "ticket": "CHG-SYN-0010",
+  "nexusVersion": "0.1.0",
+  "thresholds": {
+    "weakCoveragePct": 60,
+    "minScenarios": 3,
+    "minCriticalScenarios": 1,
+    "minCharacterizationTests": 5
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "nexus-selftest-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Synthetic CommonJS service embedded in the NEXUS bundle for the selftest command. Not a real service.",
+  "main": "src/server.js",
+  "engines": { "node": "18.19.0" },
+  "dependencies": { "express": "4.19.2" }
+}

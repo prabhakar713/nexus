@@ -1,0 +1,45 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.suggest.node-protocol-prefix",
+  "title": "require('fs') -> require('node:fs') (opt-in only)",
+  "class": "REVIEW",
+  "status": "NEW",
+  "priority": "P3",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "14.18 / 16.0",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "opt-in on, no mocking tools",
+      "file": "a.js",
+      "kind": "review",
+      "input": "const fs = require('fs');\n",
+      "ctx": {
+        "styleNodeProtocol": true
+      },
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "opt-in-style"
+        }
+      ],
+      "proposal": "const fs = require('node:fs');"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "fs-extra",
+      "file": "l.js",
+      "source": "const fse = require('fs-extra');\n",
+      "why": "npm package, not the built-in"
+    }
+  ]
+}

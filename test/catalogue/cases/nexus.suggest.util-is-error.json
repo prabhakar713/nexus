@@ -1,0 +1,42 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.suggest.util-is-error",
+  "title": "util.isError(x) -> x instanceof Error (suggest only)",
+  "class": "REVIEW",
+  "status": "NEW",
+  "priority": "P2",
+  "verification": "hand-written-not-executed (no prototype; an implementer must run these against the real recipe)",
+  "outputFloor": "Error.isError: Node 24 only",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "namespace call",
+      "file": "a.js",
+      "kind": "review",
+      "input": "const util = require('util');\nif (util.isError(e)) log(e);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW",
+          "reason": "not-equivalent-across-realms"
+        }
+      ],
+      "proposal": "if (e instanceof Error) log(e);"
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "lodash",
+      "file": "l.js",
+      "source": "const _ = require('lodash');\n_.isError(e);\n",
+      "why": "other library"
+    }
+  ]
+}

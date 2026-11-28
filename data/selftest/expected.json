@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "kind": "nexus-selftest-expected",
+  "files": {
+    "lockfile-v1/package-lock.json": "3509a068e6e1ffcd4d19ff86ed367d0005fbd6d0206c5c356500a07177b5a519",
+    "lockfile-v1/package.json": "d989666df6cfb6edbc7ca2a33af6ef8de615effe2e8160455a7a6b0f59307409",
+    "package-lock.json": "3bb9b59e997946b71fe7ce4de2a619ad496bdde191f6e68177f921c1b8898340",
+    "package.json": "487181a50fee61eaef6fa02a77a2c1298117aed0e9ce523b96db14ab226d086a",
+    "src/server.js": "b684f955b97d45d4b7d0daf1bc0cb7116d7936127f2283259f1deaeff60bb4ac"
+  },
+  "parser": {
+    "calls": 13
+  },
+  "scan": {
+    "frameworks": [
+      "Express"
+    ],
+    "packageManager": "npm",
+    "nodeMajors": [
+      18
+    ],
+    "lockfileVersion": 3
+  },
+  "detect": {
+    "findings": [
+      {
+        "ruleId": "NX-R009",
+        "file": "src/server.js",
+        "line": 15
+      },
+      {
+        "ruleId": "NX-R016",
+        "file": "src/server.js",
+        "line": 20
+      },
+      {
+        "ruleId": "NX-R005",
+        "file": "src/server.js",
+        "line": 23
+      }
+    ],
+    "verdict": "FINDINGS"
+  },
+  "plan": {
+    "status": "ok",
+    "current": 18,
+    "rungMajors": [
+      19,
+      20,
+      21,
+      22,
+      23,
+      24
+    ],
+    "includesRuleIds": [
+      "NX-R005",
+      "NX-R009",
+      "NX-R016"
+    ]
+  },
+  "run": {
+    "recipes": [
+      "nexus.util-is-array",
+      "nexus.util-is-buffer",
+      "nexus.fs-access-constants"
+    ],
+    "edits": 3,
+    "changed": [
+      {
+        "file": "src/server.js",
+        "edits": 3
+      }
+    ],
+    "afterFiles": {
+      "package-lock.json": "3bb9b59e997946b71fe7ce4de2a619ad496bdde191f6e68177f921c1b8898340",
+      "package.json": "487181a50fee61eaef6fa02a77a2c1298117aed0e9ce523b96db14ab226d086a",
+      "src/server.js": "7ee7efe73806aabdbaa8d70a8333f0189a5b06fbbef9f742d68265f0289c9d10"
+    }
+  },
+  "report": {
+    "register": [
+      "MIG-001",
+      "MIG-002",
+      "MIG-003"
+    ]
+  },
+  "inventory": {
+    "routes": 3
+  },
+  "lockfileV1": {
+    "lockfileVersion": 1,
+    "partial": true,
+    "packages": 3,
+    "missing": [
+      "direct-vs-transitive",
+      "engines",
+      "hasInstallScript",
+      "peer"
+    ]
+  }
+}

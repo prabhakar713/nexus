@@ -1,0 +1,18 @@
+---
+description: Rules for adding or changing recipes, detect rules and knowledge-base entries.
+globs: src/recipes/**,src/detect/**,src/kb/**,data/knowledge-base.json
+alwaysApply: false
+---
+A recipe (`src/recipes/<name>.ts`, registered in `src/recipes/index.ts`) must:
+1. Be binding-aware: resolve the symbol behind each identifier through ts-morph. A local object named `util` or a module named `./util` must NOT match. Copy the approach in `src/recipes/util-is-array.ts`.
+2. Be idempotent: a second run changes nothing and reports 0 edits.
+3. Change only the target tokens: formatting, comments, tabs and CRLF elsewhere stay byte-identical.
+4. Have a test file `test/<name>.test.ts` with at least: each import style the recipe claims to support (ESM default, namespace, named, CommonJS require), a negative case for a local lookalike, a negative case for a different module, an idempotency case, a formatting-preservation case.
+5. State in its description what it does NOT handle, and make the detect rules report those cases (see destructured require for `util.isArray`).
+6. Set `bankingSensitive` honestly. If the change could alter a number, a comparison, an order of operations or a security decision, set it true.
+7. Be written only after the replacement semantics are confirmed from an official page. If they differ from the old behaviour even slightly, do not auto-rewrite: make it a detect rule instead.
+
+A detect rule (`src/detect/rules.ts`) must have an id `NX-Rnnn`, a severity, `sinceMajor`, a message that says what to do, and a `source` URL.
+Use `must-fix` ONLY where removal was confirmed on an official page. Never include source code in findings.
+
+A knowledge-base entry (`data/knowledge-base.json`) needs a unique `KB-nnn` id, an official `source`, `evidence` of `verified` or `second-hand`, and `detectRuleIds` that exist. `npm test` checks this.

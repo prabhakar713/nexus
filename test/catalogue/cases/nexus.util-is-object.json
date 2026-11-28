@@ -1,0 +1,68 @@
+{
+  "schema": "nexus-recipe-cases/1",
+  "recipeId": "nexus.util-is-object",
+  "title": "util.isObject(x) -> x !== null && typeof x === \"object\"; util.isPrimitive(x) -> Object(x) !== x",
+  "class": "SAFE",
+  "status": "EXISTS",
+  "priority": "P0",
+  "verification": "executed-by-prototype (recipes/run-cases.mjs: output, idempotency, outside-range bytes, re-parse, lookalikes)",
+  "outputFloor": "none",
+  "note": "Implemented by the NEXUS agent in nexus/src/recipes/util-is-typeof.ts + util-family.ts while this study ran (read, not executed: nexus/dist has no build of it). Same replacement shapes as this entry. Differences found by reading it: (a) it has an undeclared-operand rule (typeof of an undeclared name does not throw, util.isX(name) throws ReferenceError) which this study initially missed: the prototype now adopts it; (b) its isPrimitive replacement `x === null || (typeof x !== \"object\" && typeof x !== \"function\")` is the Node implementation itself and needs no shadowed-Object check: prefer it over `Object(x) !== x`; (c) it sends non-trivial operands to REVIEW instead of parenthesising them. This entry stays for the ranking, the extra cases (usable as additional tests) and the executed equivalence evidence (e5).",
+  "kindLegend": {
+    "rewrite": "SAFE edit; `output` is the exact expected text",
+    "unchanged": "no SAFE site; text must be identical",
+    "review": "REVIEW proposal; source unchanged, `proposal` is the suggested text",
+    "detect": "reported only; source unchanged",
+    "sites": "extra expected non-SAFE sites (confidence, reason)",
+    "edits": "expected number of SAFE sites (not text edits)",
+    "ctx": "project context passed to the recipe (target, pin, stage, typescript, moduleSystem, styleNodeProtocol)"
+  },
+  "cases": [
+    {
+      "name": "isObject keeps the boolean (the DEP0053 suggestion `x && typeof x === \"object\"` returns the operand for falsy x)",
+      "file": "a.js",
+      "kind": "rewrite",
+      "input": "const util = require('util');\nif (util.isObject(v)) { run(v); }\nconst o = util.isObject(v);\nconst body = JSON.stringify({ ok: util.isObject(v) });\nconst both = a && util.isObject(b);\n",
+      "output": "const util = require('util');\nif (v !== null && typeof v === 'object') { run(v); }\nconst o = v !== null && typeof v === 'object';\nconst body = JSON.stringify({ ok: v !== null && typeof v === 'object' });\nconst both = a && b !== null && typeof b === 'object';\n",
+      "edits": 4
+    },
+    {
+      "name": "isPrimitive",
+      "file": "b.js",
+      "kind": "rewrite",
+      "input": "const util = require('util');\nconst p = util.isPrimitive(x);\nconst q = !util.isPrimitive(x);\n",
+      "output": "const util = require('util');\nconst p = Object(x) !== x;\nconst q = !(Object(x) !== x);\n",
+      "edits": 2
+    },
+    {
+      "name": "member operand stays REVIEW (read twice)",
+      "file": "c.js",
+      "kind": "unchanged",
+      "input": "const util = require('util');\nutil.isObject(req.body);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    },
+    {
+      "name": "Object shadowed: isPrimitive stays REVIEW",
+      "file": "d.js",
+      "kind": "unchanged",
+      "input": "const util = require('util');\nconst Object = require('./my-object');\nutil.isPrimitive(x);\n",
+      "sites": [
+        {
+          "confidence": "REVIEW"
+        }
+      ]
+    }
+  ],
+  "lookalikes": [
+    {
+      "name": "lodash isObject",
+      "file": "l1.js",
+      "source": "const _ = require('lodash');\n_.isObject(x);\n",
+      "why": "lodash.isObject is true for functions; different semantics, never touched"
+    }
+  ]
+}
