@@ -74,25 +74,68 @@ function isAutoFixable(finding) {
   return AUTO_FIX_RULES.has(finding.ruleId) && finding.confidence === 'SAFE';
 }
 
+function findOnPath(names) {
+  const pathEnv = process.env.PATH || '';
+  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
 function resolveCliPath(rootDir) {
+  // 1. Explicit VS Code User/Workspace setting
   const cfg = vscode.workspace.getConfiguration('nexus').get('cliPath');
-  if (cfg && existsSync(cfg)) return cfg;
+  if (cfg && existsSync(cfg)) return { kind: 'js', path: cfg };
+
+  // 2. Environment variable override
+  if (process.env.NEXUS_CLI_PATH && existsSync(process.env.NEXUS_CLI_PATH)) {
+    return { kind: 'js', path: process.env.NEXUS_CLI_PATH };
+  }
+
+  // 3. Bundled inside extension (.vsix standalone) + local workspace / sibling / node_modules candidates
+  const roots = [rootDir, ...(vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath)].filter(Boolean);
   const candidates = [
-    path.join(rootDir, 'dist', 'cli', 'index.js'),
-    path.join(rootDir, 'nexus', 'dist', 'cli', 'index.js'),
-    path.resolve(rootDir, '..', 'nexus', 'dist', 'cli', 'index.js'),
-    path.resolve(rootDir, '..', '..', 'nexus', 'dist', 'cli', 'index.js'),
+    path.resolve(__dirname, 'bundled', 'dist', 'cli', 'index.js'),
+    path.resolve(__dirname, 'dist', 'cli', 'index.js'),
     path.resolve(__dirname, '..', 'dist', 'cli', 'index.js'),
   ];
-  for (const c of candidates) {
-    if (existsSync(c)) return c;
+  for (const r of roots) {
+    candidates.push(
+      path.join(r, 'node_modules', 'nexus', 'dist', 'cli', 'index.js'),
+      path.join(r, 'dist', 'cli', 'index.js'),
+      path.join(r, 'nexus', 'dist', 'cli', 'index.js'),
+      path.resolve(r, '..', 'nexus', 'dist', 'cli', 'index.js'),
+      path.resolve(r, '..', '..', 'nexus', 'dist', 'cli', 'index.js'),
+    );
   }
+  for (const c of candidates) {
+    if (existsSync(c)) return { kind: 'js', path: c };
+  }
+
+  // 4. Local or global `nexus` binary on PATH
+  const binNames = process.platform === 'win32' ? ['nexus.cmd', 'nexus.exe', 'nexus'] : ['nexus'];
+  for (const r of roots) {
+    for (const name of binNames) {
+      const localBin = path.join(r, 'node_modules', '.bin', name);
+      if (existsSync(localBin)) return { kind: 'bin', path: localBin };
+    }
+  }
+  const globalBin = findOnPath(binNames) || ['/opt/homebrew/bin/nexus', '/usr/local/bin/nexus'].find((p) => existsSync(p));
+  if (globalBin) return { kind: 'bin', path: globalBin };
+
   return null;
 }
 
 function resolveNodeBin(rootDir) {
   const cfg = vscode.workspace.getConfiguration('nexus').get('nodePath');
   if (cfg && cfg !== 'node' && existsSync(cfg)) return cfg;
+  if (process.env.NEXUS_NODE_PATH && existsSync(process.env.NEXUS_NODE_PATH)) return process.env.NEXUS_NODE_PATH;
+
+  const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
   const candidates = [
     path.resolve(rootDir, '..', '..', '.tools', 'node-v24.22.3-darwin-arm64', 'bin', 'node'),
     path.resolve(rootDir, '..', '.tools', 'node-v24.22.3-darwin-arm64', 'bin', 'node'),
@@ -103,6 +146,8 @@ function resolveNodeBin(rootDir) {
   for (const c of candidates) {
     if (existsSync(c)) return c;
   }
+  const onPath = findOnPath([nodeName]);
+  if (onPath) return onPath;
   return cfg || 'node';
 }
 
@@ -176,12 +221,13 @@ function resolveEntryFile(rootDir) {
 function runNexus(rootDir, args, log) {
   const cli = resolveCliPath(rootDir);
   if (!cli) {
-    return Promise.reject(new Error('Could not find nexus dist/cli/index.js. Set nexus.cliPath in settings.'));
+    return Promise.reject(new Error('NEXUS CLI not found. Set nexus.cliPath in VS Code Settings, set NEXUS_CLI_PATH, or install nexus globally.'));
   }
-  const nodeBin = resolveNodeBin(rootDir);
-  if (log) log.appendLine(`Running: ${nodeBin} ${cli} ${args.join(' ')}`);
+  const cmd = cli.kind === 'bin' ? cli.path : resolveNodeBin(rootDir);
+  const cmdArgs = cli.kind === 'bin' ? args : [cli.path, ...args];
+  if (log) log.appendLine(`Running: ${cmd} ${cmdArgs.join(' ')}`);
   return new Promise((resolve, reject) => {
-    const child = spawn(nodeBin, [cli, ...args], { shell: false });
+    const child = spawn(cmd, cmdArgs, { shell: cli.kind === 'bin' && process.platform === 'win32' });
     const outChunks = [];
     const errChunks = [];
     child.stdout.on('data', (c) => outChunks.push(c));
@@ -741,4 +787,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, resolveCliPath, resolveNodeBin };

@@ -223,6 +223,19 @@ if (!module.parent) { enc('ok'); }
       expect(diagGroup).toBeDefined();
       expect(treeProvider!.getChildren(diagGroup).length).toBe(4);
 
+      // Verify NEXUS_CLI_PATH env override works for standalone service windows
+      const prevEnv = process.env.NEXUS_CLI_PATH;
+      process.env.NEXUS_CLI_PATH = path.resolve('dist', 'cli', 'index.js');
+      try {
+        expect(ext.resolveCliPath(pilotDir)).toEqual({
+          kind: 'js',
+          path: process.env.NEXUS_CLI_PATH,
+        });
+      } finally {
+        if (prevEnv === undefined) delete process.env.NEXUS_CLI_PATH;
+        else process.env.NEXUS_CLI_PATH = prevEnv;
+      }
+
       await commands.get('nexus.askAgent')!(legacyFindings[0], legacyUri.fsPath);
       expect(infoMsgs.some((m) => m.includes('NEXUS Agent prompt ready'))).toBe(true);
 
