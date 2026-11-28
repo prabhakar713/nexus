@@ -58,9 +58,11 @@ describe('non-code surfaces (T22)', () => {
   it('says out loud which platforms are NOT scanned', async () => {
     const r = await scanProject(makeDir({ 'package.json': '{}' }));
     expect(r.notScanned).toEqual(NOT_SCANNED);
-    for (const name of ['Kubernetes', 'Helm', 'Terraform', 'CloudFormation', 'Azure DevOps', 'Bamboo', 'TeamCity']) {
+    for (const name of ['Terraform', 'CloudFormation', 'Azure DevOps', 'Bamboo', 'TeamCity']) {
       expect(r.notScanned.join(' ')).toContain(name);
     }
+    expect(r.notScanned.join(' ')).not.toContain('Kubernetes');
+    expect(r.notScanned.join(' ')).not.toContain('Helm');
   });
   it('appears in the scan command output', async () => {
     const r = await capture(() => main(['node', 'nexus', 'scan', makeDir({ 'package.json': '{}' })]));

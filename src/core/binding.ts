@@ -10,7 +10,7 @@ export const norm = (m: string): string => m.replace(/^node:/, '');
 
 export type UnprovenReason =
   | 'dynamic-require' | 'dynamic-import' | 'computed-property' | 'spread'
-  | 'unresolved-binding' | 'reassignable-alias' | 'unknown-arguments';
+  | 'unresolved-binding' | 'reassignable-alias' | 'unknown-arguments' | 'unfollowed-alias';
 
 export type BoundHow = 'import-specifier' | 'namespace-import' | 'import-equals' | 'require' | 'destructured' | 'alias' | 'dynamic-import';
 
@@ -108,11 +108,19 @@ export function resolveExpression(expr: Node, depth = 0): Resolution {
     if (load) return { kind: 'module', ref: { module: load.module, imported: null, confidence: load.confidence, how: load.how } };
     return { kind: 'local' };
   }
-  if (Node.isPropertyAccessExpression(e)) {
+  if (Node.isPropertyAccessExpression(e) || Node.isElementAccessExpression(e)) {
+    const member = Node.isPropertyAccessExpression(e) ? e.getName() : staticString(e.getArgumentExpression());
+    if (member === null) return { kind: 'local' };
     const base = resolveExpression(e.getExpression(), depth + 1);
     if (base.kind === 'module' && base.ref.imported === null) {
-      if (PROMISES_SUBPATH.has(base.ref.module) && e.getName() === 'promises') return { kind: 'module', ref: { module: `${base.ref.module}/promises`, imported: null, confidence: base.ref.confidence, how: base.ref.how } };
-      return { kind: 'module', ref: { module: base.ref.module, imported: e.getName(), confidence: base.ref.confidence, how: base.ref.how } };
+      if (base.ref.how === 'dynamic-import' && member === 'default') {
+        return { kind: 'module', ref: { module: base.ref.module, imported: null, confidence: base.ref.confidence, how: 'dynamic-import' } };
+      }
+      if (PROMISES_SUBPATH.has(base.ref.module) && member === 'promises') return { kind: 'module', ref: { module: `${base.ref.module}/promises`, imported: null, confidence: base.ref.confidence, how: base.ref.how } };
+      return { kind: 'module', ref: { module: base.ref.module, imported: member, confidence: base.ref.confidence, how: base.ref.how } };
+    }
+    if (base.kind === 'global' && (base.name === 'globalThis' || base.name === 'global')) {
+      return { kind: 'global', name: member };
     }
     return { kind: 'local' };
   }
@@ -125,8 +133,44 @@ function declarationKind(d: Node): 'const' | 'let' | 'var' | null {
   return k === 'const' || k === 'let' || k === 'var' ? k : null;
 }
 
+function findEnclosingValueDeclaration(id: Identifier, name: string): Node | undefined {
+  let cur: Node | undefined = id.getParent();
+  while (cur) {
+    if (Node.isFunctionLikeDeclaration(cur)) {
+      for (const p of cur.getParameters()) {
+        if (p.getName() === name) return p;
+      }
+    }
+    if (Node.isBlock(cur) || Node.isSourceFile(cur) || Node.isModuleBlock(cur)) {
+      for (const st of cur.getStatements()) {
+        if (Node.isVariableStatement(st)) {
+          for (const d of st.getDeclarationList().getDeclarations()) {
+            if (Node.isIdentifier(d.getNameNode()) && d.getNameNode().getText() === name) return d;
+          }
+        } else if ((Node.isFunctionDeclaration(st) || Node.isClassDeclaration(st)) && st.getName() === name) {
+          return st;
+        } else if (Node.isImportDeclaration(st)) {
+          const cl = st.getImportClause();
+          if (cl?.getDefaultImport()?.getText() === name) return cl;
+          const ns = cl?.getNamespaceImport();
+          if (ns?.getText() === name) return ns.getParent() ?? ns;
+          for (const sp of cl?.getNamedImports() ?? []) {
+            if ((sp.getAliasNode() ?? sp.getNameNode()).getText() === name) return sp;
+          }
+        }
+      }
+    }
+    cur = cur.getParent();
+  }
+  return undefined;
+}
+
 export function resolveIdentifier(id: Identifier, depth = 0): Resolution {
-  const decls = declarationsOf(id);
+  let decls = declarationsOf(id);
+  if (decls.length === 0 && (id.getText() === 'globalThis' || id.getText() === 'global')) {
+    const localDecl = findEnclosingValueDeclaration(id, id.getText());
+    if (localDecl) decls = [localDecl];
+  }
   if (decls.length === 0) return { kind: 'global', name: id.getText() };
   for (const d of decls) {
     if (Node.isImportSpecifier(d)) {
@@ -172,7 +216,12 @@ export function resolveIdentifier(id: Identifier, depth = 0): Resolution {
       if (d.getDotDotDotToken()) return { kind: 'unproven', reason: 'spread' };
       const nameNode = d.getPropertyNameNode();
       if (nameNode && Node.isComputedPropertyName(nameNode)) return { kind: 'unproven', reason: 'computed-property' };
-      return { kind: 'module', ref: { module: base.ref.module, imported: nameNode?.getText() ?? d.getNameNode().getText(), confidence: base.ref.confidence, how: 'destructured' } };
+      if (declarationKind(decl) !== 'const' && base.ref.how === 'dynamic-import') return { kind: 'unproven', reason: 'reassignable-alias' };
+      const importedName = nameNode?.getText() ?? d.getNameNode().getText();
+      if (base.ref.how === 'dynamic-import' && importedName === 'default') {
+        return { kind: 'module', ref: { module: base.ref.module, imported: null, confidence: base.ref.confidence, how: 'dynamic-import' } };
+      }
+      return { kind: 'module', ref: { module: base.ref.module, imported: importedName, confidence: base.ref.confidence, how: 'destructured' } };
     }
   }
   return { kind: 'local' };
@@ -198,6 +247,25 @@ export interface UnprovenOptions {
   candidate(module: string, member: string): boolean;
 }
 
+function objectPropertyTarget(objExpr: Node, member: string): Resolution | null {
+  let obj: Node | undefined = unwrap(objExpr);
+  if (Node.isIdentifier(obj)) {
+    const d = declarationsOf(obj)[0];
+    if (!d || !Node.isVariableDeclaration(d)) return null;
+    const init = d.getInitializer();
+    obj = init ? unwrap(init) : undefined;
+  }
+  if (!obj || !Node.isObjectLiteralExpression(obj)) return null;
+  const prop = obj.getProperty(member) ?? obj.getProperties().find((p) => Node.isPropertyAssignment(p) && staticString(p.getNameNode()) === member);
+  if (!prop) return null;
+  if (Node.isShorthandPropertyAssignment(prop)) return resolveIdentifier(prop.getNameNode());
+  if (Node.isPropertyAssignment(prop)) {
+    const init = prop.getInitializer();
+    return init ? resolveExpression(init) : null;
+  }
+  return null;
+}
+
 /** Sites where the analysis cannot decide. These stop a scan from ever saying CLEAN (T16). */
 export function findUnproven(sf: SourceFile, opts: UnprovenOptions): UnprovenSiteNode[] {
   const out: UnprovenSiteNode[] = [];
@@ -213,7 +281,14 @@ export function findUnproven(sf: SourceFile, opts: UnprovenOptions): UnprovenSit
       return;
     }
     if (Node.isElementAccessExpression(n)) {
-      if (staticString(n.getArgumentExpression()) !== null) return;
+      const staticMember = staticString(n.getArgumentExpression());
+      if (staticMember !== null) {
+        const propTarget = objectPropertyTarget(n.getExpression(), staticMember);
+        if (propTarget && ((propTarget.kind === 'module' && opts.candidate(propTarget.ref.module, '*')) || (propTarget.kind === 'global' && propTarget.name === 'process' && opts.candidate('process', '*')))) {
+          add(n, 'unfollowed-alias');
+        }
+        return;
+      }
       const base = resolveExpression(n.getExpression());
       if (base.kind === 'module' && base.ref.imported === null && opts.candidate(base.ref.module, '*')) add(n, 'computed-property');
       else if (base.kind === 'global' && base.name === 'process' && opts.candidate('process', '*')) add(n, 'computed-property');
@@ -248,11 +323,16 @@ export function findUnproven(sf: SourceFile, opts: UnprovenOptions): UnprovenSit
       return;
     }
     if (Node.isPropertyAccessExpression(n)) {
-      const obj = n.getExpression();
-      if (!Node.isIdentifier(obj)) return;
-      const name = obj.getText();
-      if (name === 'process') return;
-      if (resolveIdentifier(obj).kind === 'global' && opts.candidate(name, n.getName())) add(n, 'unresolved-binding');
+      const member = n.getName();
+      const propTarget = objectPropertyTarget(n.getExpression(), member);
+      if (propTarget && ((propTarget.kind === 'module' && opts.candidate(propTarget.ref.module, '*')) || (propTarget.kind === 'global' && propTarget.name === 'process' && opts.candidate('process', '*')))) {
+        add(n, 'unfollowed-alias');
+        return;
+      }
+      const objRes = resolveExpression(n.getExpression());
+      if (objRes.kind === 'global' && objRes.name !== 'process' && objRes.name !== 'globalThis' && objRes.name !== 'global' && opts.candidate(objRes.name, member)) {
+        add(n, 'unresolved-binding');
+      }
     }
   });
   return out;

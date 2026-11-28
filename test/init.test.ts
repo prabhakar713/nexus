@@ -294,4 +294,12 @@ describe('workspace default and registration', () => {
     await program.parseAsync(['node', 'nexus', 'init', '--project', l.project, '--write', '--workspace', l.parent]);
     expect(existsSync(path.join(l.project, '.vscode', 'tasks.json'))).toBe(true);
   });
+
+  it('includes claudeMcpCommand when --claude is passed', async () => {
+    const l = layout(false);
+    const out = await runInit({ project: l.project, claude: true, homeDir: () => l.parent });
+    expect(out.exitCode).toBe(0);
+    expect(res(out).claudeMcpCommand).toContain('claude mcp add nexus --');
+    expect(res(out).claudeMcpCommand).toContain('mcp');
+  });
 });

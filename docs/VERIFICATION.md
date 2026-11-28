@@ -1,5 +1,45 @@
 # What has actually been run
 
+## 28 Nov 2026, enterprise completion session (M029, M031, M032, M034, M040, M041, M042, M045, M046, M071-M076, M080-M085, T160-T176, E02)
+
+Environment: macOS arm64 (`darwin`), Node.js v24.22.3 (plus v16.20.2 / v14.21.3 in sandboxed `.tools`), git 2.56.1.
+
+| Check | Result |
+|---|---|
+| `npm run build && npm run typecheck` | Passed (0 errors) |
+| Full Vitest suite (`npx vitest run`) | `146 passed (146)` files; `3787 passed \| 33 skipped (3820)` tests |
+| Pilot acceptance tests (`test/pilot-acceptance.test.ts`) | Executed `nexus upgrade --execute` in temporary copies of `ledger-batch-node16` (Node 16 baseline green, 2 edits applied) and `payments-service-node14` (Node 14 baseline green, 21 edits applied, honest `RED / R3 / NX-E409` v1 lockfile check); Node 14 vs 16 vs 24 `nexus probe` diff verified |
+| New capability suites | `test/mutation-kills.test.ts`, `test/detect-precision.test.ts`, `test/m029-scan-bump-parity.test.ts`, `test/m034-pilot-hazards.test.ts`, `test/probe-replay.test.ts`, `test/sarif-guard-open.test.ts`, `test/multi-pm-workspace.test.ts`, `test/org.test.ts`, `test/sdk-deps-intel.test.ts` all passed |
+
+Not run / skipped in this session: Windows PowerShell (`T14` stays blocked), Docker container tests (skipped when `docker` is absent: 33 skipped tests in suite), and online network calls (`npm ci` inside `scripts/verify.mjs`).
+
+## 28 Nov 2026, security session (T36 to T45, SEC-001 to SEC-008, SEC-013, SEC-014)
+
+Environment: macOS arm64 (`darwin`), Node.js v24.22.3. `npm run verify` used git in temporary copies and those steps passed.
+
+| Check | Result |
+|---|---|
+| `npm run verify` (`npm ci`, build with TypeScript 6.0.2, typecheck, unit tests, CLI smoke, recipe dry run and write, plan, check, apply, report tables, study, packed install, portable bundle) | VERIFY PASSED |
+| Unit tests inside that run | 131 files, 3696 passed, 33 skipped |
+| Hook self-tests, run by hand before the suite | `.claude/hooks/guard-bash.mjs --self-test` exit 0; `ops/claude-setup/hooks/guard-bash.mjs --self-test` exit 0 (still 22 block and 13 allow) |
+
+Not run: Windows, Docker (no image was built), a real bank service, the LEAP registry, Claude Code the application.
+
+## 28 Nov 2026, later session (T32 to T35)
+
+Environment: macOS arm64 (`darwin`), Node.js v24.22.3. `npm run verify` used git (init and commit in a temporary copy) and those steps passed. The git version was not printed.
+
+| Check | Result |
+|---|---|
+| `npm run verify` (`npm ci`, build with TypeScript 6.0.2, typecheck, unit tests, CLI smoke, recipe dry run and write, plan, check, apply, report tables, study, packed install, portable bundle) | VERIFY PASSED |
+| Unit tests inside that run | 130 files, 3662 passed, 33 skipped |
+| The 33 skipped tests | The run did not list their names. Docker was not started |
+| `require('typescript')` before the dependency change | typescript 7.0.2 exports `version` and `versionMajorMinor` only. `createSourceFile` is missing |
+| `require('typescript')` after the change | typescript 6.0.2, and `createSourceFile` is a function |
+| Counts read from the modules (not from a document) | 63 rules (NX-R001 to NX-R063), 18 code recipes, 8 config recipes, 12 suggest proposals, 119 knowledge-base entries, 51 native hints |
+
+Not run in this session: Windows, Docker (no image was built), a real bank service, the LEAP registry, OpenRewrite, and any re-check of the web pages the research cites.
+
 ## 28 Nov 2026, third session (Phase 2b, tasks T26 to T31)
 
 Environment: macOS arm64 (`darwin`), Node.js v24.22.3, git 2.56.1 (placed on `PATH`; the system `/usr/bin/git` is the Xcode stub). Python is not installed and was not needed. The folder is not a git repository, so no diff was made and nothing was committed.

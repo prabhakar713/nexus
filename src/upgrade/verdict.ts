@@ -34,8 +34,10 @@ export interface VerdictInput {
     engineBlocked: number;
     /** database verdict `blocker`, not accepted. */
     blockers: number;
-    /** install failed on the new Node and the project has native modules. */
+    /** install failed on the new Node and the install log shows a native build failure. */
     nativeFailed: boolean;
+    /** npm ci refused because package.json and the lockfile disagree. */
+    lockfileMismatch?: boolean;
     /** database verdict `replace` or `upgrade`. */
     replaceOrUpgrade: number;
     /** dependencies a person accepted with --accept-dep. */
@@ -61,7 +63,9 @@ export function decideUpgradeVerdict(i: VerdictInput, o: VerdictOptions = {}): V
   const red = (rule: string, reason: string): VerdictResult => ({ verdict: 'RED', rule, reason });
   const amber = (rule: string, reason: string): VerdictResult => ({ verdict: 'AMBER', rule, reason });
 
-  // A failed install of a native module is a dependency problem (R3) and not a test result: it is labelled first.
+  // A failed install is a dependency problem (R3) and not a test result: it is labelled first.
+  // A lockfile mismatch is named as itself. A native-module failure is named only when the install log shows one.
+  if (i.deps.lockfileMismatch && i.targetTests === 'failed') return red('R3', 'npm ci refused because the lockfile does not match package.json.');
   if (i.deps.nativeFailed && i.targetTests === 'failed') return red('R3', 'A native module could not be installed on the target Node.');
   if (i.targetTests === 'failed' || i.comparison === 'newly-failing') {
     return red('R1', i.comparison === 'newly-failing' && i.fromNode !== null

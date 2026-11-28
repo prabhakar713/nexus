@@ -194,3 +194,98 @@ Inputs: the read-only folders under `research/`. Every task below was built with
 ## T31 DONE 2026-11-28: Ops kit, service fixtures, CLAUDE.md, packaging
 - Acceptance: `ops/` holds the Claude Code kit from research (hooks, settings example, one runbook for each of Node 14, 16, 18, 20 and 22 to 24, prompts, templates, `OPEN-QUESTIONS.md`) with `CONFIRMED-FACTS.md` kept as researched. Five synthetic service fixtures are in `test/fixtures-services/` and a test runs NEXUS on them and asserts the numbers in each `EXPECTED.md`. Where the engine differed from the draft numbers, the engine was right and the file records why (section 0 of each `EXPECTED.md`). `CLAUDE.md` exists at the repository root and is identical to the kit template. `ops/` is included in the npm package and the portable bundle; the fixtures are not (D37).
 - Tests: `test/fixtures-services.test.ts` (24 tests), `test/ops-kit.test.ts` (15 tests), and the package smoke test in `scripts/verify.mjs`, which now checks that the packed package and the bundle contain `data/dependency-compat.json` and `ops/`.
+
+## T32 DONE 2026-11-28: Semicolon-less rewrites, shadowed Array and Object, dependency-database bounds
+Already in the tree at the start of this session (audit HC-01, HC-03, HC-02, HC-04). Confirmed still present, and the full suite still passes. Not re-implemented.
+- A SAFE `util.is*` rewrite that would start a statement with `(` is REVIEW `statement-starts-with-paren` (`src/recipes/util-is-typeof.ts`). Choice: REVIEW, not a leading semicolon (see the comment in that file).
+- `Array.isArray` and `Object.assign` are not written when the file declares its own `Array` or `Object` (`file-declares-own-array`, `file-declares-own-object`).
+- Dependency rules cannot start at `>=0.0.0` with verdict `supported`, and a rule that can never match fails `lintCompatRules`. sharp and argon2 old releases are not reported supported.
+- Tests: `test/util-is-typeof.test.ts`, `test/util-is-array.test.ts`, `test/util-extend.test.ts`, `test/dependency-compat.test.ts`.
+
+## T33 DONE 2026-11-28: Stop depending on typescript 7.0.2
+- `typescript` ^7.0.2 is not a production dependency and not a devDependency. `require('typescript')` on that version exports only a version string. The devDependency for `tsc` is `typescript` 6.0.2, which loads `createSourceFile`. Production source imports `ts` from `ts-morph` and has no import of `typescript` (D43).
+- Tests: `test/typescript-entry.test.ts`.
+
+## T34 DONE 2026-11-28: One target-major constant
+This TASKS number is the target-constant fix. It is not the recipe list commented as T34 in `src/recipes/t34-index.ts`.
+- `src/core/target.ts` exports `TARGET_MAJOR`. The other target constants import it (D44). `MIN_NODE` in `doctor.ts` is named as the Node that runs NEXUS. The source-major list stays the D14 literal.
+- `plan` from 18 to 22 is still unsupported, with the same note. `deps` for target 22 is still not evaluated, with the same reason.
+- Tests: `test/target-major.test.ts`. The suggest import allowlist in `test/t37-corpus.test.ts` grew by `target.js` (see DECISIONS).
+
+## T35 DONE 2026-11-28: A missing or unread folder is not CLEAN
+- A path that is not a folder is NX-E101, exit 2 (`assertProjectDir` on the project commands).
+- `detect` and `report` exit 2 with NX-E304 when they read no source file and no configuration file and had no skip and no per-file error. They do not print CLEAN. `report` writes no file (D45).
+- A folder with one clean `.js` file is still CLEAN, exit 0.
+- Tests: `test/empty-project.test.ts`. `test/project-dir.test.ts` still checks NX-E101.
+
+## T36 DONE 2026-11-28: SEC-001 git must not run a program from the repository config
+- A `.git/config` `core.fsmonitor`, hook, alias or `diff.external` does not run during dry-run `upgrade`, `init`, `doctor --project`, `scan`, `detect` or `run`. Commit identity comes from global or system config (D46).
+- Tests: `test/security-hardening.test.ts`.
+
+## T37 DONE 2026-11-28: SEC-002 do not print source secrets
+- `scan`, `detect`, `run` (including `--diff` and `--patch-out`), `report` and `upgrade` replace canaries, `npm_` and `ghp_` tokens and card-shaped numbers with `[redacted]` on stdout, stderr, evidence files and the audit line. File and line stay (D47).
+- Tests: `test/security-hardening.test.ts`.
+
+## T38 DONE 2026-11-28: SEC-003 Claude hook quote splices
+- `ops/claude-setup/hooks/guard-bash.mjs` and `.claude/hooks/guard-bash.mjs` (kept identical to `data/claude/hooks/guard-bash.mjs`) reject quote-spliced `--write`, `--execute`, `git commit -n`, `git bundle` and `cat .e""nv`. Plain blocked commands stay blocked. The ops self-test is still 22 block and 13 allow; the new cases are in vitest.
+- Tests: `test/security-hardening.test.ts`, `test/ops-kit.test.ts`, `test/claude-guard.test.ts`.
+
+## T39 DONE 2026-11-28: SEC-004 validate --execute environment
+- The path provider passes a short allow-list (PATH with the chosen Node first, home and temp). `NPM_TOKEN` and similar parent variables are not copied. `.env` values are not stored in the stage log. A project `.npmrc` with a registry or an auth token outside the configured LEAP hosts is NX-W112 and npm is not started.
+- Tests: `test/security-hardening.test.ts`. The existing redaction test in `test/validate.test.ts` still passes.
+
+## T40 DONE 2026-11-28: SEC-005 dependency database pin
+- `src/core/data-pin.ts` holds the sha256 of `data/dependency-compat.json`. The sidecar must match. A sidecar rewritten to the tampered bytes still fails. A custom `--compat-file` is not pinned (D48).
+- Tests: `test/security-hardening.test.ts`.
+
+## T41 DONE 2026-11-28: SEC-006 a missing manifest does not turn the check off
+- A tree that contains `nexus.sh` or `nexus.cmd` fails ST-03 when `MANIFEST.sha256` is missing or when the database no longer matches the program pin. A developer checkout without those launchers stays `notRun` (D49). The portable bundle writes the manifest.
+- Tests: `test/security-hardening.test.ts`. `test/selftest.test.ts` still expects `notRun` on this checkout and ok on a mini bundle that has a manifest and no launcher.
+
+## T42 DONE 2026-11-28: SEC-007 file names in report.md and vscode output
+- `report.md` cells go through `mdc()`. `detect --format vscode` skips a path that contains a control character, a bidi override or `<` (NX-W310).
+- Tests: `test/security-hardening.test.ts`.
+
+## T43 DONE 2026-11-28: SEC-008 a failed multi-file write restores the tree
+- The audit line is appended before the first rename. A throw after the first file restores every file written in the run. The next `--write` on a dirty tree is still refused.
+- Tests: `test/security-hardening.test.ts`.
+
+## T44 DONE 2026-11-28: SEC-013 fleet verify needs an external anchor
+- A truncated ledger or one rebuilt with a forged actor is not `ok` unless `--anchor` is a hash stored outside the file. The default, with no anchor, is `ANCHOR_REQUIRED`, exit 1. Structural `verifyChain` is unchanged (D50).
+- Tests: `test/security-hardening.test.ts`, `test/fleet-read.test.ts`.
+
+## T53 DONE 2026-11-28: recover a killed multi-file write
+- `src/core/write-journal.ts` records original bytes in the git directory before the first rename. The next `run --write` or `apply` restores those bytes, removes a regular NEXUS temporary file, and reports a leftover symbolic link as NX-E606. A broken record is not applied.
+- Tests: `test/write-journal.test.ts`.
+
+## T52 DONE 2026-11-28: a generated directory that was not read is not CLEAN
+- `detect` lists `dist`, `build` and `coverage` when they contain a source file, marks that directory skipped (`generated directory`), and does not open the files. The verdict is INCONCLUSIVE when there is no other finding. `node_modules` is not listed. A missing folder is still NX-E101 and an empty folder is still NX-E304. `--fail-on-inconclusive` was already exit 1.
+- Tests: `test/confidence.test.ts`.
+
+## T51 DONE 2026-11-28: report the V8 stack-trace API
+- `Error.captureStackTrace` and `Error.prepareStackTrace` on the global `Error` are NX-R063 (requires-testing, REVIEW). A local `Error` and a plain `err.stack` split are not reported. Nothing is rewritten.
+- Tests: `test/detect-rules-t27.test.ts`. Knowledge base KB-119.
+
+## T50 DONE 2026-11-28: SEC-011 bound parser work
+- `scan` does not read a configuration file over 2 MiB. A scan line longer than 4096 characters is not given to a version regex, and the whitespace in those regexes is bounded. YAML from a project is parsed with `maxAliasCount: 100`, and a document over 1 MiB is refused before parsing. A lockfile nested deeper than 32 is `package-lock.json is nested too deeply` (NX-E402), including when `JSON.parse` itself reports a stack overflow.
+- Tests: `test/parser-bounds.test.ts`.
+
+## T49 DONE 2026-11-28: SEC-009 a temporary write is exclusive
+- `writeAtomic` opens its temporary file with `wx` and a random suffix. A pre-created temporary symlink is not followed, so the write cannot land in another file. The temporary name is removed when the rename fails. A crash between two files is still restored only inside the same process; a journal that survives SIGKILL is not part of this change.
+- Tests: `test/safe-write-exclusive.test.ts`. `test/post-edit.test.ts` still checks that no temporary file is left and the mode is kept.
+
+## T48 DONE 2026-11-28: SEC-019 doctor does not use a shell
+- `doctor` starts git and npm with `shell: false`. On Windows, npm is `npm.cmd` through the checked `cmd.exe /d /s /c` form. The arguments stay `--version`.
+- Tests: `test/doctor-spawn.test.ts`.
+
+## T47 DONE 2026-11-28: SEC-017 refuse a sensitive output path
+- `resolveOut` refuses a startup folder (`LaunchAgents`, `LaunchDaemons`, the Windows Startup menu), a shell startup file, an SSH file, a reserved device name (`CON`, `NUL.txt`) and a colon that is not a drive letter. A normal path outside the project is still accepted. A symbolic link is still `OUT_SYMLINK`.
+- Tests: `test/p3-core-safe-out.test.ts`.
+
+## T46 DONE 2026-11-28: SEC-010 do not follow a config symbolic link
+- `scan`, `readLockfile`, the doctor probe and the upgrade project port lstat a config file before reading it. A symbolic link is skipped. The target's bytes are not in the report and not in the error text.
+- Tests: `test/config-read.test.ts`.
+
+## T45 DONE 2026-11-28: SEC-014 a typed name is not a verified identity
+- BL-04 stays unmet (`IDENTITY_NOT_VERIFIED`) while `identityVerified` is false. NEXUS does not claim the person was checked (D51).
+- Tests: `test/baseline-check.test.ts`, `test/baseline-init-record.test.ts`, `test/baseline-cross-cutting.test.ts`.

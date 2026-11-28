@@ -164,3 +164,40 @@ export function egressCheck(output: unknown, opts: EgressOptions): EgressResult 
 export function egressRefusal(result: Extract<EgressResult, { ok: false }>): string {
   return `refusing to write output (possible secret in ${result.field})`;
 }
+
+function luhn(digits: string): boolean {
+  let sum = 0;
+  let alt = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let n = digits.charCodeAt(i) - 48;
+    if (n < 0 || n > 9) return false;
+    if (alt) { n *= 2; if (n > 9) n -= 9; }
+    sum += n;
+    alt = !alt;
+  }
+  return sum % 10 === 0;
+}
+
+/**
+ * Replace secret-shaped spans with `[redacted]` (SEC-002). Commands still print file and line.
+ * A 13–19 digit run is removed only when it passes the Luhn check and starts like a payment card, so a hash or a timestamp stays.
+ * Configured canaries (`NEXUS_CANARIES`) are removed as whole strings.
+ */
+export function redactSecrets(text: string): string {
+  let out = text;
+  for (const c of configuredCanaries()) {
+    if (c.length > 0) out = out.split(c).join('[redacted]');
+  }
+  out = out
+    .replace(BUILTIN_CANARY, '[redacted]')
+    .replace(/\bnpm_[A-Za-z0-9]{8,}\b/g, '[redacted]')
+    .replace(/\bgh[pousr]_[A-Za-z0-9]{8,}\b/g, '[redacted]')
+    .replace(/\bgithub_pat_[A-Za-z0-9_]{8,}\b/g, '[redacted]')
+    .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[redacted]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/g, '[redacted]')
+    .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}/g, '[redacted]')
+    .replace(/:\/\/[^/\s:@]+:[^/\s@]+@/g, '://[redacted]@')
+    .replace(/-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----/g, '[redacted]');
+  out = out.replace(/\b\d{13,19}\b/g, (m) => (/^[3-6]/.test(m) && luhn(m) ? '[redacted]' : m));
+  return out;
+}

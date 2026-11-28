@@ -19,6 +19,23 @@ describe('scanProject (extended)', () => {
     const v = (await scanProject(d)).ci[0].versions;
     expect(v).toEqual(expect.arrayContaining(['NodeJS18', '18.19.1', '18']));
   });
+  it('reads a Node image pin in a Kubernetes manifest, a CronJob and a Helm values file', async () => {
+    const d = makeDir({
+      'package.json': '{}',
+      'deploy/k8s/deployment.yaml': 'spec:\n  containers:\n    - name: api\n      image: node:14.21.3-alpine\n',
+      'deploy/cronjob.yaml': 'spec:\n  jobTemplate:\n    spec:\n      template:\n        spec:\n          containers:\n            - image: node:16.20.2-alpine\n',
+      'deploy/helm/payments/values.yaml': 'image:\n  repository: registry.example.test/payments\nruntime:\n  nodeVersion: "14.21.3"\n  baseImage: "node:14-alpine"\n',
+      'deploy/helm/payments/templates/deployment.yaml': 'image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"\n',
+      'notes/random.yaml': 'image: node:12-alpine\n',
+    });
+    const pins = (await scanProject(d)).nodeVersions.filter((v) => v.kind === 'k8s');
+    expect(pins.map((v) => `${v.file} ${v.declared}`).sort()).toEqual([
+      'deploy/cronjob.yaml 16.20.2-alpine',
+      'deploy/helm/payments/values.yaml 14-alpine',
+      'deploy/helm/payments/values.yaml 14.21.3',
+      'deploy/k8s/deployment.yaml 14.21.3-alpine',
+    ]);
+  });
   it('detects PM2 interpreter and systemd without reading environment values', async () => {
     const d = makeDir({
       'package.json': '{}',

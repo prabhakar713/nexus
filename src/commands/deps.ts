@@ -82,7 +82,7 @@ export function analyseLockfile(dir: string, target: number, opts: DepsOptions =
     peer: uniq(peer),
     partial: lock.partial,
     missing: lock.missing,
-    files: [{ file: 'package-lock.json', status: 'ok' }],
+    files: [{ file: lock.lockfileName ?? 'package-lock.json', status: 'ok' }],
     compat: loaded && target === COMPAT_TARGET
       ? buildCompatSection(lock.packages.map((p) => ({ key: p.key, name: p.realName, version: p.version, enginesNode: p.enginesNode, hasInstallScript: p.hasInstallScript, optional: p.optional, installed: p.installed })), lock.direct, loaded, opts.today ?? new Date(), NATIVE_HINTS)
       : { evaluated: false, reason: `the dependency database describes Node ${COMPAT_TARGET} only; the target is ${target}` },

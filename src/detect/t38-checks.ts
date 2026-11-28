@@ -24,8 +24,8 @@ const rule = (id: string): DetectRule => {
 };
 
 const isGlobal = (n: Node, name: string): boolean => {
-  const s = strip(n);
-  return Node.isIdentifier(s) && s.getText() === name && resolveIdentifier(s).kind === 'global';
+  const r = resolveExpression(strip(n));
+  return r.kind === 'global' && r.name === name;
 };
 const processMember = (n: Node): string | null => {
   const s = strip(n);
@@ -353,13 +353,35 @@ const isConsoleCall = (c: Node): boolean => {
   return Node.isPropertyAccessExpression(e) && isGlobal(e.getExpression(), 'console');
 };
 
+function isInsideConsoleLogArg(n: Node): boolean {
+  let cur: Node | undefined = n;
+  while (cur) {
+    const parent = cur.getParent();
+    if (!parent) return false;
+    if (Node.isCallExpression(parent)) {
+      return parent.getArguments().includes(cur as never) && isConsoleCall(parent.getExpression());
+    }
+    if (
+      (Node.isBinaryExpression(parent) && parent.getOperatorToken().getKind() === SyntaxKind.PlusToken) ||
+      Node.isTemplateSpan(parent) ||
+      Node.isTemplateExpression(parent) ||
+      Node.isParenthesizedExpression(parent)
+    ) {
+      cur = parent;
+      continue;
+    }
+    return false;
+  }
+  return false;
+}
+
 function detectVersionGates(sf: SourceFile, emit: T38Emit): void {
   sf.forEachDescendant((n) => {
     if (!isVersionRead(n)) return;
     // An assignment target is not a read (a test stubbing process.version).
     const p = n.getParent();
     if (p && Node.isBinaryExpression(p) && p.getLeft() === n && p.getOperatorToken().getKind() === SyntaxKind.EqualsToken) return;
-    if (p && Node.isCallExpression(p) && p.getArguments().includes(n as never) && isConsoleCall(p.getExpression())) return;
+    if (isInsideConsoleLogArg(n)) return;
     if (p && Node.isPropertyAssignment(p) && p.getInitializer() === n) return;
     emit(n, rule('NX-R058'), 'SAFE');
   });

@@ -1570,6 +1570,76 @@
         "NX-R060"
       ],
       "action": "Nothing blocks a Node 24 upgrade. Replace fs.exists(path, callback) with fs.stat() or fs.access(). buffer.slice(start, end) is not compatible with Uint8Array.prototype.slice(); the deprecations page names buf.subarray as doing the same thing. Do not change Array or Uint8Array slice calls: the rule reports only a proven Buffer receiver. DEP0174 and DEP0194 (also in the catalogue entry) are not covered; fs.Stats() is NX-R030 (KB-098)."
+    },
+    {
+      "id": "KB-117",
+      "title": "The domain module (DEP0032) is a documentation-only deprecation and should not be used",
+      "introducedIn": 14,
+      "scope": "major",
+      "category": "deprecation",
+      "classification": "recommended",
+      "evidence": "verified",
+      "source": "https://nodejs.org/api/deprecations.html#DEP0032",
+      "detectRuleIds": [
+        "NX-R061"
+      ],
+      "action": "Detect only. The deprecations page (read from the official copy) says type Documentation-only, and that the domain module is deprecated and should not be used. A deprecation code was assigned in v6.12.0 and v4.8.6. Do not rewrite require('domain') automatically. A bare specifier is REVIEW because an npm package could have that name."
+    },
+    {
+      "id": "KB-118",
+      "title": "module.parent (DEP0144) is a documentation-only deprecation; an entry-point check should compare require.main and module",
+      "introducedIn": 14,
+      "scope": "major",
+      "category": "deprecation",
+      "classification": "recommended",
+      "evidence": "verified",
+      "source": "https://nodejs.org/api/deprecations.html#DEP0144",
+      "detectRuleIds": [
+        "NX-R062"
+      ],
+      "action": "Detect only. Documentation-only since v14.6.0 and v12.19.0, and it supports --pending-deprecation. It does not describe the module graph once ES modules are involved. The deprecations page names require.main === module for an entry-point check. That comparison is not a drop-in for every use of module.parent, so NEXUS does not rewrite it."
+    },
+    {
+      "id": "KB-119",
+      "title": "Error.captureStackTrace uses the V8 stack trace API, which Node says stack traces depend on",
+      "introducedIn": 14,
+      "scope": "major",
+      "category": "runtime",
+      "classification": "requires-testing",
+      "evidence": "verified",
+      "source": "https://nodejs.org/api/errors.html#errorcapturestacktracetargetobject-constructoropt",
+      "detectRuleIds": [
+        "NX-R063"
+      ],
+      "action": "Detect only. The errors page (read 28 Nov 2026) says stack traces are dependent on the V8 stack trace API, and that Error.captureStackTrace creates a .stack property which returns a string for the location where it was called. The text of that string and the call-site objects are not a stable interface. Do not rewrite. The same page does not name Error.prepareStackTrace; that call is reported because it is the hook that replaces the trace."
+    },
+    {
+      "id": "KB-120",
+      "title": "CommonJS __dirname, __filename and require('*.json') are not available in ES modules without import.meta or import attributes",
+      "introducedIn": 14,
+      "scope": "major",
+      "category": "module-system",
+      "classification": "recommended",
+      "evidence": "verified",
+      "source": "https://nodejs.org/api/esm.html#no-__filename-or-__dirname",
+      "detectRuleIds": [
+        "NX-R064"
+      ],
+      "action": "Detect only. Works unchanged in CommonJS on Node 24. Only needed if converting the module to ESM (use import.meta.dirname / import.meta.filename, available since Node 20.11/21.2, and import ... with { type: 'json' })."
+    },
+    {
+      "id": "KB-121",
+      "title": "Reusing an ephemeral HTTP test server/agent across concurrent requests can encounter ECONNRESET under Node 19+ keep-alive defaults",
+      "introducedIn": 19,
+      "scope": "major",
+      "category": "behaviour",
+      "classification": "requires-testing",
+      "evidence": "verified",
+      "source": "https://nodejs.org/api/http.html",
+      "detectRuleIds": [
+        "NX-R065"
+      ],
+      "action": "Detect only. Node 19+ enabled keepAlive on http.globalAgent and Node 18+ sets default server request/keepAlive timeouts. In test helpers, avoid sharing a single ephemeral supertest request(app) agent across concurrent requests or bind an explicit listening server."
     }
   ]
 }

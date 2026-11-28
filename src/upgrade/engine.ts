@@ -22,6 +22,7 @@ import { buildHops, describeHops, TARGET_MAJOR, type Hop } from './hops.js';
 import { decideUpgradeVerdict, type Comparison, type TestOutcome, type VerdictInput } from './verdict.js';
 import { normaliseArgs, reaches, type Opts, type UpgradeArgs, type UntilStage } from './flags.js';
 import { cleanText } from './flags.js';
+import { describe, entryFor } from '../core/error-catalogue.js';
 import { defaultLookup, describeCode, sentence, UpgradeRefusal, type Lookup } from './messages.js';
 import { Evidence, nativePath, resolveEvidenceDir, sanitizeName, toPosix } from './evidence.js';
 import { acquireLock, checkResumable, emptyCarry, loadCarry, loadState, moveAside, releaseLock, saveCarry, saveState, STATE_SCHEMA, type Carry, type HopCarryData, type LeftSite, type TestRun } from './state.js';
@@ -105,6 +106,9 @@ export class Upgrade {
   private engineBlocked = 0;
   private compatBlockers = 0;
   private nativeFailed = false;
+  private lockfileFailed = false;
+  /** True after a successful write that was not committed and was not rolled back. */
+  private filesLeftDirty = false;
   private rolledBack = false;
   private lastErrorDetail: string | null = null;
   private editsPendingPreview = 0;
@@ -149,8 +153,8 @@ export class Upgrade {
       } else if (e instanceof Pause) {
         this.end = { status: e.kind === 'until' ? (this.stageIndex(e.stage) >= this.stageIndex('apply') ? 'hop-complete' : 'planned') : 'paused', pause: e };
       } else {
-        const r = new UpgradeRefusal('NX-E900', `An unexpected problem stopped NEXUS: ${cleanText(e instanceof Error ? e.message : String(e), 160)}`, undefined, { exitCode: 2, stage: this.stageNow ?? undefined });
-        this.end = { status: 'error', refusal: r };
+        const r = this.refusalFromThrown(e);
+        this.end = { status: r.exitCode === 1 ? 'blocked' : r.code === 'NX-E900' ? 'error' : 'refused', refusal: r };
       }
     } finally {
       if (this.lockHeld) releaseLock(this.p.fs, this.ev.root);
@@ -699,7 +703,7 @@ export class Upgrade {
     const nativeLines = (): void => {
       if (natives.length === 0) return;
       lines.push({ k: 'line', text: 'Dependencies NEXUS cannot prove (amber, not blocking)' });
-      for (const n of natives) lines.push({ k: 'line', text: `  ${n.padEnd(18)} native module: builds on install, Node ${h.to} not tried` }, { k: 'line', text: `  ${' '.repeat(18)} (NX-E406 if the install fails on Node ${h.to})` });
+      for (const n of natives) lines.push({ k: 'line', text: `  ${n.padEnd(18)} native module: builds on install, Node ${h.to} not tried` }, { k: 'line', text: `  ${' '.repeat(18)} (NX-E406 only if the install log shows a native build failure)` });
     };
     if (blocked.length > 0) {
       const first = blocked[0]!;
@@ -826,12 +830,14 @@ export class Upgrade {
       throw new UpgradeRefusal(notRestored ? 'NX-E605' : 'NX-E603', undefined, undefined, { exitCode: 2, stage: 'apply' });
     }
     const changedFiles = rep.changed.map((x) => toPosix(x.file));
+    if (changedFiles.length > 0 && !o.commit) this.filesLeftDirty = true;
     const planBody = parsePlan(this.p.fs.readText(planAbs) ?? '');
     hs.files = planBody.files.map((f) => ({ file: f.file, afterSha256: f.afterSha256 }));
     let sha: string | null = null;
     if (o.commit) {
       const message = `${o.ticket ? o.ticket + ': ' : ''}nexus: node ${h.from} to ${h.to} (hop ${h.index} of ${this.hops.length}): ${h.recipes.join(' ')}`;
       try { sha = this.p.git.commit(this.dir, changedFiles, message); } catch (e) {
+        this.filesLeftDirty = true;
         throw new UpgradeRefusal('NX-E900', `The commit failed: ${cleanText(e instanceof Error ? e.message : String(e), 120)}`, 'git status   (then commit the written files yourself)', { exitCode: 2, stage: 'apply' });
       }
       hs.commit = sha;
@@ -892,20 +898,31 @@ export class Upgrade {
           const failed = report.stages.find((s) => s.status === 'failed')!;
           const log = this.nat(`${outRel}/${failed.stage}.log`);
           const passedBefore = this.baselineOutcome === 'passed';
-          const native = failed.stage === 'install' && (this.deps?.nativeHints.length ?? 0) > 0;
-          this.nativeFailed = native;
+          const kind = failed.stage === 'install' ? this.installKind(failed.logFile) : 'other';
+          this.nativeFailed = kind === 'native';
+          this.lockfileFailed = kind === 'lockfile';
           this.lastVerify = { node: h.to, hop: h.index, outcome, tests, comparison };
           c.verify = { outcome, tests };
           const open = this.openOnHop(h);
-          this.addStage('verify', 'FAIL', `${native ? `Install failed on Node ${h.to} (${prov.kind}): npm ci, exit ${failed.exitCode ?? '?'}.` : `Tests FAILED on Node ${h.to} (${prov.kind}), ${failed.stage}, exit ${failed.exitCode ?? '?'}.${passedBefore ? ` They passed on Node ${this.from}.` : ''}`} Log: ${log}`, { hop: h.index, started: t0, calls, artifacts: report.stages.filter((s) => s.logFile).map((s) => this.evidenceRel(s.logFile as string)) });
-          this.setGate('target-tests', 'red', `Tests failed on Node ${h.to}.`, native ? 'NX-E406' : 'NX-E702');
+          const code = kind === 'native' ? 'NX-E406' : kind === 'lockfile' ? 'NX-E409' : failed.stage === 'install' ? 'NX-E706' : 'NX-E702';
+          const detail = kind === 'native'
+            ? `Install failed on Node ${h.to} (${prov.kind}): a native module did not build, exit ${failed.exitCode ?? '?'}.`
+            : kind === 'lockfile'
+              ? `Install failed on Node ${h.to} (${prov.kind}): the lockfile does not match package.json, exit ${failed.exitCode ?? '?'}.`
+              : failed.stage === 'install'
+                ? `Install failed on Node ${h.to} (${prov.kind}): npm ci, exit ${failed.exitCode ?? '?'}.`
+                : `Tests FAILED on Node ${h.to} (${prov.kind}), ${failed.stage}, exit ${failed.exitCode ?? '?'}.${passedBefore ? ` They passed on Node ${this.from}.` : ''}`;
+          this.addStage('verify', 'FAIL', `${detail} Log: ${log}`, { hop: h.index, started: t0, calls, artifacts: report.stages.filter((s) => s.logFile).map((s) => this.evidenceRel(s.logFile as string)) });
+          this.setGate('target-tests', 'red', kind === 'lockfile' ? `The lockfile does not match package.json on Node ${h.to}.` : `Tests failed on Node ${h.to}.`, code);
           this.markHop(h, 'failed', 'verify');
           this.persist('verify', h.index, 'fail');
-          const why = native
-            ? `A native module (${this.deps?.nativeHints.slice(0, 2).join(', ')}) could not be built for Node ${h.to}.`
-            : `Tests passed on Node ${this.from} and fail on Node ${h.to}.`;
           this.lastErrorDetail = open;
-          throw new UpgradeRefusal(native ? 'NX-E406' : 'NX-E702', `Tests ${native ? 'could not install' : 'FAILED'} on Node ${h.to}, ${failed.stage}, exit ${failed.exitCode ?? '?'}.`, native ? `Ask whether the bank registry has the native module built for Node ${h.to}.` : (open ? `Open ${open.split(' ')[0]} and look for the cause, commit, then run this again.` : `Open ${log} and look for the cause, commit, then run this again.`), { exitCode: 1, stage: 'verify' });
+          const next = kind === 'native'
+            ? `Ask whether the bank registry has the native module built for Node ${h.to}.`
+            : kind === 'lockfile'
+              ? 'Regenerate the lockfile with your own npm and commit it. NEXUS does not edit lockfiles.'
+              : (open ? `Open ${open.split(' ')[0]} and look for the cause, commit, then run this again.` : `Open ${log} and look for the cause, commit, then run this again.`);
+          throw new UpgradeRefusal(code, detail, next, { exitCode: 1, stage: 'verify' });
         }
         if (outcome === 'passed') {
           status = 'OK';
@@ -1050,7 +1067,7 @@ export class Upgrade {
       targetTests: lastTarget?.outcome ?? 'not-run', comparison: lastTarget?.comparison ?? null,
       intermediateNotRun: this.intermediateNotRun(),
       deps: {
-        engineBlocked: this.engineBlocked, blockers: this.compatBlockers, nativeFailed: this.nativeFailed,
+        engineBlocked: this.engineBlocked, blockers: this.compatBlockers, nativeFailed: this.nativeFailed, lockfileMismatch: this.lockfileFailed,
         replaceOrUpgrade: counts.dependency,
         accepted: this.acceptedDeps().length, notProven: this.lockfile !== 'ok',
       },
@@ -1186,8 +1203,7 @@ export class Upgrade {
     items.push(...this.screen.filter((s, idx, arr) => !(s.k === 'blank' && (idx === 0 || arr[idx - 1]!.k === 'blank'))));
     items.push({ k: 'blank' });
 
-    const none = !this.changedAnything();
-    const changedText = none ? 'Nothing was changed.' : 'Earlier hops of this run were kept (see the commits).';
+    const changedText = this.changeSentence();
     const r = end.refusal;
     if (r) {
       const entry = this.lookup(r.code);
@@ -1249,6 +1265,41 @@ export class Upgrade {
   }
   private hopsDone(): number { return (this.state?.hops ?? []).filter((h) => h.status === 'verified' || (h.status === 'applied' && h.stage === 'verify')).length; }
   private changedAnything(): boolean { return this.state !== null && (this.state.hops.some((h) => h.commit !== null) || this.carry.hops.some((c) => c.edits > 0 && (this.state?.hops[c.index - 1]?.status === 'applied' || this.state?.hops[c.index - 1]?.status === 'verified')) || this.runtimeMoved > 0); }
+
+  /** What the closing line may claim. A verify failure leaves the edits on disk; that line must not say nothing changed. */
+  private changeSentence(): string {
+    if (this.filesLeftDirty) return 'The edits are still in the working tree and were not committed.';
+    if (this.rolledBack) return 'The written files were put back.';
+    if (!this.changedAnything()) return 'Nothing was changed.';
+    return 'Earlier hops of this run were kept (see the commits).';
+  }
+
+  /**
+   * A thrown Error whose text is already a catalogue code (for example NX-W112 from validate) stays that code.
+   * NX-E900 is only for a failure that matches no catalogue entry.
+   */
+  private refusalFromThrown(e: unknown): UpgradeRefusal {
+    const message = e instanceof Error ? e.message : String(e);
+    const prefixed = /^(NX-[EWI]\d{3}):\s*([^\n]*)/.exec(message.trim());
+    const fromPrefix = prefixed && prefixed[1] !== 'NX-E900' ? entryFor(prefixed[1]) : undefined;
+    const fromMatch = fromPrefix ? undefined : describe(message);
+    const entry = fromPrefix ?? (fromMatch && fromMatch.code !== 'NX-E900' ? fromMatch : undefined);
+    if (!entry) {
+      return new UpgradeRefusal('NX-E900', `An unexpected problem stopped NEXUS: ${cleanText(message, 160)}`, undefined, { exitCode: 2, stage: this.stageNow ?? undefined });
+    }
+    const detail = cleanText((prefixed && prefixed[1] === entry.code ? prefixed[2] : message) ?? message, 200);
+    const exitCode: 1 | 2 = entry.exit === 1 ? 1 : 2;
+    return new UpgradeRefusal(entry.code, detail, undefined, { exitCode, stage: this.stageNow ?? undefined });
+  }
+
+  /** What an install log actually says. A native package in the tree is not evidence that the build failed. */
+  private installKind(logFile: string | undefined): 'native' | 'lockfile' | 'other' {
+    const text = (logFile ? this.p.fs.readText(logFile) : null) ?? '';
+    const head = text.slice(0, 12000);
+    if (/does not satisfy|package-lock\.json or npm-shrinkwrap\.json are in sync|Invalid: lock file|Missing: .+ from lock file/i.test(head)) return 'lockfile';
+    if (/node-gyp|node-pre-gyp|prebuild-install|gyp ERR!|Could not find any Python/i.test(head)) return 'native';
+    return 'other';
+  }
   private blockedAt(r: UpgradeRefusal): string {
     if (r.stage === 'baseline') return 'the baseline';
     const cur = this.state?.hops.find((h) => h.status === 'failed');
@@ -1355,6 +1406,10 @@ export class Upgrade {
         const r = this.p.renderReport(parsed.data);
         this.ev.writeText('upgrade/service-report.html', r.html, 'report');
         this.ev.writeText('upgrade/service-report.md', r.md, 'report');
+      }
+      if (this.p.renderVscode) {
+        const lines = this.p.renderVscode(parsed.data);
+        this.ev.writeText('upgrade/problems.txt', lines.endsWith('\n') ? lines : lines + '\n', 'report');
       }
       if (this.state) { this.state.artifacts = this.ev.files(); saveState(this.p.fs, this.ev.root, this.state, this.p.clock); }
     } catch (e) {

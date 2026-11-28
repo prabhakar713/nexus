@@ -34,7 +34,7 @@ const NETWORK_TOOLS = [
 ];
 const GIT_BLOCKED_SUBCOMMANDS = [
   'push', 'pull', 'fetch', 'clone', 'merge', 'clean', 'send-email', 'svn', 'config', 'remote', 'ls-remote', 'submodule',
-  'credential', 'credential-cache', 'credential-store', 'lfs',
+  'credential', 'credential-cache', 'credential-store', 'lfs', 'bundle', 'archive', 'send-pack',
 ];
 const NPM_ALLOWED_SUBCOMMANDS = ['ci', 'test', 't', 'tst', 'run', 'run-script', 'rum', 'urn', 'start', 'ls', 'list', 'll', 'la'];
 const OPAQUE_EXECUTION = [
@@ -74,6 +74,17 @@ const PROTECTED_FILE = /(^|[\s"'=\/\\])(ledger\.jsonl|ledger\.lock|journal\.json
 const PROTECTED_DIR = /[\/\\]facts([\/\\]|(?=$|[\s"';|&)]))/i;
 const WRITE_HINT = /(>|(^|[\s;|&(])(tee|cp|copy|mv|move|ren|rename|del|erase|rm|sed|truncate|dd|ln|out-file|set-content|add-content|clear-content|new-item|remove-item|copy-item|move-item|rename-item|ri|sc|ac)(?=$|[\s]))/i;
 const WRITE_FLAG = /^--[a-z-]*(out|output)(-file|-dir)?$|^-o$|^--audit-log$/;
+
+/** Drop quote splices (`--wr""ite`, `.e""nv`, `$'--write'`) and `$IFS` splits before any match (SEC-003). */
+function collapseSplices(text) {
+  let s = String(text);
+  s = s.replace(/\$'([^']*)'/g, function (_, inner) { return inner; });
+  s = s.replace(/\$"([^"]*)"/g, function (_, inner) { return inner; });
+  s = s.replace(/""/g, '').replace(/''/g, '');
+  s = s.replace(/\\"/g, '').replace(/\\'/g, '');
+  s = s.replace(/\$\{IFS\}/gi, ' ').replace(/\$IFS/g, ' ');
+  return s;
+}
 
 function stripQuotes(t) {
   return t.replace(/^["'`]+|["'`]+$/g, '');
@@ -149,14 +160,14 @@ function checkNexusArgs(words) {
   for (let s = 0; s < HUMAN_SINGLE.length; s++) {
     if (plain.indexOf(HUMAN_SINGLE[s]) !== -1) return 'human-only NEXUS command: ' + HUMAN_SINGLE[s];
   }
-  if (plain.indexOf('upgrade') !== -1 && words.some(function (w) { return w.split('=')[0] === '--execute'; })) {
-    return 'human-only NEXUS option --execute on upgrade (the AI may run upgrade as a dry run only)';
+  if ((plain.indexOf('upgrade') !== -1 || plain.indexOf('validate') !== -1) && words.some(function (w) { return w.split('=')[0] === '--execute'; })) {
+    return 'human-only NEXUS option --execute (the AI may run upgrade or validate as a dry run only)';
   }
   return null;
 }
 
 export function check(commandText) {
-  const text = String(commandText).replace(/\\\r?\n/g, ' ');
+  const text = collapseSplices(String(commandText).replace(/\\\r?\n/g, ' '));
 
   for (let i = 0; i < SECRET_PATTERNS.length; i++) {
     if (SECRET_PATTERNS[i].test(text)) {
@@ -206,6 +217,7 @@ export function check(commandText) {
       if (NETWORK_TOOLS.indexOf(tok) !== -1) return 'network, download or package-manager tool: ' + tok;
       if (OPAQUE_EXECUTION.indexOf(tok) !== -1) return 'opaque or inline code execution: ' + tok;
       if (tok === '--force' || tok === '--force-with-lease' || tok === '--no-verify') return 'forbidden flag: ' + tok;
+      if (tok.split('=')[0] === '--write' || tok.split('=')[0] === '--execute' || tok.split('=')[0] === '--allow-scripts' || tok.split('=')[0] === '--yes' || tok.split('=')[0] === '--approver' || tok.split('=')[0] === '--approval-ref') return 'forbidden flag: ' + tok.split('=')[0];
       if (tok === 'printenv') return 'the command lists environment variables';
       if (tok === 'env' && tokens.length === i + 1) return 'the command lists environment variables';
       if (tok === 'set' && tokens.length === 1) return 'the command lists environment variables';
@@ -233,6 +245,7 @@ export function check(commandText) {
         if (sub) {
           if (GIT_BLOCKED_SUBCOMMANDS.indexOf(sub.value) !== -1) return 'forbidden git subcommand: ' + sub.value;
           if (sub.value === 'reset' && tokens.indexOf('--hard', sub.index + 1) !== -1) return 'forbidden: git reset --hard';
+          if (sub.value === 'commit' && tokens.some(function (t) { return t === '-n' || t === '--no-verify'; })) return 'forbidden: git commit skips hooks';
         }
         for (let j = i + 1; j + 1 < rawTokens.length; j++) {
           if (rawTokens[j] === '-c' && RISKY_GIT_CONFIG.test(stripQuotes(rawTokens[j + 1]))) return 'git -c with an alias, credential, hook or network configuration key';

@@ -41,7 +41,6 @@ describe('NX-R014 fs.rmdir recursive (DEP0147)', () => {
     "fs.rmdir(p, { recursive: true }, cb);",
     "fs.rmdirSync(p, { recursive: true });",
     "fs.promises.rmdir(p, { recursive: true });",
-    "fs.rmdirSync(p, { recursive: false });",
   ])('hits %s', (call) => {
     expect(hits(`import fs from 'fs';\n${call}\n`, 'a.mjs')).toEqual(['NX-R014:SAFE']);
   });
@@ -49,8 +48,8 @@ describe('NX-R014 fs.rmdir recursive (DEP0147)', () => {
     expect(hits("import { rmdir } from 'fs/promises';\nrmdir(p, { recursive: true });\n", 'a.mjs')).toEqual(['NX-R014:SAFE']);
     expect(hits("const { rmdirSync } = require('node:fs');\nrmdirSync(p, { recursive: true });\n")).toEqual(['NX-R014:SAFE']);
   });
-  it('NEGATIVE: no recursive option, a callback, rm, and a local fs object', () => {
-    expect(hits("import fs from 'fs';\nfs.rmdir(p, cb);\nfs.rmdirSync(p);\nfs.rmdirSync(p, {});\nfs.rm(p, { recursive: true });\n", 'a.mjs')).toEqual([]);
+  it('NEGATIVE: no recursive option, recursive: false (confirmed no DEP0147 on Node 24), a callback, rm, and a local fs object', () => {
+    expect(hits("import fs from 'fs';\nfs.rmdir(p, cb);\nfs.rmdirSync(p);\nfs.rmdirSync(p, {});\nfs.rmdirSync(p, { recursive: false });\nfs.rm(p, { recursive: true });\n", 'a.mjs')).toEqual([]);
     expect(hits("const fs = { rmdirSync() {} };\nfs.rmdirSync(p, { recursive: true });\n")).toEqual([]);
   });
   it('an options variable cannot be read: UNPROVEN, so the scan is never CLEAN on it', () => {

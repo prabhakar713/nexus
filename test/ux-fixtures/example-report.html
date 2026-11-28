@@ -10,7 +10,16 @@ h1{font-size:12pt;margin:0 0 1mm}h2{font-size:9pt;margin:2mm 0 .6mm;border-botto
 .banner b{font-size:15pt;letter-spacing:.3mm}.GREEN{border:.9mm solid #1b6e2d;background:#e6f4ea}.AMBER{border:1.4mm double #9a6700;background:#fff6dc}.RED{border:.9mm dashed #a40e26;background:#fde8ea}
 table{border-collapse:collapse;width:100%}th,td{border:.2mm solid #777;padding:.35mm 1.1mm;text-align:left;vertical-align:top}th{background:#eee}
 .mono{font-family:Consolas,"Courier New",monospace;font-size:7.8pt}.small{font-size:7.4pt;color:#333;margin:.6mm 0}.nw{white-space:nowrap}.sig td{height:8mm}
-ul{margin:.5mm 0 0 4mm;padding:0}</style></head><body>
+ul{margin:.5mm 0 0 4mm;padding:0}
+tr.must-fix td{background:#fde8ea}tr.requires-testing td{background:#fff6dc}
+@media screen{
+body{font:15px/1.45 "Segoe UI",Helvetica,Arial,sans-serif;max-width:920px;margin:28px auto;padding:0 20px;background:#f4f5f7}
+h1{font-size:22px}h2{font-size:15px;margin:22px 0 8px}
+.banner{border-radius:8px}table{background:#fff}
+.mono{font-size:13px}.small{font-size:13px}
+.print-only{display:none}
+}
+@media print{.screen-only{display:none}}</style></head><body>
 <h1>NEXUS service report: payments-api</h1>
 <p class="meta">Node 18 to Node 24 (stepwise, 3 hops: 18 to 20, 20 to 22, 22 to 24) &middot; ticket CHG0012345 &middot; run 20261128T104503Z-7f3a &middot; NEXUS 0.2.0 &middot; finished 2026-11-28T11:12:40Z &middot; by a.rahman</p>
 <div class="banner AMBER" role="status"><b>AMBER</b> &nbsp; Rule A2: at least one must-fix finding is still open.<br>1 must-fix item and 5 other items need a person before this service can be called done. A person must review before this service is certified.</div>
@@ -23,9 +32,18 @@ ul{margin:.5mm 0 0 4mm;padding:0}</style></head><body>
 <p class="small">5 edits in 4 files, SAFE sites only: <span class="mono">src/config/load.mjs (2), src/routes/transfer.js (1), src/util/files.js (1), src/util/merge.js (1)</span>. REVIEW and UNPROVEN sites were left unchanged. Nothing was pushed.</p>
 
 <h2>2. Needs a human (6)</h2>
-<table><tr><th>Id</th><th>Kind</th><th>Where (file:line)</th><th>Code</th><th>What</th></tr>
-<tr><td><span class="nw">OI-001</span></td><td><span class="nw">FINDING</span></td><td><span class="mono">src/crypto/vault.js:57</span></td><td><span class="nw">NX-R001</span></td><td>must-fix: removed API; needs a security decision</td></tr>
-<tr><td><span class="nw">OI-002</span></td><td><span class="nw">REVIEW</span></td><td><span class="mono">src/legacy/pad.js:14</span></td><td><span class="nw">NX-R012</span></td><td>requires-testing: replacement depends on the argument type</td></tr>
+<p class="screen-only small">Open upgrade/problems.txt beside this page and click a line to jump to the file. This page lists the same items and does not link out.</p>
+<table class="screen-only"><tr><th>Id</th><th>Kind</th><th>Where (file:line)</th><th>Code</th><th>What</th></tr>
+<tr class="must-fix"><td><span class="nw">OI-001</span></td><td><span class="nw">FINDING</span></td><td><span class="mono">src/crypto/vault.js:57</span></td><td><span class="nw">NX-R001</span></td><td>must-fix: removed API; needs a security decision</td></tr>
+<tr class="requires-testing"><td><span class="nw">OI-002</span></td><td><span class="nw">REVIEW</span></td><td><span class="mono">src/legacy/pad.js:14</span></td><td><span class="nw">NX-R012</span></td><td>requires-testing: replacement depends on the argument type</td></tr>
+<tr><td><span class="nw">OI-003</span></td><td><span class="nw">UNPROVEN</span></td><td><span class="mono">src/plugins/loader.js:12</span></td><td><span class="nw">NX-U001</span></td><td>dynamic require: NEXUS cannot see what it loads</td></tr>
+<tr><td><span class="nw">OI-004</span></td><td><span class="nw">CERT</span></td><td><span class="mono">test/fixtures/legacy-client.pem</span></td><td><span class="nw">-</span></td><td>rsa 1024 bits; Node 24 rejects keys under 2048</td></tr>
+<tr><td><span class="nw">OI-005</span></td><td><span class="nw">DEPENDENCY</span></td><td><span class="mono">package-lock.json</span></td><td><span class="nw">NX-W411</span></td><td>bcrypt: the dependency database says upgrade for Node 24</td></tr>
+<tr><td><span class="nw">OI-006</span></td><td><span class="nw">RUNTIME</span></td><td><span class="mono">.nvmrc:1</span></td><td><span class="nw">NX-W312</span></td><td>4 runtime declarations still name Node 18 (use bump-runtime)</td></tr>
+</table>
+<table class="print-only"><tr><th>Id</th><th>Kind</th><th>Where (file:line)</th><th>Code</th><th>What</th></tr>
+<tr class="must-fix"><td><span class="nw">OI-001</span></td><td><span class="nw">FINDING</span></td><td><span class="mono">src/crypto/vault.js:57</span></td><td><span class="nw">NX-R001</span></td><td>must-fix: removed API; needs a security decision</td></tr>
+<tr class="requires-testing"><td><span class="nw">OI-002</span></td><td><span class="nw">REVIEW</span></td><td><span class="mono">src/legacy/pad.js:14</span></td><td><span class="nw">NX-R012</span></td><td>requires-testing: replacement depends on the argument type</td></tr>
 <tr><td><span class="nw">OI-003</span></td><td><span class="nw">UNPROVEN</span></td><td><span class="mono">src/plugins/loader.js:12</span></td><td><span class="nw">NX-U001</span></td><td>dynamic require: NEXUS cannot see what it loads</td></tr>
 <tr><td><span class="nw">OI-004</span></td><td><span class="nw">CERT</span></td><td><span class="mono">test/fixtures/legacy-client.pem</span></td><td><span class="nw">-</span></td><td>rsa 1024 bits; Node 24 rejects keys under 2048</td></tr>
 <tr><td><span class="nw">OI-005</span></td><td><span class="nw">DEPENDENCY</span></td><td><span class="mono">package-lock.json</span></td><td><span class="nw">NX-W411</span></td><td>bcrypt: the dependency database says upgrade for Node 24</td></tr>

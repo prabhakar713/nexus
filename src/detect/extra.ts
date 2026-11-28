@@ -185,6 +185,7 @@ function checkSpecifier(node: Node, spec: string, emit: Emit): void {
   const binding: Confidence = prefixed ? 'SAFE' : 'REVIEW';
   if (INTERNAL_MODULES.has(bare)) emit(node, rule('NX-R027'), binding);
   else if (bare === 'punycode') emit(node, rule('NX-R028'), binding);
+  else if (bare === 'domain') emit(node, rule('NX-R061'), binding);
 }
 
 function detectModuleSpecifiers(sf: SourceFile, emit: Emit): void {
@@ -228,8 +229,8 @@ function detectUnhandledRejections(sf: SourceFile, emit: Emit): void {
     }
     // new Promise(async (resolve, reject) => ...): a throw inside the executor is never caught
     if (Node.isNewExpression(n)) {
-      const callee = n.getExpression();
-      if (Node.isIdentifier(callee) && callee.getText() === 'Promise' && declarationsOf(callee).length === 0) {
+      const r = resolveExpression(n.getExpression());
+      if (r.kind === 'global' && r.name === 'Promise') {
         const a = n.getArguments()[0];
         if (a && (Node.isArrowFunction(a) || Node.isFunctionExpression(a)) && a.isAsync()) emit(n, rule('NX-R034'), 'SAFE');
       }
@@ -292,8 +293,74 @@ function detectAsyncStreamMethods(sf: SourceFile, emit: Emit): void {
 }
 
 /** Every custom AST detector, in a fixed order. */
+/** The global Error stack-trace API. A local binding named Error is not the global. */
+function detectStackTraceApi(sf: SourceFile, emit: Emit): void {
+  sf.forEachDescendant((n) => {
+    if (!Node.isPropertyAccessExpression(n)) return;
+    const name = n.getName();
+    if (name !== 'captureStackTrace' && name !== 'prepareStackTrace') return;
+    const r = resolveExpression(n.getExpression());
+    if (r.kind === 'global' && r.name === 'Error') emit(n, rule('NX-R063'), 'REVIEW');
+  });
+}
+
+/** DEP0144. The free CommonJS `module` binding, or a binding of the built-in module module. */
+function detectModuleParent(sf: SourceFile, emit: Emit): void {
+  sf.forEachDescendant((n) => {
+    if (!Node.isPropertyAccessExpression(n) || n.getName() !== 'parent') return;
+    const obj = strip(n.getExpression());
+    if (!Node.isIdentifier(obj)) return;
+    if (obj.getText() === 'module' && declarationsOf(obj).length === 0) { emit(n, rule('NX-R062'), 'SAFE'); return; }
+    const r = resolveExpression(obj);
+    if (r.kind === 'module' && r.ref.module === 'module') emit(n, rule('NX-R062'), r.ref.confidence);
+  });
+}
+
+function detectCommonJsEsmBlockers(sf: SourceFile, emit: Emit): void {
+  const r = rule('NX-R064');
+  sf.forEachDescendant((n) => {
+    if (Node.isCallExpression(n)) {
+      const callee = n.getExpression();
+      const isRequire = Node.isIdentifier(callee) && callee.getText() === 'require' && declarationsOf(callee).length === 0;
+      if (!isRequire) return;
+      const spec = staticString(n.getArguments()[0]);
+      if (spec !== null && spec.toLowerCase().endsWith('.json')) emit(n, r, 'SAFE');
+      return;
+    }
+    if (Node.isIdentifier(n) && (n.getText() === '__dirname' || n.getText() === '__filename')) {
+      const parent = n.getParent();
+      if (parent && Node.isPropertyAccessExpression(parent) && parent.getNameNode() === n) return;
+      if (parent && Node.isPropertyAssignment(parent) && parent.getNameNode() === n) return;
+      if (parent && (Node.isParameterDeclaration(parent) || Node.isVariableDeclaration(parent) || Node.isFunctionDeclaration(parent) || Node.isClassDeclaration(parent)) && parent.getNameNode() === n) return;
+      if (declarationsOf(n).length === 0) emit(n, r, 'SAFE');
+    }
+  });
+}
+
+function detectSharedSupertestAgent(sf: SourceFile, emit: Emit): void {
+  const r = rule('NX-R065');
+  sf.forEachDescendant((n) => {
+    if (!Node.isVariableDeclaration(n) || !Node.isIdentifier(n.getNameNode())) return;
+    const init = n.getInitializer();
+    if (!init) return;
+    const call = strip(init);
+    if (!Node.isCallExpression(call)) return;
+    const callee = strip(call.getExpression());
+    const target = Node.isPropertyAccessExpression(callee) && callee.getName() === 'agent'
+      ? resolveExpression(callee.getExpression())
+      : resolveExpression(callee);
+    if (target.kind === 'module' && target.ref.module === 'supertest' && target.ref.imported === null) {
+      emit(n, r, target.ref.confidence);
+    }
+  });
+}
+
 export function runExtraDetectors(sf: SourceFile, emit: Emit): void {
   detectDirentPath(sf, emit);
+  detectModuleParent(sf, emit);
+  detectStackTraceApi(sf, emit);
+  detectCommonJsEsmBlockers(sf, emit);
+  detectSharedSupertestAgent(sf, emit);
   detectZlibBytesRead(sf, emit);
   detectProcessAssignments(sf, emit);
   detectModuleSpecifiers(sf, emit);

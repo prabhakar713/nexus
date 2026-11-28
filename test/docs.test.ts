@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 // TASKS.md and ENTERPRISE-IMPROVEMENTS.md legitimately name files that do not exist yet.
 const FUTURE = new Set(['docs/TASKS.md', 'docs/ENTERPRISE-IMPROVEMENTS.md']);
 const docs = ['AGENTS.md', 'README.md', ...readdirSync(path.join(root, 'docs')).map((f) => 'docs/' + f), ...readdirSync(path.join(root, '.cursor/rules')).map((f) => '.cursor/rules/' + f)]
-  .filter((f) => !FUTURE.has(f));
+  .filter((f) => !FUTURE.has(f) && statSync(path.join(root, f)).isFile());
 
 describe('documentation stays honest', () => {
   for (const doc of docs) {

@@ -94,6 +94,27 @@ describe('resolveOut', () => {
     }
     expect([diffSnapshots(before[0]!, snapshotTree(project)), diffSnapshots(before[1]!, snapshotTree(out))]).toEqual([[], []]);
   });
+  it('OUT_SENSITIVE for a startup folder, a shell file, an SSH file, a reserved device name, and a colon stream', () => {
+    const out = tempDir('nx-p3-out-');
+    const project = tempDir('nx-p3-prj-');
+    const refused = [
+      '~/Library/LaunchAgents',
+      '~/Library/LaunchDaemons/com.example.plist',
+      '~/.bashrc',
+      '~/.ssh/authorized_keys',
+      'CON',
+      'NUL.txt',
+      path.join(out, 'report.json:stream'),
+      'C:\\Users\\someone\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\nexus.cmd',
+    ];
+    for (const p of refused) {
+      expect(refusal(() => resolveOut(p, { projectDirs: [project], allowMissingParent: true, cwd: out })), p).toBe('OUT_SENSITIVE');
+    }
+    expect(resolveOut(path.join(out, 'inv.json'), { projectDirs: [project] })).toBe(path.join(out, 'inv.json'));
+    const link = path.join(out, 'link.json');
+    symlinkSync(path.join(out, 'inv.json'), link);
+    expect(refusal(() => resolveOut(link, { projectDirs: [], overwrite: true }))).toBe('OUT_SYMLINK');
+  });
   it('works for paths with spaces and non-ASCII letters', () => {
     const out = tempDir('nx-p3-', 'my out \u00e9');
     expect(resolveOut(path.join(out, 'r\u00e9sultat 1.json'), { projectDirs: [] })).toBe(path.join(out, 'r\u00e9sultat 1.json'));

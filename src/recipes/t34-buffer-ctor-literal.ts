@@ -20,9 +20,10 @@ const MAX_ALLOC_LITERAL = 2 ** 30;
  * another module such as safe-buffer) or whose Buffer comes from another module.
  * Buffer.from, Buffer.alloc, Buffer.allocUnsafe and globalThis.Buffer(...) are not touched.
  */
-export function analyseBufferCtorLiteral(sf: SourceFile, _ctx?: RecipeContext): Site[] {
+export function analyseBufferCtorLiteral(sf: SourceFile, ctx?: RecipeContext): Site[] {
   const b = new SiteBuilder(sf.getFullText());
   const own = declaresOwnBuffer(sf);
+  const filePath = sf.getFilePath();
   sf.forEachDescendant((n) => {
     if (!(Node.isCallExpression(n) || Node.isNewExpression(n))) return;
     const callee = n.getExpression();
@@ -31,7 +32,17 @@ export function analyseBufferCtorLiteral(sf: SourceFile, _ctx?: RecipeContext): 
     const r = resolveIdentifier(callee as Identifier);
     const node = r.kind === 'global' || (r.kind === 'module' && r.ref.module === 'buffer' && r.ref.imported === 'Buffer' && r.ref.confidence === 'SAFE');
     if (!node) { b.left('REVIEW', r.kind === 'unproven' ? 'unproven-binding' : 'buffer-not-node-global', n); return; }
-    const method = chooseMethod(n.getArguments());
+    const args = n.getArguments();
+    const method = chooseMethod(args);
+    if (method.review === 'argument-type-unknown' && ctx?.typeOfExpr && args.length >= 1 && args.length <= 2) {
+      const first = unwrapExpr(args[0]!);
+      if (ctx.typeOfExpr(filePath, first.getStart(), first.getEnd()) === 'string') {
+        if (args.length === 1 || Node.isStringLiteral(args[1]!) || ctx.typeOfExpr(filePath, args[1]!.getStart(), args[1]!.getEnd()) === 'string') {
+          b.safe('typed-string-to-from', [{ start: n.getStart(), end: callee.getEnd(), text: 'Buffer.from' }]);
+          return;
+        }
+      }
+    }
     if (method.review) { b.left('REVIEW', method.review, n); return; }
     // `new Buffer(` -> `Buffer.from(`: the edit covers `new Buffer` (or just `Buffer`); the argument list is untouched.
     b.safe(method.method === 'from' ? 'literal-to-from' : 'integer-literal-to-alloc', [{ start: n.getStart(), end: callee.getEnd(), text: `Buffer.${method.method}` }]);

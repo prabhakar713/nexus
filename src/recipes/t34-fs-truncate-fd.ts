@@ -20,8 +20,9 @@ type FdState = { state: 'proven' } | { state: 'candidate'; reason: string } | nu
  * like a descriptor but is not proven, a proven descriptor passed to a named import, a destructured require or a direct require('fs').truncate call.
  * Not reported: a string or template literal (a path), and any other first argument (the normal case: a path).
  */
-export function analyseFsTruncateFd(sf: SourceFile, _ctx?: RecipeContext): Site[] {
+export function analyseFsTruncateFd(sf: SourceFile, ctx?: RecipeContext): Site[] {
   const b = new SiteBuilder(sf.getFullText());
+  const filePath = sf.getFilePath();
 
   const fsMember = (call: Node, members: string[]): boolean => {
     if (!Node.isCallExpression(call)) return false;
@@ -63,8 +64,15 @@ export function analyseFsTruncateFd(sf: SourceFile, _ctx?: RecipeContext): Site[
     const args = n.getArguments();
     if (args.length === 0 || Node.isSpreadElement(args[0]!)) { b.left('REVIEW', 'unexpected-arguments', n); return; }
     const fd = fdState(args[0]!);
-    if (fd === null) return;
-    if (fd.state === 'candidate') { b.left('REVIEW', fd.reason, n); return; }
+    let provenByType = false;
+    if ((fd === null || fd.state === 'candidate') && ctx?.typeOfExpr) {
+      const a = unwrapExpr(args[0]!);
+      if (ctx.typeOfExpr(filePath, a.getStart(), a.getEnd()) === 'number') provenByType = true;
+    }
+    if (!provenByType) {
+      if (fd === null) return;
+      if (fd.state === 'candidate') { b.left('REVIEW', fd.reason, n); return; }
+    }
     if (!Node.isPropertyAccessExpression(callee)) { b.left('REVIEW', r.ref.how === 'destructured' ? 'destructured-require' : 'named-import', n); return; }
     if (!Node.isIdentifier(callee.getExpression())) { b.left('REVIEW', 'direct-require-call', n); return; }
     if (r.ref.confidence !== 'SAFE') { b.left('REVIEW', 'require-not-proven', n); return; }

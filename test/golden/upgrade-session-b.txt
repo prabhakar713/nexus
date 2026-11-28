@@ -11,11 +11,13 @@ Hop 1 of 1: Node 22 to 24
   Rules checked  23: NX-R002 NX-R003 ... NX-R058 (none found)
   Recipes        add-new-to-node-classes, buffer-ctor-literal,
                  create-require-from-path, crypto-hash-ctor, dirent-path,
-                 dns-lookup-numeric-family, fs-access-constants,
-                 fs-truncate-fd, import-assertions-to-attributes,
+                 dns-lookup-numeric-family, express-5, fastify-5,
+                 fs-access-constants, fs-truncate-fd,
+                 import-assertions-to-attributes, jest-upgrade,
+                 koa-next-upgrade, nestjs-upgrade, process-assert,
                  process-mainmodule, rsa-pss-options, slowbuffer, sys-to-util,
-                 util-extend, util-is-array, util-is-buffer, util-is-typeof,
-                 util-is-types
+                 url-parse, util-extend, util-is-array, util-is-buffer,
+                 util-is-typeof, util-is-types
   5 of 8  Dry run     OK       0 edits.
   6 of 8  Apply       SKIPPED  Nothing to change.
   7 of 8  Verify      OK       Tests passed on Node 24 (docker), <n> s. Same

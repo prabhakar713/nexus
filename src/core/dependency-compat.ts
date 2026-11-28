@@ -1,7 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import semver from 'semver';
 import { z } from 'zod';
+import { sha256Hex } from './canonical.js';
+import { DEPENDENCY_COMPAT_SHA256 } from './data-pin.js';
 
 /**
  * Dependency compatibility database (T30). The data comes from the research database (see docs/DEPENDENCY-COMPAT.md).
@@ -92,8 +95,26 @@ export interface LoadedCompat { db: CompatDb; index: Map<string, CompatRecord>; 
 
 export const DEFAULT_COMPAT_FILE = new URL('../../data/dependency-compat.json', import.meta.url);
 
-/** Load and validate the database. Refuses (throws) on any schema problem: it never guesses. The message names JSON paths, never file content. */
+/**
+ * The built-in database must match the hash compiled into the program (SEC-005). A sidecar rewritten to match a tamper
+ * still fails, because the expected hash is this constant. `root`, when set, is a portable bundle directory.
+ * The error text does not include file bytes.
+ */
+export function verifyBuiltinData(root?: string): void {
+  const file = root ? path.join(path.resolve(root), 'data', 'dependency-compat.json') : fileURLToPath(DEFAULT_COMPAT_FILE);
+  const side = path.join(path.dirname(file), 'dependency-compat.sha256');
+  if (!existsSync(file)) throw new Error('built-in dependency database is missing');
+  if (!existsSync(side)) throw new Error('built-in dependency database hash file is missing');
+  const hash = sha256Hex(readFileSync(file));
+  const sideHash = readFileSync(side, 'utf8').trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(sideHash) || hash !== DEPENDENCY_COMPAT_SHA256 || sideHash !== DEPENDENCY_COMPAT_SHA256) {
+    throw new Error('built-in dependency database hash does not match the program pin');
+  }
+}
+
+/** Load and validate the database. Refuses (throws) on any schema problem: it never guesses. The message names JSON paths, never file content. A custom file is an operator override and is not pinned. */
 export function loadCompat(file?: string): LoadedCompat {
+  if (!file) verifyBuiltinData();
   const where = file ? path.resolve(file) : 'built-in';
   let raw: unknown;
   try { raw = JSON.parse(readFileSync(file ? path.resolve(file) : DEFAULT_COMPAT_FILE, 'utf8')); } catch (e) {

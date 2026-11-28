@@ -83,8 +83,11 @@ describe('service report renderer (port of the prototype)', () => {
     const base = e.openItems[0];
     e.openItems = Array.from({ length: 20 }, (_, i) => ({ ...base, id: `OI-${String(i + 1).padStart(3, '0')}`, file: `src/f${i}.js`, line: i + 1 }));
     const h = renderServiceReport(e).html;
-    const rowsInSection = h.split('<h2>2.')[1].split('<h2>3.')[0].match(/<tr>/g)!.length;
-    expect(rowsInSection).toBe(1 + MAX_HTML_ITEMS + 1); // header, 8 items, "+12 more"
+    const section = h.split('<h2>2.')[1].split('<h2>3.')[0];
+    const printTable = section.split('<table class="print-only">')[1].split('</table>')[0];
+    const screenTable = section.split('<table class="screen-only">')[1].split('</table>')[0];
+    expect(printTable.match(/<tr[\s>]/g)!.length).toBe(1 + MAX_HTML_ITEMS + 1); // header, 8 items, "+12 more"
+    expect(screenTable.match(/<tr[\s>]/g)!.length).toBe(1 + 20);
     expect(h).toContain('+12 more in 01-discovery/report/findings.csv');
     expect(h).toContain('Needs a human (20)');
     const md = renderServiceReport(e).md;
@@ -198,6 +201,7 @@ describe('report --run (T54)', () => {
     const htmlFile = path.join(t.evidence, 'upgrade', 'service-report.html');
     expect(readFileSync(htmlFile, 'utf8')).toContain('NEXUS service report: payments-api');
     expect(readFileSync(path.join(t.evidence, 'upgrade', 'service-report.md'), 'utf8')).toContain('## Verdict: AMBER');
+    expect(readFileSync(path.join(t.evidence, 'upgrade', 'problems.txt'), 'utf8')).toMatch(/:\d+:1: (error|warning|info) NX-/);
     // a second run still verifies (the derived views are not part of the check) and gives identical files
     const before = readFileSync(htmlFile, 'utf8');
     expect(runReportRun({ run: t.service, platform: 'win32', env: {} }).exitCode).toBe(0);

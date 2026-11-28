@@ -54,7 +54,7 @@ export function scrub<T>(value: T): T {
   return value;
 }
 
-export const EXCLUDED_FROM_MANIFEST = new Set(['upgrade/state.json', 'upgrade/manifest.json', 'upgrade/summary.json', 'upgrade/service-report.html', 'upgrade/service-report.md', 'upgrade/run.lock']);
+export const EXCLUDED_FROM_MANIFEST = new Set(['upgrade/state.json', 'upgrade/manifest.json', 'upgrade/summary.json', 'upgrade/service-report.html', 'upgrade/service-report.md', 'upgrade/problems.txt', 'upgrade/run.lock']);
 
 export type ArtifactKind = 'json' | 'log' | 'plan' | 'report' | 'csv' | 'sbom';
 

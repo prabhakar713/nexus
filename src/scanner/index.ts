@@ -1,12 +1,14 @@
 import fg from 'fast-glob';
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { configKind, readConfigText } from '../core/config-read.js';
+import { MAX_FILE_BYTES } from '../core/files.js';
+import { parseYamlBounded } from '../core/yaml-parse.js';
 import { SUPPORTED_SOURCE_MAJORS, SUPPORTED_TARGET_MAJOR } from '../kb/index.js';
 import { resolveDeclared, type VersionClass } from '../core/node-version.js';
 import type { FileStatus } from '../core/files.js';
 
-export type NodeVersionKind = 'engines' | 'nvmrc' | 'node-version' | 'tool-versions' | 'dockerfile' | 'compose';
+export type NodeVersionKind = 'engines' | 'nvmrc' | 'node-version' | 'tool-versions' | 'dockerfile' | 'compose' | 'k8s';
 export interface NodeVersionSource { file: string; declared: string; kind: NodeVersionKind }
 /** A change NEXUS proposes but never makes. Text only; the file is not edited. */
 export interface Suggestion { file: string; kind: NodeVersionKind | 'types-node'; text: string }
@@ -40,10 +42,32 @@ export interface ScanReport {
 }
 
 /** Not read by `scan`. Said out loud so a clean scan is never mistaken for full coverage. */
-export const NOT_SCANNED = ['Kubernetes manifests', 'Helm charts', 'Terraform', 'AWS CloudFormation', 'Azure DevOps pipelines', 'Bamboo', 'TeamCity'];
+export const NOT_SCANNED = ['Terraform', 'AWS CloudFormation', 'Azure DevOps pipelines', 'Bamboo', 'TeamCity'];
+
+/** Same paths as detect T38: a Kubernetes or Helm file, not an arbitrary YAML file. */
+export const K8S_GLOB = [
+  '**/{k8s,kubernetes,manifests,deploy,deployment,deployments,helm,charts,openshift,kustomize}/**/*.{yml,yaml}',
+  '**/*{deployment,statefulset,daemonset,cronjob,rollout}*.{yml,yaml}',
+];
+
+/** Node image pins in a manifest. A Helm template line (it contains `{{`) is skipped: the value is not a version. */
+export function k8sNodePins(text: string): string[] {
+  const found: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('#') || trimmed.includes('{{')) continue;
+    const image = trimmed.match(/(?:image|baseImage)\s*:\s*["']?(?:[^\s"']+\/)?node:([^\s"']+)/i);
+    if (image) { found.push(image[1]!); continue; }
+    const ver = trimmed.match(/nodeVersion\s*:\s*["']?(\d+(?:\.\d+){0,2}[\w.\-]*)/i);
+    if (ver) found.push(ver[1]!);
+  }
+  return found;
+}
 
 const IGNORE = ['**/node_modules/**', '**/.git/**'];
+const IGNORE_GENERATED = ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/build/**', '**/coverage/**', '**/vendor/**'];
 const FG = { ignore: IGNORE, followSymbolicLinks: false, dot: true } as const;
+const FG_MANIFEST = { ignore: IGNORE_GENERATED, followSymbolicLinks: false, dot: true } as const;
 
 /** Packages that commonly contain native code or prebuilt binaries. A lead for review, not proof. */
 export const NATIVE_HINTS = [
@@ -56,12 +80,24 @@ export const NATIVE_HINTS = [
   'node-expat', 'oracle', 'newrelic', 'snappy', 'puppeteer', 'mongodb-memory-server', '@datadog/pprof', '@newrelic/fn-inspect',
 ];
 
-const readJson = (p: string): any | null => {
-  try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return null; }
-};
-const readText = (p: string): string | null => {
-  try { return readFileSync(p, 'utf8'); } catch { return null; }
-};
+/**
+ * Text of a config file. A symbolic link is recorded as skipped and is not opened.
+ * Missing and unreadable files return null without a status row (callers already treat those as absent).
+ */
+function configText(abs: string, rel: string, fileStatus: FileStatus[], warnings: string[]): string | null {
+  const r = readConfigText(abs, MAX_FILE_BYTES);
+  if (r.status === 'too-large') {
+    fileStatus.push({ file: rel, status: 'skipped', reason: 'larger than 2 MiB' });
+    warnings.push(`${rel} is larger than 2 MiB and was not read`);
+    return null;
+  }
+  if (r.status === 'ok') return r.text;
+  if (r.status === 'symlink') {
+    fileStatus.push({ file: rel, status: 'skipped', reason: 'symbolic link' });
+    warnings.push(`${rel} is a symbolic link and was not read`);
+  }
+  return null;
+}
 
 /** Collect node versions from a parsed GitHub Actions workflow: node-version, node-version-file, matrix.node(-version). */
 function collectWorkflowVersions(obj: unknown, out: string[], inMatrix = false): void {
@@ -79,57 +115,118 @@ function collectWorkflowVersions(obj: unknown, out: string[], inMatrix = false):
   }
 }
 
+/** A version pin is a short line. A longer line is skipped so a space-filled line cannot stall the scan. */
+const MAX_SCAN_LINE = 4096;
+
 function jenkinsVersions(text: string): string[] {
   const found = new Set<string>();
   const patterns: RegExp[] = [
-    /\bnodejs\s*\(?\s*(?:nodeJSInstallationName\s*:\s*)?['"]([^'"]+)['"]/g,
-    /\bNODE_VERSION\s*=\s*['"]?([\w.\-]+)/g,
+    /\bnodejs\s{0,20}\(?\s{0,20}(?:nodeJSInstallationName\s{0,20}:\s{0,20})?['"]([^'"]+)['"]/g,
+    /\bNODE_VERSION\s{0,20}=\s{0,20}['"]?([\w.\-]+)/g,
     /\bnode:(\d[\w.\-]*)/g,
-    /\bnvm use\s+([\w.\-/]+)/g,
+    /\bnvm use\s{1,20}([\w.\-/]+)/g,
   ];
-  for (const re of patterns) for (const m of text.matchAll(re)) found.add(m[1]);
+  for (const line of text.split(/\r?\n/)) {
+    if (line.length > MAX_SCAN_LINE) continue;
+    for (const re of patterns) for (const m of line.matchAll(re)) found.add(m[1]);
+  }
   return [...found];
 }
 
 export async function scanProject(rootDir: string): Promise<ScanReport> {
   const fileStatus: FileStatus[] = [];
   const pkgPath = path.join(rootDir, 'package.json');
-  const pkg = readJson(pkgPath);
-  fileStatus.push(!existsSync(pkgPath) ? { file: 'package.json', status: 'skipped', reason: 'not found' } : pkg ? { file: 'package.json', status: 'ok' } : { file: 'package.json', status: 'error', reason: 'not valid JSON' });
+  const pkgRead = readConfigText(pkgPath, MAX_FILE_BYTES);
+  let pkg: any = null;
   const nodeVersions: NodeVersionSource[] = [];
   const warnings: string[] = [];
-  if (!pkg) warnings.push('package.json not found or not valid JSON');
+  if (pkgRead.status === 'missing') {
+    fileStatus.push({ file: 'package.json', status: 'skipped', reason: 'not found' });
+    warnings.push('package.json not found or not valid JSON');
+  } else if (pkgRead.status === 'symlink') {
+    fileStatus.push({ file: 'package.json', status: 'skipped', reason: 'symbolic link' });
+    warnings.push('package.json is a symbolic link and was not read');
+  } else if (pkgRead.status === 'too-large') {
+    fileStatus.push({ file: 'package.json', status: 'skipped', reason: 'larger than 2 MiB' });
+    warnings.push('package.json is larger than 2 MiB and was not read');
+  } else if (pkgRead.status === 'ok') {
+    try {
+      const parsed = JSON.parse(pkgRead.text);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+      pkg = parsed;
+      fileStatus.push({ file: 'package.json', status: 'ok' });
+    } catch {
+      fileStatus.push({ file: 'package.json', status: 'error', reason: 'not valid JSON' });
+      warnings.push('package.json not found or not valid JSON');
+    }
+  } else {
+    fileStatus.push({ file: 'package.json', status: 'error', reason: 'not valid JSON' });
+    warnings.push('package.json not found or not valid JSON');
+  }
 
-  // Node.js version: engines.node ONLY (never engines.npm), plus other declared sources.
+  // Node.js version: engines.node ONLY (never engines.npm), plus other declared sources (root and nested).
   if (pkg?.engines?.node) nodeVersions.push({ file: 'package.json (engines.node)', declared: String(pkg.engines.node), kind: 'engines' });
-  for (const [f, kind] of [['.nvmrc', 'nvmrc'], ['.node-version', 'node-version']] as const) {
-    const t = readText(path.join(rootDir, f))?.split(/\r?\n/).find((l) => l.trim());
-    if (t) nodeVersions.push({ file: f, declared: t.trim(), kind });
+  for (const rel of (await fg(['**/package.json'], { cwd: rootDir, ...FG_MANIFEST })).sort()) {
+    if (rel === 'package.json') continue;
+    const text = configText(path.join(rootDir, rel), rel, fileStatus, warnings);
+    if (text === null) continue;
+    try {
+      const parsed = JSON.parse(text) as { engines?: { node?: unknown } } | null;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.engines?.node) {
+        nodeVersions.push({ file: `${rel} (engines.node)`, declared: String(parsed.engines.node), kind: 'engines' });
+      }
+      fileStatus.push({ file: rel, status: 'ok' });
+    } catch {
+      fileStatus.push({ file: rel, status: 'error', reason: 'not valid JSON' });
+      warnings.push(`${rel} is not valid JSON`);
+    }
+  }
+  for (const [pattern, rootFile, kind] of [['**/.nvmrc', '.nvmrc', 'nvmrc'], ['**/.node-version', '.node-version', 'node-version']] as const) {
+    const matched = (await fg([pattern], { cwd: rootDir, ...FG_MANIFEST })).sort();
+    if (!matched.includes(rootFile)) configText(path.join(rootDir, rootFile), rootFile, fileStatus, warnings);
+    for (const rel of matched) {
+      const t = configText(path.join(rootDir, rel), rel, fileStatus, warnings)?.split(/\r?\n/).find((l) => l.trim());
+      if (t) nodeVersions.push({ file: rel, declared: t.trim(), kind });
+    }
   }
   // asdf / mise: "nodejs 18.19.0" (or "node 18.19.0"). Only the first version on the line is read.
-  for (const line of (readText(path.join(rootDir, '.tool-versions')) ?? '').split(/\r?\n/)) {
-    const m = line.replace(/#.*/, '').trim().match(/^(?:nodejs|node)\s+(\S+)/);
-    if (m) nodeVersions.push({ file: '.tool-versions', declared: m[1], kind: 'tool-versions' });
+  const matchedTool = (await fg(['**/.tool-versions'], { cwd: rootDir, ...FG_MANIFEST })).sort();
+  if (!matchedTool.includes('.tool-versions')) configText(path.join(rootDir, '.tool-versions'), '.tool-versions', fileStatus, warnings);
+  for (const rel of matchedTool) {
+    for (const line of (configText(path.join(rootDir, rel), rel, fileStatus, warnings) ?? '').split(/\r?\n/)) {
+      const m = line.replace(/#.*/, '').trim().match(/^(?:nodejs|node)\s+(\S+)/);
+      if (m) nodeVersions.push({ file: rel, declared: m[1], kind: 'tool-versions' });
+    }
   }
   const dockerfiles = (await fg(['**/Dockerfile*'], { cwd: rootDir, ...FG })).sort();
   for (const d of dockerfiles) {
-    for (const line of (readText(path.join(rootDir, d)) ?? '').split(/\r?\n/)) {
-      const m = line.match(/^\s*FROM\s+(?:--\S+\s+)*\S*\bnode:(\S+)/i);
+    for (const line of (configText(path.join(rootDir, d), d, fileStatus, warnings) ?? '').split(/\r?\n/)) {
+      if (line.length > MAX_SCAN_LINE) continue;
+      const m = line.match(/^\s{0,20}FROM\s{1,20}(?:--\S+\s{1,20})*\S*\bnode:(\S+)/i);
       if (m) nodeVersions.push({ file: d, declared: m[1], kind: 'dockerfile' });
     }
   }
   // docker-compose: services.*.image such as node:18-alpine
   for (const c of (await fg(['**/{docker-compose,compose}*.{yml,yaml}'], { cwd: rootDir, ...FG })).sort()) {
-    const text = readText(path.join(rootDir, c));
+    const text = configText(path.join(rootDir, c), c, fileStatus, warnings);
     if (!text) continue;
     try {
-      const doc = parseYaml(text) as { services?: Record<string, { image?: unknown }> } | null;
+      const doc = parseYamlBounded(text) as { services?: Record<string, { image?: unknown }> } | null;
       for (const svc of Object.values(doc?.services ?? {})) {
         const m = typeof svc?.image === 'string' ? svc.image.match(/(?:^|\/)node:(\S+)$/) : null;
         if (m) nodeVersions.push({ file: c, declared: m[1], kind: 'compose' });
       }
       fileStatus.push({ file: c, status: 'ok' });
-    } catch { warnings.push(`could not parse YAML: ${c}`); fileStatus.push({ file: c, status: 'error', reason: 'not valid YAML' }); }
+      } catch { warnings.push(`could not parse YAML: ${c}`); fileStatus.push({ file: c, status: 'error', reason: 'not valid YAML' }); }
+  }
+  const seenManifests = new Set<string>();
+  for (const f of (await fg(K8S_GLOB, { cwd: rootDir, ...FG })).sort()) {
+    if (seenManifests.has(f)) continue;
+    seenManifests.add(f);
+    const text = configText(path.join(rootDir, f), f, fileStatus, warnings);
+    if (text === null) continue;
+    for (const declared of k8sNodePins(text)) nodeVersions.push({ file: f, declared, kind: 'k8s' });
+    fileStatus.push({ file: f, status: 'ok' });
   }
 
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies } as Record<string, string>;
@@ -139,34 +236,48 @@ export async function scanProject(rootDir: string): Promise<ScanReport> {
   if (deps['fastify']) frameworks.push('Fastify');
 
   const lock: Array<[string, string]> = [['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['package-lock.json', 'npm']];
-  const packageManager = lock.find(([f]) => existsSync(path.join(rootDir, f)))?.[1] ?? null;
+  const packageManager = lock.find(([f]) => {
+    const kind = configKind(path.join(rootDir, f));
+    if (kind === 'symlink') {
+      fileStatus.push({ file: f, status: 'skipped', reason: 'symbolic link' });
+      warnings.push(`${f} is a symbolic link and was not read`);
+    }
+    return kind === 'file';
+  })?.[1] ?? null;
 
   // CI references
   const ci: CiReference[] = [];
   const workflows = (await fg(['.github/workflows/*.{yml,yaml}'], { cwd: rootDir, ...FG })).sort();
   for (const w of workflows) {
-    const text = readText(path.join(rootDir, w));
+    const text = configText(path.join(rootDir, w), w, fileStatus, warnings);
     if (!text) continue;
     const versions: string[] = [];
-    try { collectWorkflowVersions(parseYaml(text), versions); fileStatus.push({ file: w, status: 'ok' }); } catch { warnings.push(`could not parse YAML: ${w}`); fileStatus.push({ file: w, status: 'error', reason: 'not valid YAML' }); }
+    try { collectWorkflowVersions(parseYamlBounded(text), versions); fileStatus.push({ file: w, status: 'ok' }); } catch { warnings.push(`could not parse YAML: ${w}`); fileStatus.push({ file: w, status: 'error', reason: 'not valid YAML' }); }
     ci.push({ file: w, kind: 'github-actions', versions: [...new Set(versions)] });
   }
   for (const j of (await fg(['**/Jenkinsfile*'], { cwd: rootDir, ...FG })).sort()) {
-    ci.push({ file: j, kind: 'jenkins', versions: jenkinsVersions(readText(path.join(rootDir, j)) ?? '') });
+    const text = configText(path.join(rootDir, j), j, fileStatus, warnings);
+    if (text === null) continue;
+    ci.push({ file: j, kind: 'jenkins', versions: jenkinsVersions(text) });
   }
-  if (existsSync(path.join(rootDir, '.gitlab-ci.yml'))) {
-    const vs = [...new Set([...(readText(path.join(rootDir, '.gitlab-ci.yml')) ?? '').matchAll(/\bnode:(\d[\w.\-]*)/g)].map((m) => m[1]))];
+  const gitlabText = configText(path.join(rootDir, '.gitlab-ci.yml'), '.gitlab-ci.yml', fileStatus, warnings);
+  if (gitlabText !== null) {
+    const vs = [...new Set([...gitlabText.matchAll(/\bnode:(\d[\w.\-]*)/g)].map((m) => m[1]))];
     ci.push({ file: '.gitlab-ci.yml', kind: 'gitlab-ci', versions: vs });
   }
 
   // Process managers (paths and flags only; no environment values are read or reported)
   const processManagers: ProcessManagerRef[] = [];
   for (const f of (await fg(['**/{ecosystem,pm2}.config.{js,cjs,mjs,json}'], { cwd: rootDir, ...FG })).sort()) {
-    const interp = (readText(path.join(rootDir, f)) ?? '').match(/\binterpreter\s*['"]?\s*:\s*['"]([^'"]+)['"]/);
+    const text = configText(path.join(rootDir, f), f, fileStatus, warnings);
+    if (text === null) continue;
+    const interp = text.match(/\binterpreter\s*['"]?\s*:\s*['"]([^'"]+)['"]/);
     processManagers.push({ file: f, kind: 'pm2', ...(interp ? { interpreter: interp[1] } : {}) });
   }
   for (const f of (await fg(['**/*.service'], { cwd: rootDir, ...FG })).sort()) {
-    const execLines = (readText(path.join(rootDir, f)) ?? '').split(/\r?\n/).filter((l) => /^\s*ExecStart\s*=/.test(l));
+    const text = configText(path.join(rootDir, f), f, fileStatus, warnings);
+    if (text === null) continue;
+    const execLines = text.split(/\r?\n/).filter((l) => /^\s*ExecStart\s*=/.test(l));
     processManagers.push({
       file: f, kind: 'systemd',
       referencesNode: execLines.some((l) => /\b(node|npm|pm2)\b/.test(l)),

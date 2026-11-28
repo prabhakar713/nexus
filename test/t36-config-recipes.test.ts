@@ -22,7 +22,7 @@ describe('T36: the registry', () => {
       expect(['low', 'medium', 'high']).toContain(r.risk);
       expect(r.bankingSensitive).toBe(false);
     }
-    expect(RECIPES.length).toBe(18); // 7 original + 6 (T34) + 5 (T35); a later batch changes this on purpose
+    expect(RECIPES.length).toBe(25); // 24 + koa-next-upgrade
     expect(RECIPES.some((r) => r.id.startsWith('nexus.cfg.'))).toBe(false);
   });
   it('allRecipeMetas lists code first, then config, with a kind', () => {

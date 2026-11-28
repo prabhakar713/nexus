@@ -2,6 +2,7 @@ import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import semver from 'semver';
 import { containsCanary } from '../core/egress.js';
+import { TARGET_MAJOR } from '../core/target.js';
 import { decideVerdict, readLockfile, type LockPackage, type Verdict } from '../core/p3-compat.js';
 import { DEFAULT_MAX_AGE_DAYS, freshness, parseIsoInstant } from './age.js';
 import { loadCatalog, NPM_NAME_RE, type Catalog } from './catalog.js';
@@ -61,14 +62,14 @@ export interface LeapAnalysis {
   complete: boolean;
 }
 
-export interface FullAnalysis extends LeapAnalysis { lockfileVersion: 1 | 2 | 3; lockfilePackages: number; packageName: string | null }
+export interface FullAnalysis extends LeapAnalysis { lockfileVersion: number; lockfileName?: string; lockfilePackages: number; packageName: string | null }
 
 export interface LeapCheckReport {
   schema: 1;
   kind: 'nexus-leap-check';
   service: { dirName: string; packageName: string | null };
   target: number;
-  lockfile: { file: 'package-lock.json'; lockfileVersion: 1 | 2 | 3; packages: number };
+  lockfile: { file: string; lockfileVersion: number; packages: number };
   npmrc: { present: boolean; location: 'project' | null; contentRead: false };
   catalog: LeapAnalysis['catalog'];
   depdb: LeapAnalysis['depdb'];
@@ -147,7 +148,7 @@ interface Group { name: string; version: string | null; keys: string[]; topLevel
 /** The analysis shared by `leap check` and `deps --leap`. Throws LeapError for an unusable input (exit 2 for the CLI). */
 export function analyseLeap(dirArg: string, opts: LeapOptions): FullAnalysis {
   const dir = path.resolve(dirArg);
-  const target = opts.target ?? 24;
+  const target = opts.target ?? TARGET_MAJOR;
   const maxAgeDays = opts.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS;
   const now = opts.now ?? new Date();
   const leapHosts = parseLeapHosts(opts.leapHosts);
@@ -246,7 +247,7 @@ export function analyseLeap(dirArg: string, opts: LeapOptions): FullAnalysis {
 
   const notes: LeapNote[] = [];
   if (lock.partial) notes.push({ code: 'LOCKFILE_V1_PARTIAL' }, { code: 'ENGINES_UNKNOWN' });
-  if (depdb !== null && target !== 24) notes.push({ code: 'DEPDB_DESCRIBES_NODE_24' });
+  if (depdb !== null && target !== TARGET_MAJOR) notes.push({ code: 'DEPDB_DESCRIBES_NODE_24' });
 
   const { verdict, complete } = decideVerdict({
     resolvedFindings: verdicts.review + verdicts.blocked,
@@ -277,7 +278,7 @@ export function leapCheck(dirArg: string, opts: LeapOptions): LeapCheckReport {
   return {
     schema: 1, kind: 'nexus-leap-check',
     service: { dirName: path.basename(dir), packageName: a.packageName },
-    target: opts.target ?? 24,
+    target: opts.target ?? TARGET_MAJOR,
     lockfile: { file: 'package-lock.json', lockfileVersion: a.lockfileVersion, packages: a.lockfilePackages },
     npmrc: npmrcPresence(dir),
     catalog: a.catalog, depdb: a.depdb, dependencies: a.dependencies, summary: a.summary, warnings: a.warnings, notes: a.notes, verdict: a.verdict, complete: a.complete,
@@ -306,7 +307,7 @@ export function leapOptionsFromFlags(flags: LeapFlags, env: Readonly<Record<stri
   const leapHosts = flags.leapHost !== undefined && flags.leapHost.length > 0 ? flags.leapHost : envHosts;
   let target: number | undefined;
   if (flags.target !== undefined) {
-    if (!/^\d{1,3}$/.test(flags.target.trim()) || Number(flags.target) < 1) throw new LeapError('USAGE', '--target must be a whole number such as 24');
+    if (!/^\d{1,3}$/.test(flags.target.trim()) || Number(flags.target) < 1) throw new LeapError('USAGE', `--target must be a whole number such as ${TARGET_MAJOR}`);
     target = Number(flags.target.trim());
   }
   let maxAgeDays: number | undefined;

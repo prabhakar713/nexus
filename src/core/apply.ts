@@ -4,6 +4,7 @@ import { assertSafeToWrite, headSha } from './git.js';
 import { NEXUS_VERSION } from './version.js';
 import { differingFiles, parsePlan, planDigest, recipeSetHash, sha256, type Plan } from './plan.js';
 import { analyseTree, changedOf, contextFor, filePlans, validateContext, writeChanged, type FileChange, type RunReport } from './runner.js';
+import { recoverJournal } from './write-journal.js';
 import { resolveRecipes } from '../recipes/all.js';
 import { countByConfidence } from './confidence.js';
 import { isInside } from './inside.js';
@@ -20,6 +21,8 @@ const refuse = (message: string): never => { throw new ApplyRefused(`Refusing to
  */
 export async function applyPlan(dir: string, planFile: string): Promise<RunReport> {
   const root = path.resolve(dir);
+  const prior = recoverJournal(root);
+  if (prior && prior.left.length > 0) refuse('an interrupted write left temporary files that were not removed.');
   const planPath = path.resolve(planFile);
   let text: string;
   try { text = readFileSync(planPath, 'utf8'); } catch { return refuse('the plan file cannot be read.'); }
@@ -60,7 +63,7 @@ export async function applyPlan(dir: string, planFile: string): Promise<RunRepor
   const errs: RunReport['errors'] = [];
   let done = changed;
   if (changed.length > 0) {
-    const failure = writeChanged(changed);
+    const failure = writeChanged(changed, {}, root);
     if (failure) {
       rolledBack = true;
       done = [];
@@ -76,5 +79,6 @@ export async function applyPlan(dir: string, planFile: string): Promise<RunRepor
     sites, confidenceCounts: countByConfidence(sites),
     files: results.map((r) => ({ file: r.rel, status: errs.some((e) => e.file === r.rel) ? 'error' as const : r.status, ...(r.reason ? { reason: r.reason } : {}) })),
     ...(rolledBack ? { rolledBack: true } : {}),
+    ...(prior && prior.restored.length > 0 ? { recovered: prior.restored } : {}),
   };
 }

@@ -1,5 +1,8 @@
 import path from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import type { CommandResult } from '../core/cmd.js';
+import { renderExecutiveHtml, renderFleetHtml } from '../core/fleet-html.js';
+import { resolveOut } from '../core/safe-out.js';
 import { loadFleetView, withDeps, type FleetDeps } from '../fleet/context.js';
 import { checkNa, checkReasonCode, checkState, evaluateAdvance, evaluateFinish, findService, flagsOf, gatherEvidence, type EvidenceFlags } from '../fleet/prepare.js';
 import { guarded, Refusal } from '../fleet/refusal.js';
@@ -109,5 +112,26 @@ export function runFleetGate(args: FleetGateArgs, partial?: Partial<FleetDeps>):
     }
     const doc = { schema: 1, kind: 'nexus-fleet-gate', service: service.name, from: state, to, gate, met: missing.length === 0, missing };
     return { exitCode: missing.length === 0 ? 0 : 1, stdout: doc };
+  });
+}
+
+export interface FleetReportArgs { fleet: string | undefined; out: string }
+
+export function runFleetReport(args: FleetReportArgs, partial?: Partial<FleetDeps>): Promise<CommandResult> {
+  return guarded(KIND, () => {
+    const deps = withDeps(partial);
+    const dir = resolveFleetDir(args.fleet);
+    const view = loadFleetView(dir, deps.fs);
+    const status = buildStatus(view) as unknown as import('../core/fleet-html.js').FleetHtmlStatus;
+    const out = resolveOut(args.out, { kind: 'dir', projectDirs: [] });
+    mkdirSync(out, { recursive: true });
+    const fleetHtmlPath = path.join(out, 'fleet.html');
+    const execHtmlPath = path.join(out, 'executive.html');
+    writeFileSync(fleetHtmlPath, renderFleetHtml(status), 'utf8');
+    writeFileSync(execHtmlPath, renderExecutiveHtml(status), 'utf8');
+    return {
+      exitCode: 0,
+      stdout: { schema: 1, kind: 'nexus-fleet-report', files: [fleetHtmlPath, execHtmlPath], totalServices: status.services.length },
+    };
   });
 }

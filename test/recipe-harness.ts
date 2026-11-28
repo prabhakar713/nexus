@@ -122,6 +122,41 @@ const LOOKALIKES_BASE: Record<string, Array<{ name: string; file: string; source
     { name: 'parameter named SlowBuffer', file: 'a.js', source: 'function f(SlowBuffer) { return new SlowBuffer(1); }\n' },
     { name: 'text in a string', file: 'a.js', source: "const s = 'new SlowBuffer(8)';\n" },
   ],
+  'nexus.express-5': [
+    { name: 'local object with del method', file: 'a.js', source: 'const app = { del(x) { return x; } };\napp.del("/x");\n' },
+    { name: 'non-express router', file: 'a.js', source: 'const router = makeRouter();\nrouter.del("/x", fn);\n' },
+    { name: 'res.json outside express handler', file: 'a.js', source: 'function send(res) { res.json(200, { ok: true }); }\n' },
+  ],
+  'nexus.fastify-5': [
+    { name: 'local object with listen', file: 'a.js', source: 'const server = { listen(p) { return p; } };\nserver.listen(3000);\n' },
+    { name: 'req.connection outside fastify', file: 'a.js', source: 'function readIp(req) { return req.connection; }\n' },
+    { name: 'reply.sent outside fastify', file: 'a.js', source: 'const reply = { sent: false };\nreply.sent = true;\n' },
+  ],
+  'nexus.jest-upgrade': [
+    { name: 'shadowed jest object', file: 'a.ts', source: 'const jest = { resetModuleRegistry() {} };\njest.resetModuleRegistry();\n' },
+    { name: 'shadowed expect fn', file: 'a.ts', source: 'const expect = (v: unknown) => ({ toThrowError() {} });\nexpect(1).toThrowError();\n' },
+    { name: 'other helper toThrowError', file: 'a.ts', source: 'const h = { toThrowError() {} };\nh.toThrowError();\n' },
+  ],
+  'nexus.nestjs-upgrade': [
+    { name: 'local CacheModule object', file: 'a.ts', source: 'const CacheModule = { register() {} };\nCacheModule.register();\n' },
+    { name: 'non-nest NestFactory', file: 'a.ts', source: 'const NestFactory = { create() {} };\nNestFactory.create({});\n' },
+    { name: 'import from custom module', file: 'a.ts', source: "import { CacheModule } from './cache.js';\nCacheModule.register();\n" },
+  ],
+  'nexus.koa-next-upgrade': [
+    { name: 'non-koa throw', file: 'a.js', source: "const ctx = { throw() {} };\nctx.throw('err', 400);\n" },
+    { name: 'koa ctx.throw already status-first', file: 'a.js', source: "const Koa = require('koa');\nconst app = new Koa();\napp.use((ctx) => ctx.throw(404, 'missing'));\n" },
+    { name: 'next/image already modern', file: 'a.tsx', source: "import Image from 'next/image';\nexport const Img = Image;\n" },
+  ],
+  'nexus.process-assert': [
+    { name: 'shadowed process variable', file: 'a.js', source: 'function f(process) { process.assert(true); }\n' },
+    { name: 'custom object assert', file: 'a.js', source: 'const runner = { assert(x) { return x; } };\nrunner.assert(1);\n' },
+    { name: 'text in comment', file: 'a.js', source: '// process.assert(true)\nconst x = 1;\n' },
+  ],
+  'nexus.url-parse': [
+    { name: 'local url object', file: 'a.js', source: "const url = { parse(s) { return s; } };\nurl.parse('https://example.com');\n" },
+    { name: 'another module named url', file: 'a.mjs', source: "import url from './my-url.js';\nurl.parse('https://example.com');\n" },
+    { name: 'text in string', file: 'a.js', source: "const s = \"url.parse('https://example.com')\";\n" },
+  ],
 };
 
 export const LOOKALIKES: Record<string, Array<{ name: string; file: string; source: string }>> = { ...LOOKALIKES_BASE, ...LOOKALIKES_T34, ...LOOKALIKES_T35 };

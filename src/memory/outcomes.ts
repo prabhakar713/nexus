@@ -1,5 +1,6 @@
 import { checkLabel, DEFAULT_MAX_LABEL } from './labels.js';
 import { isName, isApprovalRef } from '../core/roles.js';
+import { TARGET_MAJOR } from '../core/target.js';
 
 /**
  * `outcomes.json`, the input of `nexus learn` (T45, SPEC 5.4). A whitelist: any other key is UNKNOWN_FIELD (the key NAME is reported, never its value).
@@ -74,7 +75,7 @@ export function validateOutcomes(raw: unknown, opts: { maxLabel?: number } = {})
   if (raw.kind !== 'nexus-outcomes') c.add('SCHEMA', 'kind', 'must be nexus-outcomes');
   if (typeof raw.service !== 'string' || !SERVICE_RE.test(raw.service)) c.add('SCHEMA', 'service', 'must be a service name (lower case letters, digits, . _ -)');
   if (!Number.isInteger(raw.fromMajor) || (raw.fromMajor as number) < 14 || (raw.fromMajor as number) > 23) c.add('SCHEMA', 'fromMajor', 'must be an integer from 14 to 23');
-  if (raw.toMajor !== 24) c.add('SCHEMA', 'toMajor', 'must be 24');
+  if (raw.toMajor !== TARGET_MAJOR) c.add('SCHEMA', 'toMajor', `must be ${TARGET_MAJOR}`);
 
   const outcomes: OutcomeItem[] = [];
   if (!Array.isArray(raw.outcomes)) c.add('SCHEMA', 'outcomes', 'must be a list');

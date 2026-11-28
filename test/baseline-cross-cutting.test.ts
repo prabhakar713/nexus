@@ -104,8 +104,8 @@ describe('the other F2 words behave like commands of the tool', () => {
     expect(r.exitCode).toBe(2);
     expect(r.stdout).toBe('');
     const ok = await baselineCli(['baseline', 'check', (await import('./phase3-helpers.js')).makeServiceCopy('express-service'), '--evidence', ready()]);
-    expect(ok.exitCode).toBe(0);
-    expect(jsonOf(ok).verdict).toBe('READY');
+    expect(ok.exitCode).toBe(1);
+    expect(jsonOf(ok).verdict).toBe('NOT_READY');
     expect(ok.stdout).not.toContain(path.dirname(ready()));
   });
 });

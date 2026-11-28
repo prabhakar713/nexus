@@ -75,10 +75,10 @@ describe('knowledge base after the Phase 2b merge (T26)', () => {
   const details = loadKbDetails();
   const OFFICIAL_HOSTS = ['nodejs.org', 'github.com/nodejs/node', 'github.com/npm/cli', 'github.com/nodejs/node-gyp', 'docs.openssl.org'];
 
-  // T38 raised the count deliberately: KB-105 to KB-116 are the detect companions of NX-R049 to NX-R060.
-  it('has 116 entries with contiguous ids KB-001 to KB-116', () => {
-    expect(kb.entries).toHaveLength(116);
-    expect(kb.entries.map((e) => e.id)).toEqual(Array.from({ length: 116 }, (_, i) => `KB-${String(i + 1).padStart(3, '0')}`));
+  // T38 raised the count deliberately (116), T51 added KB-119 (119), and M034 added KB-120..KB-121 (121) for NX-R064..NX-R065.
+  it('has 121 entries with contiguous ids KB-001 to KB-121', () => {
+    expect(kb.entries).toHaveLength(121);
+    expect(kb.entries.map((e) => e.id)).toEqual(Array.from({ length: 121 }, (_, i) => `KB-${String(i + 1).padStart(3, '0')}`));
   });
   it('every entry has an https source URL, and every deprecations anchor is a four-digit DEP code', () => {
     for (const e of kb.entries) {
@@ -132,9 +132,9 @@ describe('knowledge base after the Phase 2b merge (T26)', () => {
     expect(e('KB-087').detectRuleIds).toEqual(['NX-R008']);
     expect(e('KB-087').title).toMatch(/removed in Node 23/);
   });
-  it('the details file has one entry for each of KB-036 to KB-116 and names no id that does not exist', () => {
+  it('the details file has one entry for each of KB-036 to KB-121 and names no id that does not exist', () => {
     const ids = new Set(kb.entries.map((e) => e.id));
-    expect(Object.keys(details.entries)).toHaveLength(81); // 69 from T26 plus 12 from T38
+    expect(Object.keys(details.entries)).toHaveLength(86); // 69 from T26, 12 from T38, KB-117 to KB-121
     for (const [id, d] of Object.entries(details.entries)) {
       expect(ids.has(id), id).toBe(true);
       expect(Number(id.slice(3)), id).toBeGreaterThanOrEqual(36);

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { parseYamlBounded } from './yaml-parse.js';
 import { z } from 'zod';
 import { allRecipeIds } from '../recipes/all.js';
 import { upgradeSupport } from '../kb/index.js';
@@ -66,7 +66,7 @@ export function orderServices(config: { services: Array<{ name: string; dependsO
 
 export function validateConfigText(text: string): { ok: true; config: NexusConfig } | { ok: false; errors: ConfigError[] } {
   let raw: unknown;
-  try { raw = parseYaml(text); } catch (e) {
+  try { raw = parseYamlBounded(text); } catch (e) {
     return { ok: false, errors: [{ path: '', message: e instanceof Error ? e.message : String(e) }] };
   }
   const parsed = ConfigSchema.safeParse(raw);

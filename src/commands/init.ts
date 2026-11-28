@@ -9,7 +9,7 @@
  * or git history is touched. Pure of commander and process.exit; the home folder, git and the file system are injectable for tests.
  * Exit 0, or 2 when a file cannot be created (NX-E610) or the request is refused (NX-E101, NX-E102, NX-E110).
  */
-import { execFileSync } from 'node:child_process';
+import { git } from '../core/git.js';
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -19,6 +19,7 @@ import { claudeCommandText } from '../core/claude-command.js';
 import { VSCODE_REGEXP_SOURCE } from '../core/format-vscode.js';
 import { isInside } from '../core/inside.js';
 import { assertProjectDir } from '../core/project-dir.js';
+import { TARGET_MAJOR } from '../core/target.js';
 import { WORKSPACE_FILE, WORKSPACE_SCHEMA_ID, parseWorkspace, type Workspace } from '../core/workspace.js';
 import { toJsonPath, toPosix } from '../core/winpath.js';
 
@@ -52,6 +53,8 @@ export interface InitResult {
   items: InitItem[];
   /** When tasks.json already exists: the tasks and inputs to merge by hand. */
   tasksToMerge?: TasksFile;
+  /** Ready-to-run Claude CLI MCP registration command when --claude is passed. */
+  claudeMcpCommand?: string;
 }
 
 // ---- tasks.json ----
@@ -93,7 +96,7 @@ export function buildTasksFile(): TasksFile {
     inputs: [
       { id: 'serviceDir', type: 'promptString', description: 'Service folder (. = the folder VS Code opened)', default: '.' },
       { id: 'ticket', type: 'promptString', description: 'Change ticket, for example CHG0012345 (leave empty for none)', default: '' },
-      { id: 'nodeMajor', type: 'pickString', description: 'Node major to run the tests on', options: ['14', '16', '18', '20', '22', '24'], default: '24' },
+      { id: 'nodeMajor', type: 'pickString', description: 'Node major to run the tests on', options: ['14', '16', '18', '20', '22', String(TARGET_MAJOR)], default: String(TARGET_MAJOR) },
       { id: 'provider', type: 'pickString', description: 'How to get that Node', options: ['docker', 'path', 'none'], default: 'docker' },
     ],
     tasks,
@@ -106,7 +109,7 @@ export const tasksText = (): string => JSON.stringify(buildTasksFile(), null, 2)
 
 function defaultIsTracked(project: string, rel: string): boolean {
   try {
-    execFileSync('git', ['-C', project, 'ls-files', '--error-unmatch', '--', rel], { stdio: 'ignore', timeout: 15000 });
+    git(project, ['ls-files', '--error-unmatch', '--', rel]);
     return true;
   } catch { return false; }
 }
@@ -237,11 +240,17 @@ function execute(opts: InitOptions): CommandResult {
     items.push({ id: 'claude', path: homeDisplay(plan.claudePath), action: plan.claudeAction, ...(plan.claudeAction === 'skip' ? { reason: 'the file exists and is never overwritten' } : {}), written: write && plan.claudeAction === 'create' });
   }
 
+  const claudeMcpCommand = plan.claudePath !== null
+    ? `claude mcp add nexus -- ${process.execPath} ${path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'cli', 'index.js')} mcp`
+    : undefined;
+
   const result: InitResult = {
     schema: 'nexus.init/1', write, project: path.basename(project), items,
     ...(plan.tasksAction === 'skip' ? { tasksToMerge: buildTasksFile() } : {}),
+    ...(claudeMcpCommand ? { claudeMcpCommand } : {}),
   };
   const notes: string[] = [];
   if (!write) notes.push('dry run: nothing was written. Run again with --write to create the files listed above.');
+  if (claudeMcpCommand) notes.push(`next (optional Claude MCP): ${claudeMcpCommand}`);
   return { exitCode: 0, stdout: result, ...(notes.length ? { stderr: notes } : {}) };
 }

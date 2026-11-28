@@ -24,7 +24,9 @@ type Kind = 'proven' | 'derived';
  *    directly, or through a `const` bound to it that nothing pushes into or writes an element of;
  *  - the receiver is the loop variable of `for (const d of <that array>)` or the first parameter of a forEach/map/find/some/... callback over it,
  *    and nothing assigns to that variable.
- * SAFE: a plain read `d.path` of such a receiver.
+ * SAFE: a plain read `d.path` of such a receiver, used as a value.
+ * REVIEW (not rewritten): an existence probe. The access is the condition of `?:`, or it is compared with `null` or `undefined`.
+ * Rewriting those changes a fallback that treats a missing `.path` as "rebuild the path yourself". The value inside the true branch may still be rewritten.
  * REVIEW (reported, not rewritten): `d.path = ...` or delete, `d['path']`, destructuring `{ path }` of a proven Dirent, a receiver reached through filter/sort/slice/reverse,
  * a receiver variable that is reassigned, and every site in a TypeScript file when the project's @types/node is older than 20 (the rewrite would not compile).
  * Not reported and never rewritten: `.path` on anything else (Express req.path), readdir without withFileTypes (strings), fs-extra, a function parameter,
@@ -161,6 +163,7 @@ export function analyseDirentPath(sf: SourceFile, ctx?: RecipeContext): Site[] {
       if (kind === 'derived') { b.left('REVIEW', 'dirent-via-chain', n); return; }
       if (isReassigned(sf, d, obj.getText())) { b.left('REVIEW', 'receiver-reassigned', n); return; }
       if (typesTooOld) { b.left('REVIEW', 'types-node-too-old', n); return; }
+      if (isExistenceProbe(n)) { b.left('REVIEW', 'existence-probe', n); return; }
       const name = n.getNameNode();
       b.safe('proven-dirent', [{ start: name.getStart(), end: name.getEnd(), text: 'parentPath' }]);
       return;
@@ -176,6 +179,21 @@ export function analyseDirentPath(sf: SourceFile, ctx?: RecipeContext): Site[] {
   });
   for (const el of bindingPathElements) b.left('REVIEW', 'destructured-path', el);
   return b.sites;
+}
+
+/** True when `.path` is only being asked whether it exists, not being used as a path. */
+function isExistenceProbe(access: Node): boolean {
+  const p = access.getParent();
+  if (!p) return false;
+  if (Node.isConditionalExpression(p) && p.getCondition() === access) return true;
+  if (Node.isBinaryExpression(p) && (p.getLeft() === access || p.getRight() === access)) {
+    const op = p.getOperatorToken().getKind();
+    const compared = op === SyntaxKind.EqualsEqualsEqualsToken || op === SyntaxKind.ExclamationEqualsEqualsToken || op === SyntaxKind.EqualsEqualsToken || op === SyntaxKind.ExclamationEqualsToken;
+    if (!compared) return false;
+    const other = unwrapExpr(p.getLeft() === access ? p.getRight() : p.getLeft());
+    return other.getKind() === SyntaxKind.NullKeyword || (Node.isIdentifier(other) && other.getText() === 'undefined') || Node.isVoidExpression(other);
+  }
+  return false;
 }
 
 export function runOnText(file: string, text: string, ctx?: RecipeContext): { text: string; edits: number } {

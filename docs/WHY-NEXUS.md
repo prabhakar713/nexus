@@ -28,8 +28,17 @@ OpenRewrite is a recipe catalog. The recipe `org.openrewrite.node.migrate.upgrad
 - **A runtime configuration recipe, opt-in.** `nexus bump-runtime` moves plain Node major literals in Dockerfile, `.nvmrc`, `.node-version`, `.tool-versions`, `engines.node` and `setup-node` to 24 with the same guards as `run`. It never touches a digest, a variable or an exact version unless an approved `--pin` is given.
 - **Fail-closed planning.** `nexus plan --project` reads the project's own Node version and refuses to guess (`lts/*`, a variable, nothing declared).
 
+## Counts from the code (28 Nov 2026)
+Imported from the modules, not copied from an older document:
+- 63 detect rules, NX-R001 through NX-R063 (`ALL_RULES`)
+- 18 code recipes (`RECIPES` in `src/recipes/index.ts`)
+- 8 config recipes (`CONFIG_RECIPES`)
+- 12 suggest proposals (`SUGGESTIONS`). `nexus suggest` can offer them. `nexus run` does not apply them
+- 116 knowledge-base entries
+- 51 native-module hint names
+
 ## Coverage, by number
-Source: `research/coverage/coverage-matrix.md` (85 rows, snapshot 2026-11-28, written before T26 to T31), then recounted after T26 to T31 (D41). The recount matches a row to NEXUS when a current detect rule cites the row's DEP code, or a recipe or `bump-runtime` does the change. It is a count, not a row-by-row audit (`docs/OPEN-ITEMS.md` item 30).
+Source: `research/coverage/coverage-matrix.md` (85 rows, snapshot 2026-11-28, written before T26 to T31), then recounted after T26 to T31 (D41). The recount matches a row to NEXUS when a current detect rule cites the row's DEP code, or a recipe or `bump-runtime` does the change. It is a count, not a row-by-row audit (`docs/OPEN-ITEMS.md` item 30). This table was not redone after rules NX-R049 to NX-R060 or the later recipes, so it can undercount what the engine does now. The live counts are the list above.
 | | Matrix, before T26 to T31 | After T26 to T31 |
 |---|---|---|
 | Rows with a NEXUS rewrite | 5 | 14 |
@@ -41,9 +50,9 @@ Source: `research/coverage/coverage-matrix.md` (85 rows, snapshot 2026-11-28, wr
 Rewrite rows added: `util.isBuffer` and the `typeof` family (CM-032, CM-033, CM-034, CM-035, CM-038; a call whose operand has side effects is still left for a person, D27) and the four configuration rows (CM-001 to CM-004, plain literals only, D32).
 
 **Where NEXUS is still behind.**
-- Rewrites. OpenRewrite has 39 rewrite-capable rows in the matrix and the userland migrations have 44. NEXUS rewrites 14 rows and detects most of the rest. That is deliberate (a rewrite needs proof), but it means more hand work per service.
-- The three P0 rows still not covered: unhandled promise rejections crash the process (CM-023, knowledge base only), the OpenSSL 3.5 legacy algorithm and key-size rejections (CM-024, knowledge base and flag rules only, no finding for the API use), and hosts with an older glibc (CM-071, knowledge base only; NEXUS cannot see the host).
-- Not covered: IPv6 `localhost` resolution (CM-025), ECONNRESET timing (CM-026), APM context propagation (CM-070), `@types/node` alignment (CM-006), and Jenkins, GitLab, Kubernetes and Helm version pins (CM-005, `docs/OPEN-ITEMS.md` item 14).
+- Rewrites. OpenRewrite has 39 rewrite-capable rows in the matrix and the userland migrations have 44. The T31 recount credited NEXUS with 14 rewrite rows. That row count was not recomputed. The engine now registers 18 code recipes and 8 config recipes, and 12 suggest proposals that do not write by themselves. A rewrite still needs proof, so most matrix rows stay detect-only or uncovered.
+- At that same T31 recount, three P0 rows were still not covered: unhandled promise rejections (CM-023), the OpenSSL 3.5 legacy algorithm and key-size rejections (CM-024), and hosts with an older glibc (CM-071). Later rules may touch parts of these. This session did not re-check the matrix row by row.
+- Also listed then as not covered: IPv6 `localhost` resolution (CM-025), ECONNRESET timing (CM-026), APM context propagation (CM-070), `@types/node` alignment (CM-006), and Jenkins, GitLab, Kubernetes and Helm version pins (CM-005, `docs/OPEN-ITEMS.md` item 14).
 - Types. OpenRewrite can use type information; NEXUS reads one file at a time (D10), so type-gated rewrites such as `new Buffer(x)` stay detect-only.
 - Reach. Both tools have a wider recipe base for non-Node languages. NEXUS is Node only.
 - Experience. NEXUS has run on synthetic fixtures and the five service fixtures only, never on a real bank service.

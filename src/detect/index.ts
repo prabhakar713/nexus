@@ -2,7 +2,7 @@ import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { Node, SyntaxKind, type SourceFile } from 'ts-morph';
 import { newAnalysisProject } from '../core/project.js';
-import { listSourceFiles, listMatching, readSourceFile, type FileStatus, type SkippedFile } from '../core/files.js';
+import { listSourceFiles, listMatching, listUnreadGenerated, readSourceFile, type FileStatus, type SkippedFile } from '../core/files.js';
 import { buildCoverage, decideVerdict, weaker, type Confidence, type Coverage, type Verdict } from '../core/confidence.js';
 import { findUnproven, resolveExpression, staticString, type Resolution, type UnprovenReason } from '../core/binding.js';
 import { RULES, IMPORT_ASSERT_RULE, OUTGOING_HEADERS_RULE, SEVERITY_ORDER, type CallCheck, type DetectRule, type Severity } from './rules.js';
@@ -175,6 +175,7 @@ const newProject = newAnalysisProject;
 export async function detectInDir(dir: string): Promise<DetectReport> {
   const root = path.resolve(dir);
   const files = await listSourceFiles(root);
+  const unreadGenerated = await listUnreadGenerated(root);
   const configFiles = (await listMatching(root, [...CONFIG_GLOB, ...T38_CONFIG_GLOB], CONFIG_IGNORE)).filter((f) => !files.includes(f) || /ecosystem\.config\./.test(f));
   const project = newProject();
   const findings: Finding[] = [];
@@ -202,6 +203,11 @@ export async function detectInDir(dir: string): Promise<DetectReport> {
       statuses.push({ file: rel, status: 'error', reason: message });
     }
   }
+  // dist, build and coverage are not parsed. A source file there is still a file that was not read, so it cannot be CLEAN.
+  for (const rel of unreadGenerated) {
+    skipped.push({ file: rel, reason: 'generated directory' });
+    statuses.push({ file: rel, status: 'skipped', reason: 'generated directory' });
+  }
   // Configuration files: text rules. A file that cannot be read is reported like a source file, never ignored.
   let configRead = 0;
   const exists = (rel: string) => existsSync(path.join(root, rel));
@@ -217,7 +223,7 @@ export async function detectInDir(dir: string): Promise<DetectReport> {
   }
   findings.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) || a.line - b.line || a.ruleId.localeCompare(b.ruleId));
   const countsBySeverity = Object.fromEntries(SEVERITY_ORDER.map((s) => [s, findings.filter((f) => f.severity === s).length])) as Record<Severity, number>;
-  const totalFiles = files.length + configFiles.length;
+  const totalFiles = files.length + configFiles.length + unreadGenerated.length;
   const coverage = buildCoverage(
     [...findings, ...unproven.map(() => ({ confidence: 'UNPROVEN' as Confidence }))],
     { total: totalFiles, analysed: totalFiles - skipped.length - errors.length, skipped: skipped.length, errored: errors.length },

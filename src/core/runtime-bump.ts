@@ -19,7 +19,9 @@ export const RUNTIME_TARGET = TARGET_MAJOR;
 
 export type RuntimeFileKind = 'dockerfile' | 'node-version-file' | 'tool-versions' | 'package-json' | 'workflow';
 export const RUNTIME_GLOB = [
-  '**/Dockerfile', '**/Dockerfile.*', '**/*.Dockerfile', '**/*.dockerfile', '**/.nvmrc', '**/.node-version', '**/.tool-versions',
+  '**/Dockerfile', '**/Dockerfile.*', '**/*.Dockerfile', '**/*.dockerfile',
+  '**/.nvmrc', '**/.node-version', '**/.n-node-version', '**/.tool-versions',
+  '**/.mise.toml', '**/mise.toml',
   '**/package.json', '**/.github/workflows/*.yml', '**/.github/workflows/*.yaml',
 ];
 export const RUNTIME_IGNORE = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**', '**/.git/**'];
@@ -37,14 +39,15 @@ export interface RuntimeAnalysis { sites: RuntimeSite[]; notes: string[] }
 
 export const NOTE_IMAGE = 'A Docker base image changes with the Node major: alpine images use musl libc, the other images use glibc. Rebuild native modules and run the tests inside the new image. The tag was not checked against a registry (NEXUS makes no network calls): run "docker pull" for each changed tag.';
 export const NOTE_PIN = 'Exact versions were left for review: pass --pin <24.x.y> to set the release your organisation has approved.';
+export const NOTE_NOT_HANDLED = 'Some runtime or toolchain selectors (Jenkinsfile, GitLab CI, Kubernetes/Helm, docker-compose, packageManager pnpm/yarn pins, or shell scripts) are not edited by bump-runtime; see notHandled and update them manually.';
 
 export function runtimeFileKind(rel: string): RuntimeFileKind | null {
   const p = rel.replace(/\\/g, '/');
   const base = p.slice(p.lastIndexOf('/') + 1);
   const lower = base.toLowerCase();
   if (base === 'Dockerfile' || base.startsWith('Dockerfile.') || lower.endsWith('.dockerfile')) return 'dockerfile';
-  if (base === '.nvmrc' || base === '.node-version') return 'node-version-file';
-  if (base === '.tool-versions') return 'tool-versions';
+  if (base === '.nvmrc' || base === '.node-version' || base === '.n-node-version') return 'node-version-file';
+  if (base === '.tool-versions' || base === '.mise.toml' || base === 'mise.toml') return 'tool-versions';
   if (base === 'package.json') return 'package-json';
   if (/(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/.test(p)) return 'workflow';
   return null;
@@ -91,10 +94,20 @@ function scanDockerfile(c: Ctx): void {
     const nameAndTag = at >= 0 ? ref.slice(0, at) : ref;
     const colon = nameAndTag.lastIndexOf(':');
     const name = colon >= 0 && !nameAndTag.slice(colon).includes('/') ? nameAndTag.slice(0, colon) : nameAndTag;
-    if (!/^(docker\.io\/)?(library\/)?node$/.test(name)) continue; // another image, or a lookalike such as nodejs or myorg/node
+    const lastSegment = name.slice(name.lastIndexOf('/') + 1);
+    if (lastSegment !== 'node') continue; // another image, or a lookalike such as nodejs
+    const isOfficial = /^(docker\.io\/)?(library\/)?node$/.test(name);
     const tag = colon >= 0 && name.length === colon ? nameAndTag.slice(colon + 1) : '';
-    if (tag === '') continue; // untagged or digest-only: nothing literal to move
     const refEnd = refStart + ref.length;
+    if (!isOfficial) {
+      if (tag === '') continue;
+      const privMatch = /^(\d+)/.exec(tag);
+      if (privMatch && Number(privMatch[1]) >= RUNTIME_TARGET && at < 0 && !/\$/.test(tag)) continue;
+      c.sawImage = true;
+      site(c, refStart, refEnd, 'REVIEW', 'private-registry-image');
+      continue;
+    }
+    if (tag === '') continue; // untagged or digest-only: nothing literal to move
     if (/\$/.test(tag)) { c.sawImage = true; site(c, refStart, refEnd, 'REVIEW', 'variable-tag'); continue; }
     const t = /^(\d+)((?:\.\d+){0,2})(-[A-Za-z0-9._-]+)?$/.exec(tag);
     if (!t) continue; // lts, latest, current: not a literal major
@@ -147,24 +160,33 @@ function reviewOrRewrite(c: Ctx, token: string, start: number, end: number, reas
   else site(c, start, end, 'SAFE', reason, [{ start, end, text: p.replacement }]);
 }
 
-function scanPackageJson(c: Ctx): void {
-  let parsed: unknown;
-  try { parsed = JSON.parse(c.text); } catch { return; } // a broken package.json is reported by the other commands
-  const declared = (parsed as { engines?: { node?: unknown } } | null)?.engines?.node;
-  if (typeof declared !== 'string') return;
-  const re = /("engines"\s*:\s*\{[^{}]*?"node"\s*:\s*)"((?:[^"\\]|\\.)*)"/g;
-  const all = [...c.text.matchAll(re)];
-  if (all.length !== 1) { const r = resolveDeclared(declared); if (r.major !== null && r.major < RUNTIME_TARGET) site(c, 0, 1, 'REVIEW', 'engines-not-located'); return; }
-  const hit = all[0]!;
-  const raw = hit[2]!;
-  if (raw !== declared) { site(c, hit.index!, hit.index! + hit[0].length, 'REVIEW', 'engines-not-located'); return; }
-  const start = hit.index! + hit[1]!.length + 1;
-  const end = start + raw.length;
+function scanMiseToml(c: Ctx): void {
+  let offset = 0;
+  let inTools = false;
+  for (const line of c.text.split('\n')) {
+    const lineStart = offset;
+    offset += line.length + 1;
+    const clean = line.replace(/\r$/, '');
+    const sec = /^\s*\[([^\]]+)\]/.exec(clean);
+    if (sec) {
+      inTools = sec[1]!.trim() === 'tools';
+      continue;
+    }
+    if (!inTools) continue;
+    const kv = /^(\s*(?:nodejs|node)\s*=\s*)(["'])([^"']+)\2\s*(?:#.*)?$/.exec(clean);
+    if (!kv) continue;
+    const start = lineStart + kv[1]!.length + 1;
+    const val = kv[3]!;
+    reviewOrRewrite(c, val, start, start + val.length, 'mise-toml');
+  }
+}
+
+function planRangeOrLiteral(raw: string, c: Ctx, start: number, end: number, reason: string): void {
   const v = raw.trim();
-  let replacement: string | null = null;
   const ge = /^>=\s*v?(\d+)((?:\.\d+){0,2})$/.exec(v);
   const caret = /^\^v?(\d+)((?:\.\d+){0,2})$/.exec(v);
   const bare = /^v?(\d+)((?:\.(?:\d+|x)){0,2})$/.exec(v);
+  let replacement: string | null = null;
   if (ge) { if (Number(ge[1]) < RUNTIME_TARGET) replacement = `>=${RUNTIME_TARGET}`; else return; }
   else if (caret) { if (Number(caret[1]) < RUNTIME_TARGET) replacement = caret[2] === '' ? `^${RUNTIME_TARGET}` : `^${RUNTIME_TARGET}.0.0`; else return; }
   else if (bare) {
@@ -177,7 +199,65 @@ function scanPackageJson(c: Ctx): void {
     if (r.major !== null && r.major < RUNTIME_TARGET) site(c, start, end, 'REVIEW', 'complex-range');
     return;
   }
-  site(c, start, end, 'SAFE', 'engines-node', [{ start, end, text: replacement }]);
+  site(c, start, end, 'SAFE', reason, [{ start, end, text: replacement }]);
+}
+
+function scanPackageJson(c: Ctx): void {
+  let parsed: unknown;
+  try { parsed = JSON.parse(c.text); } catch { return; } // a broken package.json is reported by the other commands
+  const pkg = parsed as {
+    engines?: { node?: unknown };
+    volta?: { node?: unknown };
+    devEngines?: { runtime?: unknown };
+  } | null;
+
+  const declared = pkg?.engines?.node;
+  if (typeof declared === 'string') {
+    const re = /("engines"\s*:\s*\{[^{}]*?"node"\s*:\s*)"((?:[^"\\]|\\.)*)"/g;
+    const all = [...c.text.matchAll(re)];
+    if (all.length !== 1) { const r = resolveDeclared(declared); if (r.major !== null && r.major < RUNTIME_TARGET) site(c, 0, 1, 'REVIEW', 'engines-not-located'); }
+    else {
+      const hit = all[0]!;
+      const raw = hit[2]!;
+      if (raw !== declared) { site(c, hit.index!, hit.index! + hit[0].length, 'REVIEW', 'engines-not-located'); }
+      else {
+        const start = hit.index! + hit[1]!.length + 1;
+        planRangeOrLiteral(raw, c, start, start + raw.length, 'engines-node');
+      }
+    }
+  }
+
+  const voltaNode = pkg?.volta?.node;
+  if (typeof voltaNode === 'string') {
+    const vre = /("volta"\s*:\s*\{[^{}]*?"node"\s*:\s*)"((?:[^"\\]|\\.)*)"/g;
+    const all = [...c.text.matchAll(vre)];
+    if (all.length === 1 && all[0]![2] === voltaNode) {
+      const hit = all[0]!;
+      const start = hit.index! + hit[1]!.length + 1;
+      planRangeOrLiteral(voltaNode, c, start, start + voltaNode.length, 'volta-node');
+    } else {
+      const r = resolveDeclared(voltaNode);
+      if (r.major !== null && r.major < RUNTIME_TARGET) site(c, 0, 1, 'REVIEW', 'volta-not-located');
+    }
+  }
+
+  const devRt = pkg?.devEngines?.runtime;
+  const devEntries = Array.isArray(devRt) ? devRt : (devRt && typeof devRt === 'object' ? [devRt] : []);
+  for (const entry of devEntries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const e = entry as { name?: unknown; version?: unknown };
+    if (e.name !== 'node' || typeof e.version !== 'string') continue;
+    const dre = /("runtime"\s*:\s*(?:\[[\s\S]*?)?\{[^{}]*?"name"\s*:\s*"node"[^{}]*?"version"\s*:\s*)"((?:[^"\\]|\\.)*)"/g;
+    const all = [...c.text.matchAll(dre)];
+    const hit = all.find((m) => m[2] === e.version);
+    if (hit) {
+      const start = hit.index! + hit[1]!.length + 1;
+      planRangeOrLiteral(e.version, c, start, start + e.version.length, 'devEngines-runtime');
+    } else {
+      const r = resolveDeclared(e.version);
+      if (r.major !== null && r.major < RUNTIME_TARGET) site(c, 0, 1, 'REVIEW', 'devEngines-not-located');
+    }
+  }
 }
 
 function isSetupNode(n: unknown): boolean {
@@ -235,7 +315,11 @@ export function analyseRuntimeText(rel: string, text: string, opts: { pin?: stri
   const c: Ctx = { text, starts: lineStarts(text), sites: [], pin: opts.pin, kind, sawExact: false, sawImage: false };
   if (kind === 'dockerfile') scanDockerfile(c);
   else if (kind === 'node-version-file') scanNodeVersionFile(c);
-  else if (kind === 'tool-versions') scanToolVersions(c);
+  else if (kind === 'tool-versions') {
+    const base = rel.replace(/\\/g, '/').split('/').pop() ?? '';
+    if (base === '.mise.toml' || base === 'mise.toml') scanMiseToml(c);
+    else scanToolVersions(c);
+  }
   else if (kind === 'package-json') scanPackageJson(c);
   else scanWorkflow(c);
   const notes: string[] = [];

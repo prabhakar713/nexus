@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import type { CliContext } from '../core/cmd.js';
 import type { FleetDeps } from '../fleet/context.js';
-import { runFleetGate, runFleetHistory, runFleetStatus, runFleetVerify } from '../commands/fleet-read.js';
+import { runFleetGate, runFleetHistory, runFleetReport, runFleetStatus, runFleetVerify } from '../commands/fleet-read.js';
 import { runFleetNext } from '../commands/fleet-next.js';
 import {
   runFleetAdvance, runFleetApprove, runFleetBlock, runFleetFinish, runFleetInit, runFleetStart, runFleetUnblock,
@@ -44,6 +44,11 @@ export function registerFleet(ctx: CliContext, deps?: Partial<FleetDeps>): Comma
     .option('--format <format>', 'json (default) or text', 'json')
     .action((o: { fleet?: string; format?: string }) =>
       ctx.run(() => runFleetNext({ fleet: o.fleet, format: o.format }, deps)));
+
+  fleetOpt(sub('report', 'Write fleet.html (interactive status board) and executive.html (A4 one-pager) outside the repos'))
+    .requiredOption('--out <dir>', 'Output folder for fleet.html and executive.html')
+    .action((o: { fleet?: string; out: string }) =>
+      ctx.run(() => runFleetReport({ fleet: o.fleet, out: o.out }, deps)));
 
   writeOpts(sub('start', 'Start a service (discovery). One service at a time unless the policy and --allow-parallel allow more'))
     .argument('<service>', 'Service name from fleet.json')

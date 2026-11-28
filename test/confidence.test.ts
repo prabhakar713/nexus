@@ -122,6 +122,17 @@ describe('verdict and coverage (T16)', () => {
     expect(r.findings).toHaveLength(1);
     expect(r.verdict).toBe('INCONCLUSIVE');
   });
+  it('a source file under dist, build or coverage is not read and the verdict is INCONCLUSIVE', async () => {
+    const r = await verdictOf({
+      'src/ok.js': 'const a = 1;\n',
+      'src/dist/old.js': "const util = require('util');\nutil.isArray([]);\n",
+      'node_modules/pkg/dist/old.js': "const util = require('util');\nutil.isArray([]);\n",
+    });
+    expect(r.findings).toEqual([]);
+    expect(r.skipped).toEqual([{ file: 'src/dist', reason: 'generated directory' }]);
+    expect(r.verdict).toBe('INCONCLUSIVE');
+    expect(JSON.stringify(r)).not.toContain('isArray');
+  });
   it('a file that is not valid UTF-8 is skipped and the verdict is INCONCLUSIVE', async () => {
     const dir = makeDir({ 'package.json': '{}\n' });
     writeFileSync(path.join(dir, 'bad.js'), Buffer.from([0x63, 0x6f, 0x6e, 0x73, 0x74, 0x20, 0xff, 0xfe, 0x0a]));

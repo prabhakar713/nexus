@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -35,12 +35,21 @@ export function makeDir(files: Record<string, string>): string {
   return d;
 }
 
+/** A git identity outside the repository, so NEXUS commits do not trust `.git/config` (SEC-001). */
+export function ensureCommitIdentity(): void {
+  if (process.env.GIT_CONFIG_GLOBAL) return;
+  const file = path.join(tmpdir(), `nexus-test-gitconfig-${process.pid}`);
+  if (!existsSync(file)) writeFileSync(file, '[user]\n\tname = Nexus Test\n\temail = nexus@example.test\n');
+  process.env.GIT_CONFIG_GLOBAL = file;
+}
+
 export function git(dir: string, ...args: string[]): string {
   return execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
 }
 
 /** Temp directory that is a git repository with everything committed. */
 export function makeRepo(files: Record<string, string>): string {
+  ensureCommitIdentity();
   const d = makeDir(files);
   git(d, 'init', '-q');
   git(d, 'add', '-A');

@@ -1594,6 +1594,76 @@
       "relatedExistingKb": [
         "KB-098"
       ]
+    },
+    "KB-117": {
+      "key": "domain-module",
+      "title": "The domain module (DEP0032) is a documentation-only deprecation and should not be used",
+      "firstSeenInMajor": 14,
+      "affectsSourceMajors": [14, 16, 18, 20, 22],
+      "officialWording": "DEP0032 (deprecations page): \"Type: Documentation-only. The domain module is deprecated and should not be used.\" Changes: v1.4.2 Documentation-only deprecation; v6.12.0 and v4.8.6 a deprecation code has been assigned.",
+      "landedIn": "DEP0032 documentation-only (v1.4.2); code assigned in v6.12.0 and v4.8.6",
+      "staticallyDetectable": "partial",
+      "detectPattern": "require('domain'), require('node:domain'), or an import of domain or node:domain.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "There is no single replacement. The module still loads.",
+      "unconfirmed": [
+        "Whether a future Node major removes the module was not stated on the page that was read."
+      ]
+    },
+    "KB-118": {
+      "key": "module-parent",
+      "title": "module.parent (DEP0144) is a documentation-only deprecation",
+      "firstSeenInMajor": 14,
+      "affectsSourceMajors": [14, 16, 18, 20, 22],
+      "officialWording": "DEP0144 (deprecations page): \"Type: Documentation-only (supports --pending-deprecation).\" It says module.parent does not work consistently with ECMAScript modules and gives an inaccurate view of the CommonJS module graph. The recommended entry-point check is require.main === module. Changes: v14.6.0 and v12.19.0 Documentation-only deprecation.",
+      "landedIn": "DEP0144 v14.6.0 and v12.19.0 (documentation-only)",
+      "staticallyDetectable": "partial",
+      "detectPattern": "module.parent on the free CommonJS module binding, or on a binding of the module built-in.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "require.main === module replaces an entry-point check only. Other reads of module.parent need a person.",
+      "unconfirmed": [
+        "A module.parent reached through a variable that is not named module is not seen."
+      ]
+    },
+    "KB-119": {
+      "key": "error-stack-trace-api",
+      "title": "Error.captureStackTrace uses the V8 stack trace API",
+      "firstSeenInMajor": 14,
+      "affectsSourceMajors": [14, 16, 18, 20, 22],
+      "officialWording": "Node.js errors page, Error.captureStackTrace(targetObject[, constructorOpt]): \"Creates a .stack property on targetObject, which when accessed returns a string representing the location in the code at which Error.captureStackTrace() was called.\" The Error class section says: \"Stack traces are dependent on V8's stack trace API.\"",
+      "landedIn": "Documented on the Node.js errors page. Not a removal in Node 24.",
+      "staticallyDetectable": "partial",
+      "detectPattern": "Error.captureStackTrace or Error.prepareStackTrace where Error is the global.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "There is no equivalent rewrite. A service that reads the stack text or the call-site objects has to be retested.",
+      "unconfirmed": [
+        "The errors page that was read does not name Error.prepareStackTrace.",
+        "A split of error.stack that does not call these two APIs is not reported."
+      ]
+    },
+    "KB-120": {
+      "key": "cjs-esm-blockers",
+      "title": "CommonJS __dirname, __filename and require('*.json') block ESM conversion",
+      "firstSeenInMajor": 14,
+      "affectsSourceMajors": [14, 16, 18, 20, 22],
+      "officialWording": "Node.js ESM documentation: \"These CommonJS variables are not available in ES modules. __filename and __dirname use cases can be replicated via import.meta.filename and import.meta.dirname.\"",
+      "landedIn": "Documented on nodejs.org/api/esm.html. Works in CommonJS on Node 24.",
+      "staticallyDetectable": "yes",
+      "detectPattern": "Undeclared __dirname / __filename identifiers and static require('*.json') calls.",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Fine in CommonJS; only needs migration when converting a file to ESM."
+    },
+    "KB-121": {
+      "key": "shared-supertest-agent",
+      "title": "Shared supertest request(app) agent under Node 19+ keep-alive defaults",
+      "firstSeenInMajor": 19,
+      "affectsSourceMajors": [14, 16, 18],
+      "officialWording": "Node.js HTTP documentation: http.globalAgent defaults keepAlive to true from Node 19 and HTTP server keepAliveTimeout defaults to 5000ms.",
+      "landedIn": "Node 19.0.0 keep-alive default change.",
+      "staticallyDetectable": "partial",
+      "detectPattern": "Variable initialised from supertest request(app) / request.agent(app).",
+      "autoRewriteSafe": "NO",
+      "autoRewriteNote": "Test helper pattern; switch to per-request request(app) or an explicit server."
     }
   }
 }

@@ -21,6 +21,7 @@ describe('upgrade verdict (rules R1..R5, A1..A5)', () => {
     ['R3 engines block the target', (i) => { i.deps.engineBlocked = 1; }, 'RED', 'R3'],
     ['R3 database blocker', (i) => { i.deps.blockers = 2; }, 'RED', 'R3'],
     ['R3 native module failed to install', (i) => { i.deps.nativeFailed = true; }, 'RED', 'R3'],
+    ['R3 lockfile does not match package.json', (i) => { i.deps.lockfileMismatch = true; i.targetTests = 'failed'; }, 'RED', 'R3'],
     ['R4 run did not reach the target', (i) => { i.reachedTarget = false; }, 'RED', 'R4'],
     ['R4 rolled back', (i) => { i.rolledBack = true; }, 'RED', 'R4'],
     ['R5 must-fix still open (stricter option)', (i) => { i.open.mustFix = 1; }, 'RED', 'R5'],

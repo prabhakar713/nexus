@@ -42,6 +42,8 @@ src/server.js,12,nexus.util-is-array,SAFE,namespace-binding
 src/server.js,24,nexus.slowbuffer,REVIEW,destructured-require
 src/crypto-util.js,18,nexus.buffer-ctor-literal,REVIEW,argument-type-unknown
 src/crypto-util.js,19,nexus.buffer-ctor-literal,SAFE,literal-to-from
+src/fsutil.js,18,nexus.process-assert,REVIEW,process-assert-no-binding: process.assert() was removed in Node 23; import node:assert and call assert.ok(...).
+src/server.js,10,nexus.url-parse,REVIEW,url-parse-review: url.parse() is deprecated (DEP0169); migrate to new URL(input[, base]) after verifying relative/query semantics.
 ```
 
 Differences from the draft (the engine is right in each case):

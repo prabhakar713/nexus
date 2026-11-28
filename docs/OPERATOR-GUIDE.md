@@ -127,3 +127,10 @@ The kit is in `ops/` (in the portable bundle too). Start with `ops/README.md`. T
 
 ## 8. What NEXUS does not do
 It does not deploy, push or merge. It does not edit secrets, dependency versions or lockfiles. The only way it edits the files `scan` makes suggestions about is the opt-in `bump-runtime` (plain literals, dry run first); `@types/node` is never edited. `nexus validate` can run install, lint, test and build only when you pass `--execute`, and only in a sandbox with synthetic data; without that flag every stage is not run. It does not call the internet except `npm ci` during an executed validate. It does not replace human review, QA, security approval or the bank's change process.
+
+## 9. Developer Experience & Reporting Helpers
+- **File-by-file terminal view:** pass `--format pretty` to `nexus detect` or `nexus run`.
+- **Interactive HTML & Compare views:** run `nexus report <dir> --from 14 --to 24 --out <evidenceDir> --format full-html`, or `nexus compare-report --before <old.json> --after <new.json> --out <evidenceDir>`.
+- **Characterization test generation:** run `nexus test-gen <dir> --out <testDir> --format pretty` to generate API/export characterization tests before upgrading.
+- **Guided REVIEW fixer:** run `nexus fix <dir> --interactive --write` to step through `REVIEW` sites (`new Buffer`, `util.isError`, `fs.truncate(fd)`).
+- **Fleet & Executive dashboards:** run `nexus fleet report --fleet <fleetDir> --out <dashDir>` to generate `fleet.html` and `executive.html`.

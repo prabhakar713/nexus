@@ -107,19 +107,25 @@ describe.skipIf(!hasGit)('F6-A07 NEGATIVE: git identity unset, with the real git
 });
 
 describe.skipIf(!hasGit)('F6-A13 and A08: every program the selftest starts is recorded (T46)', () => {
-  const ALLOWED = [['--version'], ['config', '--get', 'user.name'], ['config', '--get', 'user.email']].map((a) => a.join(' '));
+  const ALLOWED = [['--version'], ['config', '--get', 'user.name'], ['config', '--get', 'user.email'], ['rev-parse', '--git-dir']].map((a) => a.join(' '));
 
-  it('only git, only `--version` and two `config --get`, always with shell false; no registry tool, no npm, no write to the git configuration', async () => {
+  it('only git, only version, identity and git-dir reads, always with shell false; no registry tool, no npm, no write to the git configuration', async () => {
     const r = await runSelftestCommand({ now: NOW });
     expect(['PASS', 'PASS_WITH_WARNINGS']).toContain((r.stdout as SelftestDocument).verdict);
     expect(started.length).toBeGreaterThan(0);
+    const tail = (args: string[]): string => {
+      const a = [...args];
+      while (a[0] === '-c' || a[0] === '-C') a.splice(0, 2);
+      return a.join(' ');
+    };
     for (const s of started) {
       expect(s.command, JSON.stringify(s)).toBe('git');
       expect(s.shell, JSON.stringify(s)).toBe(false);
-      expect(ALLOWED, JSON.stringify(s)).toContain(s.args.join(' '));
+      expect(s.args.join(' '), JSON.stringify(s)).toContain('core.fsmonitor=');
+      expect(ALLOWED, JSON.stringify(s)).toContain(tail(s.args));
     }
-    expect(started.map((s) => s.args.join(' '))).toContain('--version');
-    expect(started.map((s) => s.args.join(' ')).filter((a) => a === '--version')).toHaveLength(1); // ST-15 stops at the first unset key, so one or two `config --get` follow
+    expect(started.map((s) => tail(s.args))).toContain('--version');
+    expect(started.map((s) => tail(s.args)).filter((a) => a === '--version')).toHaveLength(1); // ST-15 stops at the first unset key, so one or two `config --get` follow
     expect(started.some((s) => /^(reg|reg\.exe|powershell|pwsh|cmd|sh|bash|npm|node|fsutil|setx)$/i.test(s.command))).toBe(false);
   });
 

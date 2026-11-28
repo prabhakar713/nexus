@@ -74,6 +74,7 @@ export function calleeTarget(callee: Node): Target | null {
   const base = resolveExpression(objNode);
   if (base.kind === 'module' && base.ref.imported === null) return { module: base.ref.module, member, confidence: base.ref.confidence };
   if (base.kind === 'global' && base.name === 'process') return { module: 'process', member, confidence: 'SAFE' };
+  if (base.kind === 'global' && (base.name === 'globalThis' || base.name === 'global') && member === 'Buffer') return { module: 'buffer', member: 'Buffer', confidence: 'SAFE' };
   return null;
 }
 
@@ -82,7 +83,16 @@ function checkRmdir(call: Call, target: Target): CheckOutcome {
   if (args.length < 2) return NONE;
   const a1 = args[1];
   if (Node.isObjectLiteralExpression(a1)) {
-    if (a1.getProperty('recursive')) return hit('SAFE');
+    const p = a1.getProperty('recursive') ?? a1.getProperties().find((x) => Node.isPropertyAssignment(x) && staticString(x.getNameNode()) === 'recursive');
+    if (p) {
+      if (Node.isPropertyAssignment(p)) {
+        const init = p.getInitializer();
+        const unwrapped = init ? strip(init) : undefined;
+        if (unwrapped?.getKind() === SyntaxKind.TrueKeyword) return hit('SAFE');
+        if (unwrapped?.getKind() === SyntaxKind.FalseKeyword) return hasSpread(a1) ? UNPROVEN : NONE;
+      }
+      return UNPROVEN;
+    }
     return hasSpread(a1) ? UNPROVEN : NONE;
   }
   if (isFunctionLike(a1)) return NONE;
@@ -233,14 +243,19 @@ function checkResolutionOrder(call: Call, target: Target): CheckOutcome {
 }
 
 const LEGACY_DIGESTS = new Set(['md4', 'md2', 'mdc2', 'whirlpool']);
+const LEGACY_SIGN_ALGS = new Set(['rsa-sha1', 'sha1', 'dss1']);
 const LEGACY_CIPHER = /^(des|des-(cbc|ecb|cfb|cfb1|cfb8|ofb)|bf|bf-.+|blowfish|cast|cast5(-.+)?|idea(-.+)?|rc2(-.+)?|rc4(-.+)?|rc5(-.+)?|seed(-.+)?)$/;
 
 function checkOpenssl3(call: Call, target: Target): CheckOutcome {
   const args = call.getArguments();
   const a0 = stringValue(args[0])?.toLowerCase() ?? null;
   switch (target.member) {
-    case 'createHash': case 'createHmac': case 'createSign': case 'createVerify':
+    case 'createHash': case 'createHmac':
       return a0 !== null && LEGACY_DIGESTS.has(a0) ? hit('SAFE') : NONE;
+    case 'createSign': case 'createVerify':
+      if (a0 === null) return NONE;
+      if (LEGACY_DIGESTS.has(a0)) return hit('SAFE');
+      return LEGACY_SIGN_ALGS.has(a0) ? hit('REVIEW') : NONE;
     case 'createCipheriv': case 'createDecipheriv':
       return a0 !== null && LEGACY_CIPHER.test(a0) ? hit('SAFE') : NONE;
     case 'generateKeyPair': case 'generateKeyPairSync': {
@@ -253,8 +268,31 @@ function checkOpenssl3(call: Call, target: Target): CheckOutcome {
       const bits = numberValue(args[0]);
       return bits !== null && bits < 2048 ? hit('SAFE') : NONE;
     }
+    case 'pbkdf2': return missingPbkdf2Digest(args, true);
+    case 'pbkdf2Sync': return missingPbkdf2Digest(args, false);
     default: return NONE;
   }
+}
+
+/**
+ * DEP0009: pbkdf2(Sync) without a digest throws. A string at the digest position is present.
+ * pbkdf2's fifth argument is the callback when there is no sixth argument.
+ */
+function missingPbkdf2Digest(args: Node[], async: boolean): CheckOutcome {
+  if (args.length < 4) return NONE;
+  const digestAt = (index: number): CheckOutcome => {
+    const raw = args[index];
+    if (!raw) return hit('SAFE');
+    const d = strip(raw);
+    if (stringValue(d) !== null) return NONE;
+    if (isNullish(d)) return hit('SAFE');
+    return NONE;
+  };
+  if (!async) return digestAt(4);
+  if (args.length >= 6) return digestAt(4);
+  const fifth = args[4];
+  if (fifth && stringValue(strip(fifth)) !== null) return NONE;
+  return hit('SAFE');
 }
 
 function checkGcm(call: Call): CheckOutcome {

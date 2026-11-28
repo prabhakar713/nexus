@@ -9,6 +9,27 @@ export async function listSourceFiles(root: string): Promise<string[]> {
   return (await fg(SOURCE_GLOB, { cwd: root, ignore: SOURCE_IGNORE, onlyFiles: true, followSymbolicLinks: false })).sort();
 }
 
+const GENERATED_SEGMENT = new Set(['dist', 'build', 'coverage']);
+
+/**
+ * Directories named dist, build or coverage that contain a source file.
+ * Those files are not opened. node_modules and .git stay out, so a package's own dist is not listed.
+ * One path per directory, sorted. Never follows symlinks.
+ */
+export async function listUnreadGenerated(root: string): Promise<string[]> {
+  const hits = await fg(
+    ['**/dist/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}', '**/build/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}', '**/coverage/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
+    { cwd: root, ignore: ['**/node_modules/**', '**/.git/**'], onlyFiles: true, followSymbolicLinks: false },
+  );
+  const dirs = new Set<string>();
+  for (const rel of hits) {
+    const parts = rel.split(/[/\\]/);
+    const i = parts.findIndex((p) => GENERATED_SEGMENT.has(p));
+    if (i >= 0) dirs.add(parts.slice(0, i + 1).join('/'));
+  }
+  return [...dirs].sort();
+}
+
 /** Files under root matching the glob patterns (dotfiles included), relative, sorted. Never follows symlinks. */
 export async function listMatching(root: string, glob: string[], ignore: string[]): Promise<string[]> {
   return (await fg(glob, { cwd: root, ignore, onlyFiles: true, followSymbolicLinks: false, dot: true })).sort();

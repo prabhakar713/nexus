@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { resolveSpawn, type SpawnSpec } from '../core/spawn.js';
 import { mkdtempSync, rmSync, writeFileSync, accessSync, constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -20,9 +21,15 @@ function atLeast(have: string, need: readonly number[]): boolean {
   return true;
 }
 
-function tool(cmd: string, args: string[]): string | null {
-  // shell is needed on Windows because npm is npm.cmd; arguments here are fixed words.
-  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32', timeout: 15000 });
+/** How `doctor` starts git or npm. `shell` is always false. On Windows, npm is npm.cmd through the checked cmd.exe form. */
+export function doctorSpawn(cmd: 'git' | 'npm', args: readonly string[], platform: NodeJS.Platform = process.platform): SpawnSpec & { shell: false } {
+  const bin = platform === 'win32' && cmd === 'npm' ? 'npm.cmd' : cmd;
+  return { ...resolveSpawn(bin, [...args], platform), shell: false };
+}
+
+function tool(cmd: 'git' | 'npm', args: string[]): string | null {
+  const spec = doctorSpawn(cmd, args);
+  const r = spawnSync(spec.command, spec.args, { encoding: 'utf8', shell: spec.shell, timeout: 15000, windowsVerbatimArguments: spec.windowsVerbatimArguments });
   return r.status === 0 ? r.stdout.trim().split(/\r?\n/)[0] : null;
 }
 

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { appendAudit, assertAuditWritable, buildAuditRecord } from '../core/audit.js';
 import { sha256Hex } from '../core/canonical.js';
 import { runRecipes } from '../core/runner.js';
-import { loadCompat } from '../core/dependency-compat.js';
+import { loadCompat, verifyBuiltinData } from '../core/dependency-compat.js';
 import { loadKbDetails, loadKnowledgeBase } from '../kb/index.js';
 import { writeReport } from '../commands/report.js';
 import { CheckError, codeOf } from './errors.js';
@@ -58,19 +58,32 @@ const st01: CheckFn = (ctx) => {
 
 const st02: CheckFn = (ctx) => ok(/^[a-z0-9_]{1,16}$/.test(ctx.deps.platform) && /^[a-z0-9_]{1,16}$/.test(ctx.deps.arch));
 
-/** Required inside a bundle (a manifest exists); outside one (a repo checkout, an npm package) it is not applicable: `notRun`, not required. */
+/** A tree that ships `nexus.sh` or `nexus.cmd` is a bundle. A missing or rewritten manifest then fails; it does not turn the check off (SEC-006). A developer checkout has neither launcher, so a missing manifest stays not applicable. */
+function isPackagedTree(ctx: CheckContext): boolean {
+  const root = ctx.deps.bundleRoot;
+  return ctx.deps.fs.existsSync(path.join(root, 'nexus.sh')) || ctx.deps.fs.existsSync(path.join(root, 'nexus.cmd'));
+}
+
 const st03: CheckFn = (ctx) => {
   const v = verifyManifest(ctx.deps.bundleRoot);
-  if (!v.present) return notRun(false);
+  const packaged = isPackagedTree(ctx);
+  if (!v.present) return packaged ? failWith('HASH_MISMATCH') : notRun(false);
   if (!v.valid) return failWith('UNEXPECTED_RESULT');
   if (v.missing.length > 0 || v.changed.length > 0 || v.extra.length > 0) return failWith('HASH_MISMATCH');
+  if (packaged) {
+    try { verifyBuiltinData(ctx.deps.bundleRoot); } catch { return failWith('HASH_MISMATCH'); }
+  }
   return pass(true);
 };
 
 const st04: CheckFn = () => {
   const kb = loadKnowledgeBase();
   const details = loadKbDetails();
-  loadCompat();
+  try { loadCompat(); } catch (e) {
+    const msg = e instanceof Error ? e.message : '';
+    if (/hash does not match the program pin|database is missing|hash file is missing/.test(msg)) throw new CheckError('HASH_MISMATCH');
+    throw e;
+  }
   return ok(kb.entries.length > 0 && Object.keys(details.entries).length > 0);
 };
 

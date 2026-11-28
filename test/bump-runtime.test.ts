@@ -44,10 +44,20 @@ describe('runtime config recipe (T29): Dockerfile', () => {
     expect(bump('Dockerfile', 'FROM node:18.19.0-slim\n', '24.22.3').text).toBe('FROM node:24.22.3-slim\n');
   });
   it('lookalikes: other images, names that contain node, untagged, lts, already 24 or newer', () => {
-    const src = 'FROM centos:7\nFROM nodejs:18\nFROM myorg/node:18\nFROM registry.local:5000/node:18\nFROM node\nFROM node:lts\nFROM node:24\nFROM node:25-alpine\n# FROM node:18\nRUN echo FROM node:18\n';
+    const src = 'FROM centos:7\nFROM nodejs:18\nFROM node\nFROM node:lts\nFROM node:24\nFROM node:25-alpine\n# FROM node:18\nRUN echo FROM node:18\n';
     const r = bump('Dockerfile', src);
     expect(r.text).toBe(src);
     expect(r.sites).toEqual([]);
+  });
+  it('HC-05: private-registry node images are reported as REVIEW private-registry-image and never edited', () => {
+    const src = 'FROM myorg/node:18\nFROM registry.local:5000/node:18\nFROM registry.bank.example/mirror/node:16\n';
+    const r = bump('Dockerfile', src);
+    expect(r.text).toBe(src);
+    expect(r.sites.map((s) => `${s.confidence}:${s.reason}`)).toEqual([
+      'REVIEW:private-registry-image',
+      'REVIEW:private-registry-image',
+      'REVIEW:private-registry-image',
+    ]);
   });
   it('keeps CRLF line endings', () => {
     expect(bump('Dockerfile', 'FROM node:18\r\nRUN a\r\n').text).toBe('FROM node:24\r\nRUN a\r\n');

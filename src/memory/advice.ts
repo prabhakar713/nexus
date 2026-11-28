@@ -1,6 +1,7 @@
 import path from 'node:path';
 import semver from 'semver';
 import { isInside } from '../core/inside.js';
+import { TARGET_MAJOR } from '../core/target.js';
 import { labelRejected } from '../fleet/prepare.js';
 import { errorCode } from '../fleet/ports.js';
 import { parseInstant, Refusal } from '../fleet/refusal.js';
@@ -143,7 +144,7 @@ export async function suggestDocument(args: SuggestArgs, deps: MemoryDeps): Prom
 
   const dependencies: DependencySuggestion[] = [];
   for (const f of usable) {
-    if (f.type !== 'dependency-observation' || f.scope.nodeTo !== 24 || !f.scope.nodeFrom.includes(p.fromMajor)) continue;
+    if (f.type !== 'dependency-observation' || f.scope.nodeTo !== TARGET_MAJOR || !f.scope.nodeFrom.includes(p.fromMajor)) continue;
     const version = resolvedVersion(p.profile, f.package);
     if (version === null) continue;
     let inRange = false;
@@ -151,7 +152,7 @@ export async function suggestDocument(args: SuggestArgs, deps: MemoryDeps): Prom
     if (!inRange) continue;
     dependencies.push({
       package: f.package, version, suggestion: f.observation, upgradeTo: f.upgradeTo, confirmations: new Set(f.confirmations.map((c) => c.service)).size,
-      factId: f.id, scope: { nodeFrom: [...f.scope.nodeFrom], nodeTo: 24 }, basis: BASIS, verified: false, autoApply: false,
+      factId: f.id, scope: { nodeFrom: [...f.scope.nodeFrom], nodeTo: TARGET_MAJOR }, basis: BASIS, verified: false, autoApply: false,
     });
   }
   dependencies.sort((a, b) => (a.package < b.package ? -1 : a.package > b.package ? 1 : 0) || (a.factId < b.factId ? -1 : 1));
@@ -160,7 +161,7 @@ export async function suggestDocument(args: SuggestArgs, deps: MemoryDeps): Prom
   if (args.scan === true) {
     const byRule = new Map<string, OutcomeFact>();
     for (const f of usable) {
-      if (f.type !== 'finding-outcome' || f.scope.nodeTo !== 24 || !f.scope.nodeFrom.includes(p.fromMajor)) continue;
+      if (f.type !== 'finding-outcome' || f.scope.nodeTo !== TARGET_MAJOR || !f.scope.nodeFrom.includes(p.fromMajor)) continue;
       const cur = byRule.get(f.ruleId);
       if (cur === undefined || f.services.length > cur.services.length || (f.services.length === cur.services.length && f.id < cur.id)) byRule.set(f.ruleId, f);
     }

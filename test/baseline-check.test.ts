@@ -12,13 +12,14 @@ import { COVERAGE, INTERVIEW, MANIFEST, SCEN, SIG, TR, check, expressService, in
 const req = (report: any, id: string): any => report.requirements.find((r: any) => r.id === id);
 
 describe('baseline check: the fixtures', () => {
-  it('F2-A01 the complete evidence is READY: 8 requirements met, note ATTESTATION_ONLY', async () => {
+  it('F2-A01 the complete evidence is NOT_READY: BL-04 unmet (attestation only), the other seven met, note ATTESTATION_ONLY', async () => {
     const svc = expressService();
     const r = await check(svc, readyEvidence());
-    expect(r.exitCode).toBe(0);
+    expect(r.exitCode).toBe(1);
     const out = jsonOf(r);
-    expect(out).toMatchObject({ schema: 1, kind: 'nexus-baseline-check', service: 'synthetic-express-service', fromMajor: 18, verdict: 'READY', complete: true, unmet: [], rejectedRuns: [], notes: ['ATTESTATION_ONLY'], coverage: 'adequate' });
-    expect(out.requirements.map((x: any) => [x.id, x.status])).toEqual(['BL-01', 'BL-02', 'BL-03', 'BL-04', 'BL-05', 'BL-06', 'BL-07', 'BL-08'].map((id) => [id, 'met']));
+    expect(out).toMatchObject({ schema: 1, kind: 'nexus-baseline-check', service: 'synthetic-express-service', fromMajor: 18, verdict: 'NOT_READY', complete: true, unmet: ['BL-04'], rejectedRuns: [], notes: ['ATTESTATION_ONLY'], coverage: 'adequate' });
+    expect(out.requirements.map((x: any) => [x.id, x.status])).toEqual(['BL-01', 'BL-02', 'BL-03', 'BL-04', 'BL-05', 'BL-06', 'BL-07', 'BL-08'].map((id) => [id, id === 'BL-04' ? 'unmet' : 'met']));
+    expect(req(out, 'BL-04').code).toBe('IDENTITY_NOT_VERIFIED');
     expect(out.requirements.map((x: any) => x.name)).toEqual(['manifest-valid', 'interview-complete', 'scenarios-defined', 'scenarios-signed', 'old-node-tests', 'coverage-known', 'characterization', 'evidence-hygiene']);
     expect(req(out, 'BL-07').detail).toContain('met (not required)');
     expect(req(out, 'BL-03').detail).toContain('6 scenarios');
@@ -82,17 +83,17 @@ describe('baseline check: negative cases on copies of the READY evidence', () =>
     expect(req(jsonOf(await check(expressService(), ev)), 'BL-04').code).toBe('SIGNOFF_STALE');
   });
 
-  it('F2-A04 reformatting scenarios.json (key order, CRLF, indentation) keeps it READY', async () => {
+  it('F2-A04 reformatting scenarios.json (key order, CRLF, indentation) does not make the sign-off stale', async () => {
     const ev = readyEvidence();
     const original = readJson(SCEN(ev));
     const reordered = { scenarios: original.scenarios.map((s: any) => ({ tags: s.tags, critical: s.critical, kind: s.kind, title: s.title, id: s.id })), service: original.service, kind: original.kind, schema: original.schema };
     writeFileSync(SCEN(ev), toCrlf(JSON.stringify(reordered, null, 4)));
     const r = await check(expressService(), ev);
-    expect(r.exitCode).toBe(0);
-    expect(jsonOf(r).verdict).toBe('READY');
+    expect(r.exitCode).toBe(1);
+    expect(req(jsonOf(r), 'BL-04').code).toBe('IDENTITY_NOT_VERIFIED');
     // and with a BOM
     writeFileSync(SCEN(ev), withBom(JSON.stringify(reordered)));
-    expect(jsonOf(await check(expressService(), ev)).verdict).toBe('READY');
+    expect(req(jsonOf(await check(expressService(), ev)), 'BL-04').code).toBe('IDENTITY_NOT_VERIFIED');
   });
 
   it('F2-A05 sign-off file deleted: BL-04 SCENARIOS_NOT_SIGNED; no ATTESTATION_ONLY note', async () => {
@@ -177,7 +178,8 @@ describe('baseline check: negative cases on copies of the READY evidence', () =>
     expect(out.rejectedRuns).toEqual([{ runId: 'TR-002', reason: 'TESTS_FAILED' }]);
     writeJson(TR(ev, '003'), { ...good, runId: 'TR-003' });
     out = jsonOf(await check(expressService(), ev));
-    expect(out.verdict).toBe('READY');
+    expect(out.verdict).toBe('NOT_READY');
+    expect(req(out, 'BL-05').status).toBe('met');
     expect(out.rejectedRuns).toEqual([]);
   });
 
@@ -223,8 +225,9 @@ describe('baseline check: coverage and characterization (BL-06, BL-07)', () => {
     weakCoverage(ev);
     for (let i = 1; i <= 5; i++) writeCt(ev, i, 'passing-old');
     const r = await check(expressService(), ev);
-    expect(r.exitCode).toBe(0);
+    expect(r.exitCode).toBe(1);
     expect(req(jsonOf(r), 'BL-07').status).toBe('met');
+    expect(req(jsonOf(r), 'BL-04').code).toBe('IDENTITY_NOT_VERIFIED');
   });
 
   it('F2-A14 5 records with status planned do not count', async () => {
@@ -339,7 +342,7 @@ describe('baseline check: manifest, hygiene and location', () => {
 
   it('BL-08: sha256 hex values are normal in evidence (standard egress mode)', async () => {
     expect(readFileSync(path.join(readyEvidence(), 'runs', 'old', 'scenario-results.json'), 'utf8')).toMatch(/[0-9a-f]{64}/);
-    expect(jsonOf(await check(expressService(), readyEvidence())).verdict).toBe('READY');
+    expect(jsonOf(await check(expressService(), readyEvidence())).verdict).toBe('NOT_READY');
   });
 
   it('BL-08 reads only the files it names: an unrelated file with a secret in the evidence folder is neither read nor reported', async () => {
@@ -347,7 +350,8 @@ describe('baseline check: manifest, hygiene and location', () => {
     writeFileSync(path.join(ev, 'notes.txt'), FAKE_SECRET_DO_NOT_LEAK_9F3A7C1E);
     writeFileSync(path.join(ev, 'baseline', 'test-results', 'TR-notes.json'), FAKE_SECRET_DO_NOT_LEAK_9F3A7C1E);
     const out = jsonOf(await check(expressService(), ev));
-    expect(out.verdict).toBe('READY');
+    expect(out.verdict).toBe('NOT_READY');
+    expect(req(out, 'BL-08').status).toBe('met');
   });
 
   it('a symbolic link in place of a named file is refused (no link is followed)', async () => {
@@ -426,8 +430,9 @@ describe('baseline check: manifest, hygiene and location', () => {
     writeFileSync(MANIFEST(odd), withBom(readFileSync(MANIFEST(odd), 'utf8')));
     const svc = expressService({ dirName: 'my service \u00e9' });
     const r = await check(svc, odd);
-    expect(r.exitCode).toBe(0);
-    expect(jsonOf(r).verdict).toBe('READY');
+    expect(r.exitCode).toBe(1);
+    expect(jsonOf(r).verdict).toBe('NOT_READY');
+    expect(req(jsonOf(r), 'BL-04').code).toBe('IDENTITY_NOT_VERIFIED');
   });
 });
 
@@ -438,9 +443,11 @@ describe('checkBaseline and requireBaseline (the seam for run --require-baseline
     expect(report.unmet).toEqual(['BL-02', 'BL-03', 'BL-04', 'BL-05', 'BL-06', 'BL-07']);
   });
 
-  it('requireBaseline: ready true for READY evidence; BASELINE_NOT_READY with the unmet ids otherwise', () => {
+  it('requireBaseline: typed-name evidence is not ready; BASELINE_NOT_READY with the unmet ids otherwise', () => {
     const ok = requireBaseline(expressService(), readyEvidence());
-    expect(ok).toMatchObject({ ready: true, code: null });
+    expect(ok.ready).toBe(false);
+    expect(ok.code).toBe('BASELINE_NOT_READY');
+    expect(ok.message).toContain('BL-04');
     const no = requireBaseline(expressService(), incompleteEvidence());
     expect(no.ready).toBe(false);
     expect(no.code).toBe('BASELINE_NOT_READY');

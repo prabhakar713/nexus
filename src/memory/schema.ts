@@ -1,5 +1,6 @@
 import semver from 'semver';
 import { isApprovalRef, isName } from '../core/roles.js';
+import { TARGET_MAJOR } from '../core/target.js';
 import { containsCanary } from '../core/egress.js';
 import { checkLabel, DEFAULT_MAX_LABEL } from './labels.js';
 import { FIX_CATEGORIES, OUTCOME_KINDS, type FixCategory, type OutcomeKind } from './outcomes.js';
@@ -231,8 +232,8 @@ function checkCommon(c: Problems, o: Record<string, unknown>): void {
 function checkScope(c: Problems, v: unknown, path: string): void {
   if (!isObj(v)) { c.add('SCHEMA', path, 'must be an object'); return; }
   c.keys(v, ['nodeFrom', 'nodeTo'], path);
-  if (!Array.isArray(v.nodeFrom) || v.nodeFrom.length === 0 || !v.nodeFrom.every((n) => Number.isInteger(n) && n >= 4 && n <= 23)) c.add('SCHEMA', `${path}.nodeFrom`, 'must be a non-empty list of Node.js majors below 24');
-  if (v.nodeTo !== 24) c.add('SCHEMA', `${path}.nodeTo`, 'must be 24');
+  if (!Array.isArray(v.nodeFrom) || v.nodeFrom.length === 0 || !v.nodeFrom.every((n) => Number.isInteger(n) && n >= 4 && n <= 23)) c.add('SCHEMA', `${path}.nodeFrom`, `must be a non-empty list of Node.js majors below ${TARGET_MAJOR}`);
+  if (v.nodeTo !== TARGET_MAJOR) c.add('SCHEMA', `${path}.nodeTo`, `must be ${TARGET_MAJOR}`);
 }
 
 /** Validates one parsed fact. `maxLabel` comes from memory.json. */

@@ -9,7 +9,9 @@ import { egressCheck } from './egress.js';
  *  - hash = sha256Hex(canonicalJson(entry without "hash")). The hash covers the parsed content, not the raw bytes.
  *  - Reading: a trailing "\r" is stripped (CRLF accepted); a UTF-8 byte-order mark is rejected; blank lines are rejected except one final newline;
  *    a line over 64 KiB is rejected.
- *  - A prefix of a valid chain is valid. Truncation of the tail is detectable only with an external anchor (the hash of an entry that must still be present).
+ *  - A prefix of a valid chain is structurally valid (`verifyChain` returns ok). Truncation of the tail is not visible from the file alone.
+ *    `fleet verify` therefore refuses a chain that has no external anchor (SEC-013): the anchor is a hash stored outside the ledger
+ *    (a ticket, a second copy). Supplying the head of the file being checked is not that anchor. NEXUS cannot keep a copy the operator cannot rewrite.
  *
  * Pure: no file system access. Callers read the file, call verifyChain, and write the line returned by appendEntry.
  * The verify result never repeats a value from a line: details carry numbers and field names only.

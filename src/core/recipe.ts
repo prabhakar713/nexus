@@ -32,6 +32,11 @@ export interface RecipeContext {
    * target. engines.node, flag renames, flag removals and inert-flag removal are done only at 'final'. Absent means 'final' (a direct, explicit run).
    */
   stage?: 'rung' | 'final';
+  /**
+   * Optional `--type-aware` lookup (only set when `nexus run --type-aware` loads `tsconfig.json`).
+   * Pure callback so recipes never import `fs` or `ts.Program`.
+   */
+  typeOfExpr?: (file: string, start: number, end: number) => 'string' | 'number' | 'unknown';
 }
 
 /** The file path a recipe is analysing is on the SourceFile (sf.getFilePath()); the context is the project-level data. */

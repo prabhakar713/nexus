@@ -35,6 +35,7 @@ src/index.js,17,nexus.util-extend,SAFE,namespace-binding
 src/index.js,21,nexus.slowbuffer,SAFE,named-import-call
 src/fsutil.js,9,nexus.dirent-path,SAFE,proven-dirent
 src/fsutil.js,13,nexus.fs-truncate-fd,REVIEW,fd-not-proven
+src/index.js,16,nexus.url-parse,REVIEW,url-parse-review: url.parse() is deprecated (DEP0169); migrate to new URL(input[, base]) after verifying relative/query semantics.
 ```
 
 Differences from the draft (the engine is right in each case):

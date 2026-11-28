@@ -417,10 +417,10 @@ describe('baseline record --type signoff', () => {
     expect(again.stderr).toContain('FILE_EXISTS');
   });
 
-  it('end to end: after sign-off a scenario edit makes BL-04 stale, and a fresh evidence set reaches READY', async () => {
+  it('end to end: a typed sign-off does not meet BL-04, and a scenario edit makes it stale', async () => {
     const { svc, ev } = await initialised();
     await baselineCli(recordArgs(svc, ev, 'signoff', signoffArgs()));
-    expect(jsonOf(await check(svc, ev)).requirements.find((r: any) => r.id === 'BL-04').status).toBe('met');
+    expect(jsonOf(await check(svc, ev)).requirements.find((r: any) => r.id === 'BL-04')).toMatchObject({ status: 'unmet', code: 'IDENTITY_NOT_VERIFIED' });
     mutateJson(SCEN(ev), (v) => { v.scenarios[2].title = 'Statement export changed'; });
     expect(jsonOf(await check(svc, ev)).requirements.find((r: any) => r.id === 'BL-04').code).toBe('SIGNOFF_STALE');
   });

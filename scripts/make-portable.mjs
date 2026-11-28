@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'release', 'nexus-portable');
@@ -55,4 +55,7 @@ writeFileSync(path.join(out, 'README-PORTABLE.txt'), [
   'Start with "doctor", then read docs/VDI-GUIDE.md and docs/OPERATOR-GUIDE.md.',
   'ops/ holds the Claude Code kit (runbooks, prompts, hooks). The test fixtures it mentions (test/fixtures-services) are NOT in this bundle.',
   ''].join('\r\n'));
+const { buildManifest } = await import(pathToFileURL(path.join(root, 'dist', 'selftest', 'manifest.js')).href);
+const manifest = buildManifest(out);
+writeFileSync(path.join(out, 'MANIFEST.sha256'), manifest.text);
 console.log('Portable bundle ready: ' + path.relative(process.cwd(), out));

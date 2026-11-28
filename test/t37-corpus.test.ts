@@ -194,7 +194,8 @@ describe('T37 sandbox compliance of src/recipes/suggest (test/sandbox.test.ts wa
     for (const f of files) {
       const text = readFileSync(path.join(dir, f), 'utf8');
       for (const m of text.matchAll(/from\s+'(\.[^']+)'/g)) {
-        expect(m[1], `${f} imports ${m[1]}`).toMatch(/^\.\/|^\.\.\/bind\.js$|^\.\.\/\.\.\/core\/(edit|binding|recipe|project)\.js$/);
+        // target.js is the one migration-target constant (pure; no file system). See DECISIONS D43.
+        expect(m[1], `${f} imports ${m[1]}`).toMatch(/^\.\/|^\.\.\/bind\.js$|^\.\.\/\.\.\/core\/(edit|binding|recipe|project|target)\.js$/);
       }
     }
   });

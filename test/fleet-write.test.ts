@@ -642,7 +642,7 @@ describe('fleet.json edits after init', () => {
     const j = JSON.parse(readFileSync(path.join(d.dir, 'fleet.json'), 'utf8'));
     j.services.push({ name: 'extra-svc', path: '../projects/extra-svc', dependsOn: [], from: 18, risk: 1, frameworks: [], packageManager: 'npm', tags: [], keyDeps: [] });
     writeFileSync(path.join(d.dir, 'fleet.json'), JSON.stringify(j));
-    const v = await fleet(['verify', '--fleet', d.dir]);
+    const v = await fleet(['verify', '--fleet', d.dir, '--anchor', LEDGER_HEADS[19]]);
     expect(v.code).toBe(0);
     expect(v.json.warnings.map((w: { code: string }) => w.code)).toContain('FLEET_JSON_CHANGED');
     expect((await fleet(['status', '--fleet', d.dir])).json.counts['not-started']).toBe(5);

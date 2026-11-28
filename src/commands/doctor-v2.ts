@@ -14,6 +14,7 @@ import { analyseLockfile } from './deps.js';
 import { renderDoctorText } from './doctor-render.js';
 import type { CommandResult } from '../core/cmd.js';
 import { NexusRefusal, entryFor } from '../core/error-catalogue.js';
+import { configKind } from '../core/config-read.js';
 import { realProbe, type Probe } from '../core/probe.js';
 import { loadWorkspace, type Workspace } from '../core/workspace.js';
 import { driveLetter, isUncPath, lastSegment, toPosix, winPathFindings } from '../core/winpath.js';
@@ -347,9 +348,11 @@ export async function projectChecks(c: Ctx, typed: string, state: SystemState, o
   if (!p.exists(abs) || !p.isDir(abs)) {
     add(mk('project-folder', 'project', 'fail', 'NX-E101', `the folder "${name}" does not exist`));
   } else {
-    pkgText = p.readText(joinLike(abs, 'package.json'));
+    const pkgPath = joinLike(abs, 'package.json');
+    pkgText = p.readText(pkgPath);
     let pkg: unknown = null;
-    if (pkgText === null) add(mk('project-folder', 'project', 'fail', 'NX-E102', `there is no package.json in "${name}"`));
+    if (pkgText === null && configKind(pkgPath) === 'symlink') add(mk('project-folder', 'project', 'fail', 'NX-E102', 'package.json is a symbolic link and was not read', 'Put the real package.json in the project. NEXUS does not follow a link.'));
+    else if (pkgText === null) add(mk('project-folder', 'project', 'fail', 'NX-E102', `there is no package.json in "${name}"`));
     else {
       try { pkg = JSON.parse(pkgText.charCodeAt(0) === 0xfeff ? pkgText.slice(1) : pkgText); } catch { pkg = undefined; }
       if (pkg === undefined || pkg === null || typeof pkg !== 'object' || Array.isArray(pkg)) add(mk('project-folder', 'project', 'fail', 'NX-E102', 'package.json is not valid JSON'));
@@ -411,8 +414,10 @@ export async function projectChecks(c: Ctx, typed: string, state: SystemState, o
 
   // lockfile
   {
-    const lockText = p.readText(joinLike(abs, 'package-lock.json'));
-    if (lockText !== null) {
+    const lockPath = joinLike(abs, 'package-lock.json');
+    const lockText = p.readText(lockPath);
+    if (lockText === null && configKind(lockPath) === 'symlink') add(mk('lockfile', 'project', 'fail', 'NX-E402', 'package-lock.json is a symbolic link and was not read', 'Put the real lockfile in the project. NEXUS does not follow a link.'));
+    else if (lockText !== null) {
       let v: unknown;
       try { const j = JSON.parse(lockText.charCodeAt(0) === 0xfeff ? lockText.slice(1) : lockText) as unknown; v = j !== null && typeof j === 'object' && !Array.isArray(j) ? (j as { lockfileVersion?: unknown }).lockfileVersion : undefined; } catch { v = undefined; }
       if (v === 1) add(mk('lockfile', 'project', 'warn', 'NX-W401', 'lockfile version 1: engines are unknown, nothing is proven'));
@@ -426,8 +431,10 @@ export async function projectChecks(c: Ctx, typed: string, state: SystemState, o
 
   // project-npmrc
   {
-    const t = p.readText(joinLike(abs, '.npmrc'));
-    if (t === null) add(mk('project-npmrc', 'project', 'ok', null, 'no .npmrc in the project'));
+    const npmrcPath = joinLike(abs, '.npmrc');
+    const t = p.readText(npmrcPath);
+    if (t === null && configKind(npmrcPath) === 'symlink') add(mk('project-npmrc', 'project', 'warn', null, 'project .npmrc is a symbolic link and was not read', 'Put the real .npmrc in the project, or remove the link. NEXUS does not follow it.'));
+    else if (t === null) add(mk('project-npmrc', 'project', 'ok', null, 'no .npmrc in the project'));
     else {
       const f = parseNpmrc(t);
       if (f.authLines.length > 0) add(mk('project-npmrc', 'project', 'warn', 'NX-W112', `project .npmrc contains an auth line at line ${f.authLines[0]} (value not shown)`));

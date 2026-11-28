@@ -7,11 +7,13 @@
  * - `env(name)` returns only whether a variable is set. `envPath(name)` returns the value of ONE of a short list of variables that hold a
  *   folder or file path used to find something (never a secret). Any other name is refused.
  * - `readText` reads only package.json, package-lock.json and .npmrc (an .npmrc is parsed in memory by the caller and never echoed).
- *   It never reads a .env file or anything else.
+ *   It never reads a .env file, anything else, or a symbolic link.
  * This file is outside src/recipes and src/detect (the recipe sandbox): nothing there imports it.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
+import { gitChildEnv, gitLockArgs, repoDirFromGitArgs } from './git-lock.js';
+import { existsSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
+import { readConfigText } from './config-read.js';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,7 +89,9 @@ export function realProbe(env: NodeJS.ProcessEnv = process.env): Probe {
     },
     run: (cmd, args) => {
       try {
-        const r = spawnSync(cmd, args, { encoding: 'utf8', shell: false, timeout: TIMEOUT_MS, windowsHide: true, maxBuffer: MAX_OUT, stdio: ['ignore', 'pipe', 'pipe'] });
+        const argv = cmd === 'git' ? [...gitLockArgs(repoDirFromGitArgs(args) ?? process.cwd()), ...args] : args;
+        const env = cmd === 'git' ? gitChildEnv() : process.env;
+        const r = spawnSync(cmd, argv, { encoding: 'utf8', shell: false, timeout: TIMEOUT_MS, windowsHide: true, maxBuffer: MAX_OUT, stdio: ['ignore', 'pipe', 'pipe'], env });
         if (r.error) return null;
         return { status: r.status, stdout: (r.stdout ?? '').slice(0, MAX_OUT), stderr: (r.stderr ?? '').slice(0, MAX_OUT) };
       } catch { return null; }
@@ -98,7 +102,8 @@ export function realProbe(env: NodeJS.ProcessEnv = process.env): Probe {
     readText: (p) => {
       const base = path.basename(p);
       if (!(READABLE_BASENAMES as readonly string[]).includes(base)) return null;
-      try { return readFileSync(p, 'utf8'); } catch { return null; }
+      const r = readConfigText(p);
+      return r.status === 'ok' ? r.text : null;
     },
     fsFree: (p) => { try { const f = statfsSync(p); return Number(f.bavail) * Number(f.bsize); } catch { return null; } },
     renameProbe: (dir) => renameProbeIn(dir),

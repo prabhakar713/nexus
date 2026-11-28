@@ -165,7 +165,7 @@ describe('F4-A12 forbidden content on append', () => {
     e.hash = sha256Hex(canonicalJson(e));
     writeFileSync(path.join(dir, 'ledger.jsonl'), ledgerText(dir) + canonicalJson(e) + '\n');
     const { verifyFleet } = await import('../src/fleet/status.js');
-    const { doc, exitCode } = verifyFleet(dir, nodeFs);
+    const { doc, exitCode } = verifyFleet(dir, nodeFs, { anchor: String(e.hash) });
     expect(exitCode).toBe(0);
     expect(doc.warnings.map((w) => w.code)).toContain('LEDGER_FORBIDDEN_CONTENT');
   });

@@ -243,13 +243,55 @@ describe('stage 7: verify on the target Node', () => {
     expect(state.hops[0].status).toBe('failed');
     expect(state.hops[0].stage).toBe('verify');
   });
-  it('a failed install with native modules is reported as such (NX-E406)', async () => {
+  it('a failed install is NX-E406 only when the log shows a native build', async () => {
     const lock = { name: 'clean-service', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'clean-service', version: '1.0.0' }, 'node_modules/bcrypt': { version: '5.1.0', hasInstallScript: true, resolved: 'https://registry.example.test/bcrypt-5.1.0.tgz' } } };
     const dir = cleanRepo(22, { 'package-lock.json': JSON.stringify(lock, null, 2) + '\n' });
-    const r = await upgrade({ project: dir, out: tmp('nxu-ev-'), ...apply, json: true }, { provider: docker(22, 24), validate: fakeValidate((node) => (node === 24 ? { install: 'failed' } : {})) });
+    const gyp = 'gyp ERR! build error\nnode-gyp failed to rebuild bcrypt\n';
+    const r = await upgrade({ project: dir, out: tmp('nxu-ev-'), ...apply, json: true }, { provider: docker(22, 24), validate: fakeValidate((node) => (node === 24 ? { install: 'failed', log: { install: gyp } } : {})) });
     expect(r.env.errors[0]!.code).toBe('NX-E406');
     expect(r.env.verdictRule).toBe('R3');
     expect(r.exit).toBe(1);
+  });
+  it('a lockfile mismatch is NX-E409 even when the project has a native module', async () => {
+    const lock = { name: 'clean-service', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'clean-service', version: '1.0.0' }, 'node_modules/bcrypt': { version: '5.1.0', hasInstallScript: true, resolved: 'https://registry.example.test/bcrypt-5.1.0.tgz' } } };
+    const dir = cleanRepo(22, { 'package-lock.json': JSON.stringify(lock, null, 2) + '\n' });
+    const log = "npm error Invalid: lock file's left-pad@ does not satisfy left-pad@1.3.0\n";
+    const r = await upgrade({ project: dir, out: tmp('nxu-ev-'), ...apply }, { provider: docker(22, 24), validate: fakeValidate((node) => (node === 24 ? { install: 'failed', log: { install: log } } : {})) });
+    expect(r.env.errors[0]!.code).toBe('NX-E409');
+    expect(r.env.verdictRule).toBe('R3');
+    expect(r.text).toContain('lockfile does not match');
+    expect(r.text).not.toContain('NX-E406');
+    expect(r.text).not.toContain('did not build');
+    expect(r.exit).toBe(1);
+  });
+  it('a failed install with no native-build line is not called a native-module failure', async () => {
+    const lock = { name: 'clean-service', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'clean-service', version: '1.0.0' }, 'node_modules/bcrypt': { version: '5.1.0', hasInstallScript: true, resolved: 'https://registry.example.test/bcrypt-5.1.0.tgz' } } };
+    const dir = cleanRepo(22, { 'package-lock.json': JSON.stringify(lock, null, 2) + '\n' });
+    const r = await upgrade({ project: dir, out: tmp('nxu-ev-'), ...apply, json: true }, { provider: docker(22, 24), validate: fakeValidate((node) => (node === 24 ? { install: 'failed' } : {})) });
+    expect(r.env.errors[0]!.code).toBe('NX-E706');
+    expect(r.text).not.toContain('native module could not');
+    expect(r.exit).toBe(1);
+  });
+  it('a verify failure after an uncommitted apply says the edits are still in the tree', async () => {
+    const dir = fixtureRepo('service-node22');
+    const r = await upgrade({ project: dir, out: tmp('nxu-ev-'), ...A, apply: true, execute: true, yes: true }, { provider: docker(22, 24), validate: fakeValidate((node) => (node === 24 ? { test: 'failed' } : {})) });
+    expect(r.exit).toBe(1);
+    expect(r.text.replace(/\s+/g, ' ')).toContain('still in the working tree');
+    expect(r.text).not.toContain('Nothing was changed');
+    expect(git(dir, 'status', '--short')).not.toBe('');
+  });
+  it('an .npmrc refusal stays NX-W112 and is not called a bug in NEXUS', async () => {
+    const dir = cleanRepo(22);
+    const r = await upgrade({ project: dir, out: tmp('nxu-ev-'), ...A, ...apply }, {
+      provider: docker(22, 24),
+      validate: () => { throw new Error('NX-W112: project .npmrc sets a registry or an auth token (leap-registry.bank.invalid). Refusing to run npm. The token value is not shown.'); },
+    });
+    expect(r.exit).toBe(2);
+    expect(r.env.errors[0]!.code).toBe('NX-W112');
+    expect(r.text).toContain('leap-registry.bank.invalid');
+    expect(r.text).toContain('LEAP allow-list');
+    expect(r.text).not.toContain('bug in NEXUS');
+    expect(r.text).toContain('Nothing was changed');
   });
   it('a hop with a path provider passes the node binary and runs in isolation', async () => {
     const validate = fakeValidate(() => ({}));

@@ -77,6 +77,14 @@ describe('nexus.dirent-path (T34)', () => {
     expect(out).toContain('e.isFile() && e.parentPath');
     expect(out).toContain('(await x, es).find((e) => e.path)'); // a comma expression is not a proven array
   });
+  it('an existence probe is not rewritten; a value use of the same property still is', () => {
+    const src = FS + 'fs.readdirSync(p, { withFileTypes: true }).map(function (entry) {\n  return { fullPath: entry.path ? path.join(entry.path, entry.name) : path.join(dir, entry.name), direntHasPath: entry.path !== undefined };\n});\n';
+    const out = run('a.js', src).text;
+    expect(out).toContain('entry.path ?');
+    expect(out).toContain('entry.path !== undefined');
+    expect(out).toContain('path.join(entry.parentPath, entry.name)');
+    expect(reasons('nexus.dirent-path', 'a.js', src)).toContain('REVIEW:existence-probe');
+  });
   it('an optional read and a TypeScript cast are rewritten', () => {
     const src = FS + 'for (const d of fs.readdirSync(p, { withFileTypes: true }) as fs.Dirent[]) use(d?.path);\n';
     expect(run('a.ts', src).text).toBe(FS + 'for (const d of fs.readdirSync(p, { withFileTypes: true }) as fs.Dirent[]) use(d?.parentPath);\n');

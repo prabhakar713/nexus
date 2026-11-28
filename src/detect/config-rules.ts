@@ -117,6 +117,22 @@ function scanDockerfile(lines: string[], out: ConfigFinding[]): void {
   const stages = new Set<string>();
   lines.forEach((raw, i) => {
     if (raw.trim().startsWith('#')) return;
+    const varFrom = /^\s*FROM\s+(?:--\S+\s+)*([^\s]+)(?:\s+AS\s+(\S+))?/i.exec(raw);
+    if (varFrom && varFrom[1]!.includes('$')) {
+      const noDigest = varFrom[1]!.split('@')[0]!;
+      const last = noDigest.slice(noDigest.lastIndexOf('/') + 1);
+      const colon = last.indexOf(':');
+      const img = (colon === -1 ? last : last.slice(0, colon)).toLowerCase();
+      if (img === 'node') {
+        out.push({
+          line: i + 1, ruleId: 'NX-R047',
+          severity: /alpine/i.test(varFrom[1]!) ? 'requires-testing' : 'verify',
+          confidence: 'REVIEW',
+          message: 'Dockerfile FROM tag contains a build variable: confirm the resolved Node version and base OS (Debian slim vs Alpine musl) before upgrading to Node 24.',
+        });
+      }
+      return;
+    }
     const f = parseFrom(raw, stages);
     if (!f) return;
     const add = (severity: Severity, message: string) => out.push({ line: i + 1, ruleId: 'NX-R047', severity, message, confidence: 'SAFE' });

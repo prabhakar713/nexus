@@ -20,7 +20,7 @@ const NETWORK_TOOLS = [
   'curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm', 'start-bitstransfer',
   'ssh', 'scp', 'sftp', 'nc', 'ncat', 'telnet', 'ftp', 'npx',
 ];
-const GIT_BLOCKED_SUBCOMMANDS = ['push', 'pull', 'fetch', 'clone', 'merge', 'clean', 'send-email', 'svn'];
+const GIT_BLOCKED_SUBCOMMANDS = ['push', 'pull', 'fetch', 'clone', 'merge', 'clean', 'send-email', 'svn', 'bundle', 'archive', 'send-pack'];
 const NPM_BLOCKED_SUBCOMMANDS = ['update', 'up', 'upgrade', 'publish', 'unpublish', 'login', 'adduser', 'token', 'config'];
 const OPAQUE_EXECUTION = ['eval', 'invoke-expression', 'iex', '-encodedcommand', '-enc', 'python', 'python3', 'perl', 'ruby'];
 const GIT_OPTIONS_WITH_VALUE = ['-c', '-C', '--git-dir', '--work-tree', '--namespace', '--exec-path'];
@@ -33,6 +33,17 @@ const SECRET_PATTERNS = [
   /(^|[\s"'])~?[\/\\]?\.(ssh|aws|azure|gnupg)([\/\\]|$|\s)/i,
 ];
 
+/** Drop quote splices (`--wr""ite`, `.e""nv`, `$'--write'`) and `$IFS` splits before any match (SEC-003). */
+function collapseSplices(text) {
+  let s = String(text);
+  s = s.replace(/\$'([^']*)'/g, function (_, inner) { return inner; });
+  s = s.replace(/\$"([^"]*)"/g, function (_, inner) { return inner; });
+  s = s.replace(/""/g, '').replace(/''/g, '');
+  s = s.replace(/\\"/g, '').replace(/\\'/g, '');
+  s = s.replace(/\$\{IFS\}/gi, ' ').replace(/\$IFS/g, ' ');
+  return s;
+}
+
 function stripQuotes(t) {
   return t.replace(/^["'`]+|["'`]+$/g, '');
 }
@@ -44,7 +55,7 @@ function normalise(raw) {
 }
 
 export function check(commandText) {
-  const text = String(commandText).replace(/\\\r?\n/g, ' ');
+  const text = collapseSplices(String(commandText).replace(/\\\r?\n/g, ' '));
 
   for (let i = 0; i < SECRET_PATTERNS.length; i++) {
     if (SECRET_PATTERNS[i].test(text)) {
@@ -63,6 +74,7 @@ export function check(commandText) {
       if (NETWORK_TOOLS.indexOf(tok) !== -1) return 'network or download tool: ' + tok;
       if (OPAQUE_EXECUTION.indexOf(tok) !== -1) return 'opaque or inline code execution: ' + tok;
       if (tok === '--force' || tok === '--force-with-lease' || tok === '--no-verify') return 'forbidden flag: ' + tok;
+      if (tok.split('=')[0] === '--write' || tok.split('=')[0] === '--execute' || tok.split('=')[0] === '--allow-scripts' || tok.split('=')[0] === '--yes' || tok.split('=')[0] === '--approver' || tok.split('=')[0] === '--approval-ref' || tok.split('=')[0] === '--commit') return 'forbidden flag: ' + tok.split('=')[0];
       if (tok === 'remove-item' || tok === 'ri') return 'recursive or bulk delete cmdlet: ' + tok;
       if (tok === 'rm' || tok === 'rmdir' || tok === 'rd' || tok === 'del' || tok === 'erase') {
         for (let j = i + 1; j < tokens.length; j++) {
@@ -87,6 +99,7 @@ export function check(commandText) {
         if (sub) {
           if (GIT_BLOCKED_SUBCOMMANDS.indexOf(sub.value) !== -1) return 'forbidden git subcommand: ' + sub.value;
           if (sub.value === 'reset' && tokens.indexOf('--hard', sub.index + 1) !== -1) return 'forbidden: git reset --hard';
+          if (sub.value === 'commit' && tokens.some(function (t) { return t === '-n' || t === '--no-verify'; })) return 'forbidden: git commit skips hooks';
           if (sub.value === 'remote') {
             const arg = firstNonOption(tokens, sub.index + 1);
             if (arg && (arg.value === 'add' || arg.value === 'set-url')) return 'forbidden: git remote ' + arg.value;

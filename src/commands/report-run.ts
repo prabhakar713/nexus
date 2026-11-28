@@ -19,6 +19,7 @@ import type { CommandResult } from '../core/cmd.js';
 import { NexusRefusal } from '../core/error-catalogue.js';
 import { isInside } from '../core/inside.js';
 import { renderServiceReport, reportViolations } from '../core/service-report.js';
+import { envelopeDiagnostics, formatAll } from '../core/format-vscode.js';
 import { UpgradeEnvelopeSchema, type UpgradeEnvelope } from '../core/upgrade-schemas.js';
 import { assertProjectDir } from '../core/project-dir.js';
 import { loadWorkspace, stripBom } from '../core/workspace.js';
@@ -26,7 +27,7 @@ import { lastSegment, safeFolderName, toJsonPath } from '../core/winpath.js';
 
 export const MANIFEST_SCHEMA_ID = 'nexus.manifest/1';
 /** Derived views: re-rendered by this command, so a manifest listing them is not checked against them. */
-export const DERIVED_VIEWS = ['upgrade/service-report.html', 'upgrade/service-report.md'];
+export const DERIVED_VIEWS = ['upgrade/service-report.html', 'upgrade/service-report.md', 'upgrade/problems.txt'];
 
 export type ReportRunFormat = 'html' | 'md' | 'json';
 
@@ -147,6 +148,8 @@ export function runReportRun(opts: ReportRunOptions): CommandResult {
     mkdirSync(dir, { recursive: true });
     writeText(path.join(dir, 'service-report.html'), rendered.html);
     writeText(path.join(dir, 'service-report.md'), rendered.md);
+    const problems = formatAll(envelopeDiagnostics(envelope), { projectDir: envelope.service.dir }).lines.join('\n');
+    writeText(path.join(dir, 'problems.txt'), problems.length ? problems + '\n' : '');
     return {
       exitCode: 0,
       stdout: {
@@ -154,7 +157,7 @@ export function runReportRun(opts: ReportRunOptions): CommandResult {
         verdict: envelope.verdict ?? 'RED',
         manifest: manifest.status,
         manifestFilesVerified: manifest.files,
-        written: [toJsonPath(path.join(dir, 'service-report.html')), toJsonPath(path.join(dir, 'service-report.md'))],
+        written: [toJsonPath(path.join(dir, 'service-report.html')), toJsonPath(path.join(dir, 'service-report.md')), toJsonPath(path.join(dir, 'problems.txt'))],
       },
       ...(stderr.length ? { stderr } : {}),
     };

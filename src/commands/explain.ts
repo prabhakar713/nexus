@@ -134,7 +134,7 @@ function pathResult(fromRaw: string | undefined): ExplainResult {
   const table = hopTableFor(from, ALL_RULES, RECIPES);
   return {
     schema: EXPLAIN_SCHEMA, kind: 'path', id: `path --from ${from}`,
-    title: from === TARGET_MAJOR ? 'Already on Node 24: no hops' : `Upgrade path from Node ${from} to Node ${TARGET_MAJOR}`,
+    title: from === TARGET_MAJOR ? `Already on Node ${TARGET_MAJOR}: no hops` : `Upgrade path from Node ${from} to Node ${TARGET_MAJOR}`,
     ...table, rulesCount: ALL_RULES.length, recipesCount: RECIPES.length,
     note: 'Computed from the detect rules (sinceMajor) and the recipes (appliesTo) of this NEXUS build. A hop that lists no recipe has no automatic edits: detect and the other stages still run.',
   };

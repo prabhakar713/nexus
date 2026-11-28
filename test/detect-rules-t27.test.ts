@@ -9,6 +9,40 @@ const sev = (rule: string, src: string, file = 'a.js') => analyseText(file, src)
 const unproven = (src: string, file = 'a.js') => analyseText(file, src).unproven.map((u) => u.reason);
 const cfg = (rule: string, file: string, text: string, exists?: (rel: string) => boolean) => detectInConfigText(file, text, exists).filter((f) => f.ruleId === rule);
 
+describe('NX-R063 the global Error stack-trace API', () => {
+  it('captureStackTrace and prepareStackTrace on the global Error are reported', () => {
+    expect(of('NX-R063', 'Error.captureStackTrace(this, MoneyError);\n')).toEqual(['NX-R063:REVIEW']);
+    expect(of('NX-R063', 'const prev = Error.prepareStackTrace;\nError.prepareStackTrace = function (_err, sites) { return sites; };\n')).toEqual(['NX-R063:REVIEW', 'NX-R063:REVIEW']);
+  });
+  it('a local Error and a plain stack split are not reported', () => {
+    expect(of('NX-R063', 'const Error = require("./err");\nError.captureStackTrace(this);\n')).toEqual([]);
+    expect(of('NX-R063', 'const frames = (err.stack || "").split("\\n");\n')).toEqual([]);
+  });
+});
+
+describe('NX-R061 domain and NX-R062 module.parent (documentation-only)', () => {
+  it('require and import of domain are reported, and a different package is not', () => {
+    expect(of('NX-R061', "const domain = require('domain');\n")).toEqual(['NX-R061:REVIEW']);
+    expect(of('NX-R061', "import domain from 'node:domain';\n", 'a.mjs')).toEqual(['NX-R061:SAFE']);
+    expect(of('NX-R061', "const domain = require('./domain');\n")).toEqual([]);
+  });
+  it('the free CommonJS module.parent is reported; another object is not', () => {
+    expect(of('NX-R062', 'if (!module.parent) main();\n')).toEqual(['NX-R062:SAFE']);
+    expect(of('NX-R062', "const { parent } = require('module');\n", )).toEqual([]);
+    expect(of('NX-R062', 'const module = require("./job");\nif (module.parent) module.parent();\n')).toEqual([]);
+    expect(of('NX-R062', 'module.exports = { parent: 1 };\n')).toEqual([]);
+  });
+});
+
+describe('NX-R035 pbkdf2 without a digest (DEP0009)', () => {
+  it('a missing digest is reported and a string digest is not', () => {
+    expect(of('NX-R035', "const crypto = require('crypto');\ncrypto.pbkdf2Sync(password, salt, 1000, 32);\n")).toEqual(['NX-R035:SAFE']);
+    expect(of('NX-R035', "const crypto = require('crypto');\ncrypto.pbkdf2(password, salt, 1000, 32, cb);\n")).toEqual(['NX-R035:SAFE']);
+    expect(of('NX-R035', "const crypto = require('crypto');\ncrypto.pbkdf2Sync(password, salt, 100000, 32, 'sha256');\n")).toEqual([]);
+    expect(of('NX-R035', "const crypto = require('crypto');\ncrypto.pbkdf2(password, salt, 100000, 32, 'sha256', cb);\n")).toEqual([]);
+  });
+});
+
 describe('NX-R016 util.is* removed in Node 23 (DEP0045 to DEP0058)', () => {
   it.each(['isBoolean', 'isBuffer', 'isDate', 'isError', 'isFunction', 'isNull', 'isNullOrUndefined', 'isNumber', 'isObject', 'isPrimitive', 'isRegExp', 'isString', 'isSymbol', 'isUndefined'])('%s is must-fix', (m) => {
     expect(of('NX-R016', `import util from 'util';\nutil.${m}(x);\n`, 'a.mjs')).toEqual(['NX-R016:SAFE']);
@@ -501,11 +535,11 @@ describe('T27 rule table and knowledge base links', () => {
       expect(Number.isInteger(r.sinceMajor), r.id).toBe(true);
     }
   });
-  // T38 extended the table deliberately: NX-R049 to NX-R060.
-  it('rule ids are unique and contiguous from NX-R001 to NX-R060', () => {
+  // T38 extended the table to NX-R060, T51 to NX-R063, and M034 to NX-R065.
+  it('rule ids are unique and contiguous from NX-R001 to NX-R065', () => {
     const ids = ALL_RULES.map((r) => r.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual(Array.from({ length: 60 }, (_, i) => `NX-R${String(i + 1).padStart(3, '0')}`));
+    expect(ids).toEqual(Array.from({ length: 65 }, (_, i) => `NX-R${String(i + 1).padStart(3, '0')}`));
   });
   // T38: a rule whose only entries are second-hand (NX-R052, NX-R053, NX-R058: no executed or official evidence in the catalogue) is allowed,
   // but only when its own limitations say "Second-hand", so the gap is never silent.

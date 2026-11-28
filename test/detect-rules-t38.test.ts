@@ -289,6 +289,8 @@ describe('NX-R058 Node version gates', () => {
     none('NX-R058', 'const v = process.versions.v8;\n');
     none('NX-R058', 'const v = process.versions.uv;\n');
     none('NX-R058', 'console.log(process.version);\n');
+    none('NX-R058', "console.log('node ' + process.version);\n");
+    none('NX-R058', 'console.log(`node ${process.version}`);\n');
     none('NX-R058', 'const info = { node: process.version };\n');
     none('NX-R058', "process.version = 'v99.0.0';\n");
     none('NX-R058', "const process = { version: 'x' };\nconst v = process.version;\n");

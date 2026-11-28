@@ -16,6 +16,26 @@
   "author": "",
   "license": "ISC",
   "type": "module",
+  "main": "./dist/api/index.js",
+  "types": "./dist/api/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/api/index.d.ts",
+      "import": "./dist/api/index.js"
+    },
+    "./api": {
+      "types": "./dist/api/index.d.ts",
+      "import": "./dist/api/index.js"
+    },
+    "./sdk": {
+      "types": "./dist/sdk/index.d.ts",
+      "import": "./dist/sdk/index.js"
+    },
+    "./plugins": {
+      "types": "./dist/plugins/manager.d.ts",
+      "import": "./dist/plugins/manager.js"
+    }
+  },
   "dependencies": {
     "commander": "^15.1.0",
     "fast-glob": "^3.3.3",

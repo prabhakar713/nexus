@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Project } from 'ts-morph';
+import { Project } from 'ts-morph';
 import { listMatching, listSourceFiles, readSourceFile, type FileStatus, type SkippedFile, type SourceRead } from './files.js';
 import { buildPatch } from './diff.js';
 import { assertSafeToWrite, commitFiles, createBranch, gitIdentity, headSha, isClean, isGitRepo } from './git.js';
@@ -14,8 +14,11 @@ import { applyEdits, editsOverlap, verifyOutsideRanges, verifyReparse, type Site
 import { countByConfidence, type Confidence } from './confidence.js';
 import { newAnalysisProject } from './project.js';
 import { restoreAll, writeAtomic } from './safe-write.js';
+import { beginJournal, finishJournal, recoverJournal } from './write-journal.js';
+import { NexusRefusal } from './error-catalogue.js';
 import { buildPlan, sha256, type FilePlan, type Plan, type PlanContext, type PlannedEdit } from './plan.js';
 import { isInside } from './inside.js';
+import { redactSecrets } from './egress.js';
 
 export interface FileChange { file: string; edits: number }
 /** One place a recipe looked at. File and line only; never source text. */
@@ -52,6 +55,10 @@ export interface RunReport {
   plan?: { file: string; planDigest: string; recipeSetHash: string; head: string; files: number };
   /** True when a write failed verification or I/O and every file written in this run was restored. */
   rolledBack?: boolean;
+  /** Relative paths put back because a previous write was killed after it had started. */
+  recovered?: string[];
+  /** Present when --type-aware is passed on `nexus run`. */
+  typeAware?: { enabled: true; tsconfigFound: boolean };
 }
 
 export interface RunOptions {
@@ -61,6 +68,7 @@ export interface RunOptions {
   commit?: boolean;
   diff?: boolean;
   patchOut?: string;
+  typeAware?: boolean;
   /** Dry run that reports failure (the CLI exits 1) when any edit would be made. */
   check?: boolean;
   /** Write a plan file (no source text) for `nexus apply`. */
@@ -74,6 +82,13 @@ export interface RunOptions {
    * 'final'), `effectiveNode` (the runtime the project is on, from --runtime) and `target`. Recorded in a plan so `nexus apply` reproduces the run.
    */
   context?: Partial<RecipeContext>;
+  /**
+   * Called once, before the first file is replaced (SEC-008). The CLI uses this to append an audit line
+   * so a failed write still has a record. Tests use `afterFile` to throw after the first file.
+   */
+  beforeWrite?: () => void;
+  /** Called after each file is written and verified. A throw restores every file written in this run. */
+  afterFile?: (index: number) => void;
 }
 
 export interface Analysed {
@@ -265,11 +280,14 @@ export function filePlans(results: Analysed[]): FilePlan[] {
  * on any failure every file written in this run is restored from the bytes read before the write.
  * Returns an error and the list of restored files, or null on success.
  */
-export function writeChanged(changed: Analysed[]): { file: string; message: string; restored: string[]; restoreFailed: string[] } | null {
+export function writeChanged(changed: Analysed[], hooks: { beforeWrite?: () => void; afterFile?: (index: number) => void } = {}, root?: string): { file: string; message: string; restored: string[]; restoreFailed: string[] } | null {
   const originals = new Map<string, Buffer>();
   let current = '';
   try {
-    for (const c of changed) {
+    if (root && changed.length > 0) beginJournal(root, changed.map((c) => ({ abs: c.abs, rel: c.rel, before: c.beforeBytes })));
+    if (changed.length > 0) hooks.beforeWrite?.();
+    for (let i = 0; i < changed.length; i++) {
+      const c = changed[i]!;
       current = c.rel;
       // The file must still be exactly what was analysed.
       if (!readFileSync(c.abs).equals(c.beforeBytes)) throw new Error('the file changed after it was analysed');
@@ -281,10 +299,13 @@ export function writeChanged(changed: Analysed[]): { file: string; message: stri
       const body = c.bom ? text.slice(1) : text;
       const bad = verifyOutsideRanges(c.before, body, c.accepted) ?? verifyKind(c.kind, c.rel, c.before, body);
       if (bad) throw new Error(`post-write verification failed: ${bad}`);
+      hooks.afterFile?.(i);
     }
+    if (root) finishJournal(root);
     return null;
   } catch (e) {
     const failed = restoreAll(originals);
+    if (root && failed.length === 0) finishJournal(root);
     return {
       file: current,
       message: e instanceof Error ? e.message : String(e),
@@ -326,7 +347,13 @@ export async function runRecipes(dir: string, recipeIds: string[], opts: RunOpti
   if ((opts.branch || opts.commit) && !opts.write) throw new Error('Refusing: --branch and --commit require --write');
   if (opts.check && opts.write) throw new Error('Refusing: --check is a dry run and cannot be combined with --write');
   if (opts.planOut && opts.write) throw new Error('Refusing: --plan-out writes a plan from a dry run; review it, then use "nexus apply". It cannot be combined with --write');
-  if (opts.write) assertSafeToWrite(root, opts.force === true);
+  let recovered: string[] | undefined;
+  if (opts.write) {
+    const prior = recoverJournal(root);
+    if (prior && prior.left.length > 0) throw new NexusRefusal('NX-E606');
+    if (prior && prior.restored.length > 0) recovered = prior.restored;
+    assertSafeToWrite(root, opts.force === true);
+  }
   if (opts.commit && !gitIdentity(root)) throw new Error('git user.name and user.email are not configured');
   let head = '';
   if (opts.planOut) {
@@ -337,8 +364,37 @@ export async function runRecipes(dir: string, recipeIds: string[], opts: RunOpti
   }
   if (opts.branch) createBranch(root, opts.branch);
 
+function buildTypeOfExpr(root: string): RecipeContext['typeOfExpr'] {
+  const tsconfigPath = path.join(root, 'tsconfig.json');
+  if (!existsSync(tsconfigPath)) return undefined;
+  let typedProj: Project;
+  try {
+    typedProj = new Project({ tsConfigFilePath: tsconfigPath, skipAddingFilesFromTsConfig: false });
+  } catch {
+    return undefined;
+  }
+  return (file: string, start: number, end: number): 'string' | 'number' | 'unknown' => {
+    const abs = file.startsWith(root) ? file : path.join(root, file.replace(/^\/+/, ''));
+    const sf = typedProj.getSourceFile(abs) ?? typedProj.getSourceFiles().find((s) => path.resolve(s.getFilePath()) === path.resolve(abs));
+    if (!sf) return 'unknown';
+    const node = sf.getDescendantAtPos(start);
+    if (!node) return 'unknown';
+    // Walk up while the node's span is inside [start, end] to get the exact expression node
+    let cur = node;
+    while (cur.getParent() && cur.getParent()!.getStart() >= start && cur.getParent()!.getEnd() <= end) {
+      cur = cur.getParent()!;
+    }
+    const t = cur.getType();
+    if (t.isString() || t.isStringLiteral()) return 'string';
+    if (t.isNumber() || t.isNumberLiteral()) return 'number';
+    return 'unknown';
+  };
+}
+
   const wantPatch = opts.diff === true || opts.patchOut !== undefined;
-  const { files, results } = await analyseTree(root, recipes, !opts.write, await contextFor(root, opts.context), configRecipes);
+  const ctx = await contextFor(root, opts.context);
+  if (opts.typeAware) ctx.typeOfExpr = buildTypeOfExpr(root);
+  const { files, results } = await analyseTree(root, recipes, !opts.write, ctx, configRecipes);
   const summary = summarise(results);
   let changedList = changedOf(results);
   let rolledBack = false;
@@ -346,7 +402,7 @@ export async function runRecipes(dir: string, recipeIds: string[], opts: RunOpti
 
   if (opts.write) {
     if (errors.length === 0 && changedList.length > 0) {
-      const failure = writeChanged(changedList);
+      const failure = writeChanged(changedList, { beforeWrite: opts.beforeWrite, afterFile: opts.afterFile }, root);
       if (failure) {
         rolledBack = true;
         errors.push({ file: failure.file, message: failure.message + (failure.restoreFailed.length ? `; COULD NOT RESTORE: ${failure.restoreFailed.length} file(s)` : '; every file written in this run was restored') });
@@ -366,10 +422,12 @@ export async function runRecipes(dir: string, recipeIds: string[], opts: RunOpti
     changed, errors, skipped: summary.skipped, totalEdits: changed.reduce((n, c) => n + c.edits, 0),
     sites: summary.sites, confidenceCounts: summary.confidenceCounts, files: summary.files,
     ...(rolledBack ? { rolledBack: true } : {}),
+    ...(recovered ? { recovered } : {}),
+    ...(opts.typeAware ? { typeAware: { enabled: true, tsconfigFound: existsSync(path.join(root, 'tsconfig.json')) } } : {}),
   };
   if (opts.check) report.check = { wouldChange: report.totalEdits > 0 };
   if (wantPatch) {
-    report.patch = buildPatch(changedOf(results).map((r) => ({ file: r.rel.replace(/\\/g, '/'), before: (r.bom ? '\uFEFF' : '') + r.before, after: (r.bom ? '\uFEFF' : '') + r.after })));
+    report.patch = redactSecrets(buildPatch(changedOf(results).map((r) => ({ file: r.rel.replace(/\\/g, '/'), before: (r.bom ? '\uFEFF' : '') + r.before, after: (r.bom ? '\uFEFF' : '') + r.after }))));
     if (opts.patchOut) {
       const dest = path.resolve(opts.patchOut);
       mkdirSync(path.dirname(dest), { recursive: true });

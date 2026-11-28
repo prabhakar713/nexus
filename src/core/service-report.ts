@@ -3,7 +3,8 @@
  * A VIEW of a `nexus.upgrade/1` envelope: it computes nothing new, so it can be re-rendered offline. Pure: no file system, no clock, no environment.
  *
  * HTML: one self-contained file, inline CSS, no script, no link, no image, no form, no href of any kind, a restrictive CSP meta tag, UTF-8, no BOM,
- * LF only, A4 print rules, at most 8 open-item rows (the rest is named in findings.csv). Markdown twin: same sections, up to 50 open-item rows.
+ * LF only. On screen every open item is listed and the type is readable. Print stays A4 and caps that table at 8 rows (the rest is named in findings.csv).
+ * Markdown twin: same sections, up to 50 open-item rows.
  * Escaping (05 section 6): every dynamic value passes clean() (bidi controls removed, control characters to a space, whitespace collapsed, length cap)
  * and then the output-specific escape. A dynamic value is never placed in an attribute, a style, a URL or a comment.
  * Accessibility (06 section 4): one h1, h2 per section, real tables with th, role="status" on the banner, status words not colour alone
@@ -93,12 +94,23 @@ h1{font-size:12pt;margin:0 0 1mm}h2{font-size:9pt;margin:2mm 0 .6mm;border-botto
 .banner b{font-size:15pt;letter-spacing:.3mm}.GREEN{border:.9mm solid #1b6e2d;background:#e6f4ea}.AMBER{border:1.4mm double #9a6700;background:#fff6dc}.RED{border:.9mm dashed #a40e26;background:#fde8ea}
 table{border-collapse:collapse;width:100%}th,td{border:.2mm solid #777;padding:.35mm 1.1mm;text-align:left;vertical-align:top}th{background:#eee}
 .mono{font-family:Consolas,"Courier New",monospace;font-size:7.8pt}.small{font-size:7.4pt;color:#333;margin:.6mm 0}.nw{white-space:nowrap}.sig td{height:8mm}
-ul{margin:.5mm 0 0 4mm;padding:0}`;
+ul{margin:.5mm 0 0 4mm;padding:0}
+tr.must-fix td{background:#fde8ea}tr.requires-testing td{background:#fff6dc}
+@media screen{
+body{font:15px/1.45 "Segoe UI",Helvetica,Arial,sans-serif;max-width:920px;margin:28px auto;padding:0 20px;background:#f4f5f7}
+h1{font-size:22px}h2{font-size:15px;margin:22px 0 8px}
+.banner{border-radius:8px}table{background:#fff}
+.mono{font-size:13px}.small{font-size:13px}
+.print-only{display:none}
+}
+@media print{.screen-only{display:none}}`;
 
 export function html(m: ReportModel): string {
   const { e } = m;
   const rows = <T,>(arr: T[], fn: (x: T) => string): string => arr.map(fn).join('\n');
   const tr = (cells: string[], cls = ''): string => `<tr${cls ? ` class="${cls}"` : ''}>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
+  const sev = (s: string | null | undefined): string => (s === 'must-fix' || s === 'requires-testing' || s === 'verify' || s === 'recommended' ? s : '');
+  const itemRow = (o: UpgradeEnvelope['openItems'][number]): string => tr([`<span class="nw">${esc(o.id)}</span>`, `<span class="nw">${esc(o.kind)}</span>`, `<span class="mono">${esc(o.file, 80)}${o.line ? ':' + Number(o.line) : ''}</span>`, `<span class="nw">${esc(o.code || '-')}</span>`, esc(`${o.severity ? o.severity + ': ' : ''}${o.note}`, 110)], sev(o.severity));
   const items = e.openItems.slice(0, MAX_HTML_ITEMS);
   const more = e.openItems.length - items.length;
   const testRow = (label: string, run: UpgradeEnvelope['tests']['baseline']): string => (run
@@ -128,8 +140,12 @@ ${rows(m.byHop, (h) => tr([esc(h.label), esc(h.recipes.length ? h.recipes.map((r
 <p class="small">${Number(e.changes.edits)} edit${e.changes.edits === 1 ? '' : 's'} in ${e.changes.files.length} file${e.changes.files.length === 1 ? '' : 's'}, SAFE sites only: <span class="mono">${esc(e.changes.files.map((f) => `${f.file} (${f.edits})`).join(', '), 400)}</span>. REVIEW and UNPROVEN sites were left unchanged. Nothing was pushed.${e.changes.rolledBack ? ' <b>A write failed and every file was restored.</b>' : ''}</p>
 
 <h2>2. Needs a human (${e.openItems.length})</h2>
-<table><tr><th>Id</th><th>Kind</th><th>Where (file:line)</th><th>Code</th><th>What</th></tr>
-${rows(items, (o) => tr([`<span class="nw">${esc(o.id)}</span>`, `<span class="nw">${esc(o.kind)}</span>`, `<span class="mono">${esc(o.file, 80)}${o.line ? ':' + Number(o.line) : ''}</span>`, `<span class="nw">${esc(o.code || '-')}</span>`, esc(`${o.severity ? o.severity + ': ' : ''}${o.note}`, 110)]))}
+<p class="screen-only small">Open upgrade/problems.txt beside this page and click a line to jump to the file. This page lists the same items and does not link out.</p>
+<table class="screen-only"><tr><th>Id</th><th>Kind</th><th>Where (file:line)</th><th>Code</th><th>What</th></tr>
+${e.openItems.length === 0 ? '<tr><td colspan="5">None.</td></tr>' : rows(e.openItems, (o) => itemRow(o))}
+</table>
+<table class="print-only"><tr><th>Id</th><th>Kind</th><th>Where (file:line)</th><th>Code</th><th>What</th></tr>
+${rows(items, (o) => itemRow(o))}
 ${more > 0 ? `<tr><td colspan="5">+${more} more in 01-discovery/report/findings.csv</td></tr>` : ''}
 ${e.openItems.length === 0 ? '<tr><td colspan="5">None.</td></tr>' : ''}</table>
 

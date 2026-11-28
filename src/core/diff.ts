@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { gitChildEnv, gitLockArgs } from './git-lock.js';
 
 function gitPath(prefix: string, rel: string): string {
   const p = prefix + rel.replace(/\\/g, '/');
@@ -18,10 +19,11 @@ export function unifiedDiff(rel: string, before: string, after: string): string 
     writeFileSync(oldPath, before);
     writeFileSync(newPath, after);
     const r = spawnSync('git', [
+      ...gitLockArgs(),
       '-c', 'core.autocrlf=false',
       '-c', 'core.safecrlf=false',
-      '--no-pager', 'diff', '--no-index', '--no-color', '--', oldPath, newPath,
-    ], { encoding: 'utf8' });
+      '--no-pager', 'diff', '--no-ext-diff', '--no-textconv', '--no-index', '--no-color', '--', oldPath, newPath,
+    ], { encoding: 'utf8', env: gitChildEnv(), windowsHide: true });
     if (r.status !== 0 && r.status !== 1) throw new Error(`git diff failed: ${(r.stderr || '').trim() || String(r.status)}`);
     return rewriteHeaders(rel, r.stdout);
   } finally {

@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { StageResult, ValidateReport } from '../src/commands/validate.js';
 import type { GitPort, ProviderKind, ProviderPort, PromptPort, UpgradePorts } from '../src/upgrade/ports.js';
 import { realGit } from '../src/upgrade/default-ports.js';
+import { ensureCommitIdentity } from './helpers.js';
 
 export const FIXTURES = path.resolve(__dirname, 'fixtures-services');
 
@@ -25,6 +26,7 @@ export function cleanup(): void {
 
 /** A fixture service copied to a scratch folder, made a git repository with one commit and a git identity. */
 export function fixtureRepo(name: string, edit?: (dir: string) => void): string {
+  ensureCommitIdentity();
   const parent = tmp('nxu-ws-');
   const d = path.join(parent, name);
   cpSync(path.join(FIXTURES, name), d, { recursive: true });
@@ -65,7 +67,10 @@ export function fakeProvider(map: Record<number, ProviderKind>, seen: Array<{ ma
   };
 }
 
-export type StageScript = Partial<Record<StageResult['stage'], 'passed' | 'failed' | 'not-run'>>;
+export type StageScript = Partial<Record<StageResult['stage'], 'passed' | 'failed' | 'not-run'>> & {
+  /** Optional log body for a stage. The default is one line that names the stage and the status. */
+  log?: Partial<Record<StageResult['stage'], string>>;
+};
 export interface ValidateCall { node: number; provider: string; execute: boolean; isolate: boolean | undefined; out: string | undefined; allowScripts: boolean | undefined }
 
 /**
@@ -84,7 +89,7 @@ export function fakeValidate(script: (node: number, call: number) => StageScript
       if (opts.out) {
         mkdirSync(opts.out, { recursive: true });
         logFile = path.join(opts.out, `${stage}.log`);
-        writeFileSync(logFile, `fake ${stage} on node ${opts.node}: ${status}\n`);
+        writeFileSync(logFile, s.log?.[stage] ?? `fake ${stage} on node ${opts.node}: ${status}\n`);
       }
       return { stage, status, exitCode: status === 'passed' ? 0 : 1, durationMs: 1200, ...(logFile ? { logFile } : {}), command: `npm ${stage}` };
     });
@@ -128,6 +133,7 @@ export function normalise(text: string, dirs: Record<string, string> = {}): stri
 
 /** A tiny service with nothing to fix: the only thing that can keep a run from GREEN is what the test sets up. */
 export function cleanRepo(major = 22, extra: Record<string, string> = {}): string {
+  ensureCommitIdentity();
   const parent = tmp('nxu-ws-');
   const d = path.join(parent, 'clean-service');
   const pkg = { name: 'clean-service', version: '1.0.0', private: true, engines: { node: `>=${major}` }, scripts: { test: 'node test/smoke.mjs' } };

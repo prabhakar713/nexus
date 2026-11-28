@@ -6,6 +6,7 @@ import { canonicalJson as canonical, sha256Hex } from '../src/core/canonical.js'
 import type { CliContext } from '../src/core/cmd.js';
 import { Driver, ENG1, NOW, SVC_OWNER, evidenceCopy, fixedDeps, ledgerText, makeFleet } from './fleet-helpers.js';
 import { describeCrossCutting } from './phase3-cross-cutting.js';
+import { LEDGER_HEADS } from './phase3-helpers.js';
 
 /**
  * C-01..C-10 for every `nexus fleet` subcommand (T44). The generic harness hands each test a service copy; the fleet commands take a fleet folder instead, so
@@ -67,7 +68,7 @@ describeCrossCutting({
   args: () => ['cards-api', '--fleet', blockedFleet(), '--approver', SVC_OWNER, '--approval-ref', 'APR-U', ...ACT],
 });
 describeCrossCutting({ name: 'fleet history', command: ['fleet', 'history'], register, takesDir: true, sourceFiles, okExits: [0], args: () => ['cards-api', '--fleet', makeFleet(19)] });
-describeCrossCutting({ name: 'fleet verify', command: ['fleet', 'verify'], register, takesDir: false, sourceFiles, okExits: [0], args: () => ['--fleet', makeFleet(19)] });
+describeCrossCutting({ name: 'fleet verify', command: ['fleet', 'verify'], register, takesDir: false, sourceFiles, okExits: [0], args: () => ['--fleet', makeFleet(19), '--anchor', LEDGER_HEADS[19]] });
 
 /** The sample L19 with cards-api blocked, built without the CLI (a library append) so that args stays synchronous. */
 function blockedFleet(): string {

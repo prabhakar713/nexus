@@ -29,6 +29,42 @@ export function allRecipeIds(): string[] {
   return allRecipeMetas().map((m) => m.id);
 }
 
+export interface SelectedRecipe {
+  id: string;
+  kind: 'code' | 'config';
+  appliesTo: number;
+  reason: string;
+}
+
+/**
+ * Select and order recipes for an arbitrary Node.js version transition (`from -> to`), explaining why each was chosen.
+ */
+export function selectRecipesForTransition(
+  from: number,
+  to: number,
+  opts: { includeConfig?: boolean } = {},
+): SelectedRecipe[] {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from) {
+    throw new Error('from and to must be integers with to greater than from');
+  }
+  const selected: SelectedRecipe[] = [];
+  for (const r of RECIPES) {
+    if (r.appliesTo > from && r.appliesTo <= to) {
+      selected.push({ id: r.id, kind: 'code', appliesTo: r.appliesTo, reason: `Applies at Node ${r.appliesTo} (within ${from} -> ${to})` });
+    } else if (r.affects?.includes(from)) {
+      selected.push({ id: r.id, kind: 'code', appliesTo: r.appliesTo, reason: `Affects Node ${from} services upgrading to ${to}` });
+    }
+  }
+  if (opts.includeConfig) {
+    for (const c of CONFIG_RECIPES) {
+      if (c.appliesTo > from && c.appliesTo <= to) {
+        selected.push({ id: c.id, kind: 'config', appliesTo: c.appliesTo, reason: `Config target Node ${c.appliesTo} (within ${from} -> ${to})` });
+      }
+    }
+  }
+  return selected.sort((a, b) => a.appliesTo - b.appliesTo || a.id.localeCompare(b.id));
+}
+
 export interface ResolvedRecipes { code: Recipe[]; config: ConfigRecipe[] }
 
 /** Resolve ids that may mix code and config recipes. Throws "Unknown recipe" before anything runs. Order of each group follows the ids. */

@@ -1,9 +1,11 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isInside } from '../core/inside.js';
+import { redactSecrets } from '../core/egress.js';
 import { resolveSpawn } from '../core/spawn.js';
+import { parseNpmrc } from './doctor-v2.js';
 
 export type StageName = 'install' | 'lint' | 'test' | 'build';
 export type StageStatus = 'passed' | 'failed' | 'not-run';
@@ -36,13 +38,52 @@ export interface StageEvent { stage: StageName; phase: 'start' | 'end'; result?:
 const STAGES: StageName[] = ['install', 'lint', 'test', 'build'];
 const WARNING = 'Running a service\'s scripts runs its code. Do this only in a sandbox with synthetic data.';
 
-function redact(text: string): string {
+const SCRIPT_ENV_KEYS = ['HOME', 'USER', 'USERPROFILE', 'TEMP', 'TMP', 'TMPDIR', 'SystemRoot', 'ComSpec', 'PATHEXT', 'LANG', 'LC_ALL', 'npm_config_cache', 'NPM_CONFIG_CACHE'];
+
+/** Environment for a service lint/test/build. The parent process's tokens are not copied (SEC-004). */
+export function scriptEnv(nodeBin: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const k of SCRIPT_ENV_KEYS) {
+    if (base[k] !== undefined) env[k] = base[k];
+  }
+  env.PATH = path.dirname(nodeBin) + path.delimiter + (base.PATH ?? '');
+  return env;
+}
+
+function redact(text: string, work?: string): string {
   let out = text;
   for (const [key, value] of Object.entries(process.env)) {
     if (!value || value.length < 4) continue;
     if (/token|password|secret|key|proxy/i.test(key)) out = out.split(value).join('[redacted]');
   }
-  return out;
+  if (work) {
+    try {
+      const body = readFileSync(path.join(work, '.env'), 'utf8');
+      for (const line of body.split(/\r?\n/)) {
+        const m = /^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*(.*)$/.exec(line);
+        if (!m) continue;
+        let v = m[1]!.trim();
+        if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+        if (v.length >= 4) out = out.split(v).join('[redacted]');
+      }
+    } catch { /* no .env, or it cannot be read: nothing from it is logged */ }
+  }
+  return redactSecrets(out);
+}
+
+/** Refuse a project .npmrc that names a registry or an auth token the operator has not allow-listed (NX-W112). The token value is never included. */
+function assertProjectNpmrc(dir: string): void {
+  const p = path.join(dir, '.npmrc');
+  if (!existsSync(p)) return;
+  const facts = parseNpmrc(readFileSync(p, 'utf8'));
+  if (!facts.hasRegistry && facts.authLines.length === 0) return;
+  const allowed = (process.env.NEXUS_LEAP_HOSTS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter((s) => s.length > 0);
+  const hosts = facts.hosts.map((h) => h.toLowerCase());
+  const outside = hosts.filter((h) => !allowed.includes(h));
+  if (facts.authLines.length > 0 || hosts.length === 0 || allowed.length === 0 || outside.length > 0) {
+    const shown = hosts.length > 0 ? hosts.join(', ') : 'unparsed';
+    throw new Error(`NX-W112: project .npmrc sets a registry or an auth token (${shown}). Refusing to run npm. The token value is not shown.`);
+  }
 }
 
 function defaultExec(bin: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv): { status: number | null; stdout: string; stderr: string } {
@@ -81,6 +122,7 @@ export function validateProject(dir: string, opts: {
   if (opts.out && isInside(root, opts.out)) throw new Error('Refusing to write evidence inside the project. Choose a directory outside the source tree.');
   if (!opts.execute) return { ...base, stages: notRun('execute not requested') };
   if (opts.provider === 'none') return { ...base, stages: notRun('no runtime provider available') };
+  assertProjectNpmrc(root);
 
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { scripts?: Record<string, string> };
   const scripts = pkg.scripts ?? {};
@@ -132,7 +174,7 @@ export function validateProject(dir: string, opts: {
         bin = npm;
         args = stage === 'install' ? installArgs : ['run', stage];
         // npm starts "node" from PATH: put the Node under test first, or the scripts would run on whatever Node NEXUS itself runs on.
-        env = { ...process.env, PATH: path.dirname(opts.nodeBin) + path.delimiter + (process.env.PATH ?? '') };
+        env = scriptEnv(opts.nodeBin);
       }
       const command = [bin, ...args].join(' ');
       opts.onStage?.({ stage, phase: 'start' });
@@ -140,7 +182,7 @@ export function validateProject(dir: string, opts: {
       const result = env ? exec(bin, args, work, env) : exec(bin, args, work);
       const durationMs = Date.now() - started;
       const logFile = path.join(out, `${stage}.log`);
-      writeFileSync(logFile, redact(`${result.stdout}\n${result.stderr}`), 'utf8');
+      writeFileSync(logFile, redact(`${result.stdout}\n${result.stderr}`, work), 'utf8');
       const ok = result.status === 0;
       push({
         stage,

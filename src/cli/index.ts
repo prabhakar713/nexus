@@ -7,11 +7,12 @@ import { scanProject } from '../scanner/index.js';
 import { detectInDir } from '../detect/index.js';
 import { SEVERITY_ORDER, type Severity } from '../detect/rules.js';
 import { planMigration } from '../kb/index.js';
-import { allRecipeMetas } from '../recipes/all.js';
+import { allRecipeMetas, selectRecipesForTransition } from '../recipes/all.js';
 import { runRecipes } from '../core/runner.js';
 import { applyPlan } from '../core/apply.js';
 import { NEXUS_VERSION } from '../core/version.js';
-import { appendAudit, assertAuditWritable, buildAuditRecord, type AuditSummary } from '../core/audit.js';
+import { appendChainedAudit, assertAuditWritable, buildAuditRecord, type AuditSummary } from '../core/audit.js';
+import { redactSecrets } from '../core/egress.js';
 import { loadConfig } from '../core/config.js';
 import { writeReport, type ReportFormat } from '../commands/report.js';
 import { planProject, PLAN_EXIT_CODES } from '../commands/project-plan.js';
@@ -23,8 +24,15 @@ import { migrateAll } from '../commands/migrate.js';
 import { buildSbomResult } from '../commands/sbom.js';
 import { bumpRuntime } from '../commands/bump-runtime.js';
 import { runReportRun, legacyReportMissing } from '../commands/report-run.js';
-import { assertProjectDir } from '../core/project-dir.js';
+import { assertDetectReadSomething, assertProjectDir } from '../core/project-dir.js';
+import { TARGET_MAJOR } from '../core/target.js';
 import { detectToVscode, reportToVscode } from '../core/format-vscode.js';
+import { renderSarif } from '../core/sarif.js';
+import { renderDetectPretty, renderRunPretty } from '../core/pretty.js';
+import { runTestGen } from '../commands/test-gen.js';
+import { runFix } from '../commands/fix.js';
+import { startMcpServer } from '../commands/mcp.js';
+import { writeCompareReport } from '../commands/report.js';
 import { makeCliContext } from './context.js';
 import { registerExplain } from './register-explain.js';
 import { registerInit } from './register-init.js';
@@ -37,6 +45,27 @@ import { registerSelftest } from './register-selftest.js';
 import { registerInventory } from './register-inventory.js';
 import { registerFleet } from './register-fleet.js';
 import { registerMemory } from './register-memory.js';
+import { registerProbe } from './register-probe.js';
+import { registerReplay } from './register-replay.js';
+import { registerOpen } from './register-open.js';
+import { registerGuard } from './register-guard.js';
+import { registerAudit } from './register-audit.js';
+import { registerWorkspace } from './register-workspace.js';
+import { registerRuntimeMap } from './register-runtime-map.js';
+import { registerOrg } from './register-org.js';
+import { registerRecipeSdk } from './register-recipe-sdk.js';
+import { registerDepsIntel } from './register-deps-intel.js';
+import { registerCompat } from './register-compat.js';
+import { registerRecipes } from './register-recipes.js';
+import { registerDepsEngine } from './register-deps-engine.js';
+import { registerEnterprise } from './register-enterprise.js';
+import { registerHealing } from './register-healing.js';
+import { registerPlugins } from './register-plugins.js';
+import { registerIntelligence } from './register-intelligence.js';
+import { registerControlPlane } from './register-control-plane.js';
+import { registerRuntime } from './register-runtime.js';
+import { applyTypeAwarePass } from '../detect/type-aware.js';
+import { findUnusedDirectDeps, findWhyPaths } from '../core/dep-graph.js';
 import { assertBaselineReady } from '../commands/require-baseline.js';
 import { leapForDeps, leapOptionsFromFlags } from '../leap/check.js';
 
@@ -76,7 +105,7 @@ function withAudit(cmd: Command): Command {
 }
 
 function print(value: unknown): void {
-  console.log(JSON.stringify(value, null, 2));
+  console.log(redactSecrets(JSON.stringify(value, null, 2)));
 }
 
 export async function main(argv: string[] = process.argv): Promise<void> {
@@ -85,7 +114,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   const auditFile = auditFrom(argv);
   const quiet = quietFrom(argv);
   /** Informational note on stderr. The only output --quiet removes besides the banner. */
-  const note = (message: string): void => { if (!quiet) console.error('nexus: ' + message); };
+  const note = (message: string): void => { if (!quiet) console.error('nexus: ' + redactSecrets(message)); };
   let auditOk = false;
   let commandName = 'nexus';
   const summary: AuditSummary = {};
@@ -126,17 +155,24 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   withAudit(program.command('detect <projectDir>').description('Find uses of removed or deprecated Node.js APIs (read-only). Reports file and line only, never code.'))
     .option('--fail-on <severity>', 'exit with code 1 if any finding at or above this severity exists (must-fix, requires-testing, verify, recommended)')
     .option('--fail-on-inconclusive', 'exit with code 1 when the verdict is INCONCLUSIVE (a site could not be resolved, or a file was skipped)')
-    .option('--format <kind>', 'json (default) or vscode: one line per finding as file:line:column: severity code message', 'json')
-    .action(async (projectDir: string, opts: { failOn?: string; failOnInconclusive?: boolean; format: string }) => {
+    .option('--format <kind>', 'json (default), vscode, sarif, or pretty: human-readable file-by-file view with zero code snippets', 'json')
+    .option('--type-aware', 'load tsconfig.json if available to refine type-dependent rules like NX-R011')
+    .action(async (projectDir: string, opts: { failOn?: string; failOnInconclusive?: boolean; format: string; typeAware?: boolean }) => {
       assertProjectDir(projectDir);
-      if (opts.format !== 'json' && opts.format !== 'vscode') throw new Error('--format must be json or vscode');
-      const report = await detectInDir(projectDir);
+      if (opts.format !== 'json' && opts.format !== 'vscode' && opts.format !== 'sarif' && opts.format !== 'pretty') throw new Error('--format must be json, vscode, sarif or pretty');
+      const rawReport = await detectInDir(projectDir);
+      assertDetectReadSomething(rawReport);
+      const report = opts.typeAware ? applyTypeAwarePass(projectDir, rawReport) : rawReport;
       summary.filesScanned = report.filesScanned;
       summary.findingsBySeverity = report.countsBySeverity;
       if (opts.format === 'vscode') {
         const v = detectToVscode(report, { projectDir: path.resolve(projectDir) });
-        for (const l of v.lines) console.log(l);
+        for (const l of v.lines) console.log(redactSecrets(l));
         for (const w of v.warnings) note(w);
+      } else if (opts.format === 'sarif') {
+        process.stdout.write(renderSarif(report));
+      } else if (opts.format === 'pretty') {
+        process.stdout.write(redactSecrets(renderDetectPretty(report)));
       } else print(report);
       if (report.errors.length > 0) process.exitCode = 2;
       if (opts.failOnInconclusive && report.verdict === 'INCONCLUSIVE') process.exitCode = process.exitCode || 1;
@@ -164,12 +200,12 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       print(planMigration(Number(opts.from), Number(opts.to)));
     });
 
-  withAudit(program.command('recipes').description('List available recipes (code and config). The kind field tells them apart.')).action(() => {
-    print(allRecipeMetas());
-  });
+  // `nexus recipes` (list, search, explain, conflicts) registered via registerRecipes(ctx) below.
 
   withAudit(program.command('run <projectDir>').description('Apply recipes. Dry run by default; --write needs a clean git working tree. Never pushes.'))
-    .requiredOption('--recipe <ids...>', 'one or more recipe ids')
+    .option('--recipe <ids...>', 'one or more recipe ids')
+    .option('--from <major>', 'auto-select recipes for source major -> --to')
+    .option('--to <major>', 'target major when using --from (default 24)')
     .option('--write', 'write changes to disk (default is a dry run)')
     .option('--force', 'skip the clean-git check (only with a backup)')
     .option('--branch <name>', 'create this branch before writing (requires --write)')
@@ -182,10 +218,18 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--stage <stage>', "rung or final. 'final' (the default when absent) also changes flags and engines for the end state; 'rung' leaves them")
     .option('--runtime <version>', 'the Node version the code runs on today (for example 20 or 20.11.1); overrides what is read from the project')
     .option('--require-baseline <evidenceDir>', 'refuse (exit 2, BASELINE_NOT_READY) unless "nexus baseline check" is READY for this evidence folder. Applies to a dry run too.')
-    .action(async (projectDir: string, opts: { recipe: string[]; write?: boolean; force?: boolean; branch?: string; commit?: boolean; diff?: boolean; patchOut?: string; check?: boolean; planOut?: string; pin?: string; stage?: string; runtime?: string; requireBaseline?: string }) => {
+    .option('--type-aware', 'load tsconfig.json when available for type-aware context')
+    .option('--format <kind>', 'json (default) or pretty: human-readable file-by-file view', 'json')
+    .action(async (projectDir: string, opts: { recipe?: string[]; from?: string; to?: string; write?: boolean; force?: boolean; branch?: string; commit?: boolean; diff?: boolean; patchOut?: string; check?: boolean; planOut?: string; pin?: string; stage?: string; runtime?: string; requireBaseline?: string; typeAware?: boolean; format?: string }) => {
       assertProjectDir(projectDir);
+      if (opts.format && opts.format !== 'json' && opts.format !== 'pretty') throw new Error('--format must be json or pretty');
       if (opts.requireBaseline !== undefined) assertBaselineReady(projectDir, opts.requireBaseline);
-      const report = await runRecipes(projectDir, opts.recipe, {
+      let recipeIds = opts.recipe ?? [];
+      if (recipeIds.length === 0) {
+        if (opts.from === undefined) throw new Error('run needs --recipe <ids...> or --from <major>');
+        recipeIds = selectRecipesForTransition(Number(opts.from), Number(opts.to ?? TARGET_MAJOR)).map((r) => r.id);
+      }
+      const report = await runRecipes(projectDir, recipeIds, {
         write: opts.write === true,
         force: opts.force === true,
         branch: opts.branch,
@@ -194,6 +238,16 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         patchOut: opts.patchOut,
         check: opts.check === true,
         planOut: opts.planOut,
+        typeAware: opts.typeAware === true,
+        beforeWrite: auditFile && auditOk ? () => {
+          appendChainedAudit(auditFile, buildAuditRecord({
+            command: commandName,
+            args: argv.slice(2),
+            exitCode: 0,
+            durationMs: Date.now() - started,
+            summary,
+          }));
+        } : undefined,
         context: {
           ...(opts.pin !== undefined ? { pin: opts.pin } : {}),
           ...(opts.stage !== undefined ? { stage: opts.stage as 'rung' | 'final' } : {}),
@@ -202,9 +256,11 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       });
       summary.filesScanned = report.filesScanned;
       summary.edits = report.totalEdits;
-      print(report);
+      if (opts.format === 'pretty') process.stdout.write(redactSecrets(renderRunPretty(report)));
+      else print(report);
       if (report.plan) note(`plan written to ${report.plan.file} (${report.plan.files} file(s)); review it, then run: nexus apply <dir> --plan <file>`);
       if (report.rolledBack) note('a write failed verification; every file written in this run was restored');
+      if (report.recovered) note(`restored ${report.recovered.length} file(s) from an interrupted write`);
       if (report.errors.length > 0) process.exitCode = 2;
       else if (report.check?.wouldChange) process.exitCode = 1;
     });
@@ -253,7 +309,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--from <major>', 'source Node major')
     .option('--to <major>', 'target Node major')
     .option('--out <dir>', 'evidence directory outside the project (with --run: the evidence folder of the run)')
-    .option('--format <kind>', 'json (default: report.json and report.md), jsonl (findings.jsonl), csv (findings.csv) or vscode (Problems lines). jsonl and csv have a fixed schema and no code. With --run: html (default), md or json.', 'json')
+    .option('--format <kind>', 'json (default: report.json and report.md), jsonl (findings.jsonl), csv (findings.csv), sarif (findings.sarif), junit (findings.junit.xml), full-html (full-report.html), all (all artefacts) or vscode (Problems lines). No code snippets. With --run: html (default), md or json.', 'json')
     .option('--run <serviceDir>', 'render the service report of an upgrade run after verifying its manifest')
     .action(async (projectDir: string | undefined, opts: { from?: string; to?: string; out?: string; format: string; run?: string }, cmd: Command) => {
       if (opts.run !== undefined) {
@@ -265,17 +321,68 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const missing = legacyReportMissing(projectDir, opts);
       if (missing !== null) throw new Error(missing);
       assertProjectDir(projectDir!);
-      if (opts.format !== 'json' && opts.format !== 'jsonl' && opts.format !== 'csv' && opts.format !== 'vscode') throw new Error('--format must be json, jsonl, csv or vscode');
+      if (!['json', 'jsonl', 'csv', 'sarif', 'junit', 'full-html', 'all', 'vscode'].includes(opts.format)) {
+        throw new Error('--format must be json, jsonl, csv, sarif, junit, full-html, all or vscode');
+      }
       const report = await writeReport(projectDir!, Number(opts.from), Number(opts.to), opts.out!, (opts.format === 'vscode' ? 'json' : opts.format) as ReportFormat);
       summary.filesScanned = report.detect.filesScanned;
       summary.findingsBySeverity = report.detect.countsBySeverity;
       if (opts.format === 'json') print(report);
       else if (opts.format === 'vscode') {
         const v = reportToVscode(report, { projectDir: path.resolve(projectDir!) });
-        for (const l of v.lines) console.log(l);
+        for (const l of v.lines) console.log(redactSecrets(l));
         for (const w of v.warnings) note(w);
-      } else print({ format: opts.format, file: path.join(path.resolve(opts.out!), opts.format === 'jsonl' ? 'findings.jsonl' : 'findings.csv'), rows: report.register.length, verdict: report.detect.verdict, files: report.detect.files });
+      } else if (opts.format === 'all') {
+        const outDir = path.resolve(opts.out!);
+        print({
+          format: 'all',
+          files: ['report.json', 'report.md', 'findings.jsonl', 'findings.csv', 'findings.sarif', 'findings.junit.xml', 'full-report.html'].map((f) => path.join(outDir, f)),
+          rows: report.register.length,
+          verdict: report.detect.verdict,
+        });
+      } else {
+        const fileName = opts.format === 'jsonl'
+          ? 'findings.jsonl'
+          : opts.format === 'csv'
+            ? 'findings.csv'
+            : opts.format === 'sarif'
+              ? 'findings.sarif'
+              : opts.format === 'full-html'
+                ? 'full-report.html'
+                : 'findings.junit.xml';
+        print({ format: opts.format, file: path.join(path.resolve(opts.out!), fileName), rows: report.register.length, verdict: report.detect.verdict, files: report.detect.files });
+      }
       if (report.detect.errors.length > 0) process.exitCode = 2;
+    });
+
+  withAudit(program.command('compare-report').description('Generate an offline Before vs After HTML compare report from two report.json files.'))
+    .requiredOption('--before <file>', 'path to the before report.json')
+    .requiredOption('--after <file>', 'path to the after report.json')
+    .requiredOption('--out <dir>', 'directory to write compare-report.html')
+    .action((opts: { before: string; after: string; out: string }) => {
+      const dest = writeCompareReport(opts.before, opts.after, opts.out);
+      print({ format: 'compare-html', file: dest });
+    });
+
+  withAudit(program.command('fix <projectDir>').description('Guided fixer for REVIEW sites (Buffer constructor, util.isError, fs.truncate(fd)). Dry run by default; --write needs a clean git tree unless --force.'))
+    .option('--write', 'write accepted changes to disk (default is a dry run)')
+    .option('--force', 'skip the clean-git check (only with a backup)')
+    .option('--interactive', 'prompt interactively for each REVIEW site')
+    .option('--accept-all', 'accept all discovered REVIEW sites without prompting')
+    .action(async (projectDir: string, opts: { write?: boolean; force?: boolean; interactive?: boolean; acceptAll?: boolean }) => {
+      assertProjectDir(projectDir);
+      const report = await runFix(projectDir, {
+        write: opts.write === true,
+        force: opts.force === true,
+        interactive: opts.interactive === true,
+        acceptAll: opts.acceptAll === true,
+      });
+      print(report);
+    });
+
+  program.command('mcp').description('Start a local stdio JSON-RPC 2.0 MCP server exposing NEXUS read-only tools for AI coding agents.')
+    .action(async () => {
+      await startMcpServer();
     });
 
   withAudit(program.command('study <evidenceRoot>').description('Count findings by rule, severity and confidence across the services in an evidence folder (from migrate-all or report --format jsonl). Reads no source code.'))
@@ -296,7 +403,9 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--leap-host <host>', 'with --leap: a host name or registry URL that is LEAP (repeatable); default NEXUS_LEAP_HOSTS', (v: string, p: string[] = []) => [...p, v])
     .option('--max-age-days <n>', 'with --leap: the catalog is stale when older than this many days (default 30)')
     .option('--now <iso>', 'with --leap: the instant for the catalog age (ISO-8601; default the clock)')
-    .action((projectDir: string, opts: { target: string; compatFile?: string; today?: string; strict?: boolean; failOn?: string; leap?: string; depdb?: string; leapHost?: string[]; maxAgeDays?: string; now?: string }) => {
+    .option('--unused', 'report declared direct dependencies not imported in source files or scripts')
+    .option('--why <pkg>', 'explain shortest dependency chains from root dependencies to <pkg>')
+    .action(async (projectDir: string, opts: { target: string; compatFile?: string; today?: string; strict?: boolean; failOn?: string; leap?: string; depdb?: string; leapHost?: string[]; maxAgeDays?: string; now?: string; unused?: boolean; why?: string }) => {
       assertProjectDir(projectDir);
       const target = Number(opts.target);
       if (!Number.isInteger(target)) throw new Error('--target must be an integer');
@@ -311,7 +420,11 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       summary.filesScanned = 1;
       const leap = opts.leap === undefined ? undefined
         : leapForDeps(projectDir, leapOptionsFromFlags({ catalog: opts.leap, depdb: opts.depdb, leapHost: opts.leapHost, maxAgeDays: opts.maxAgeDays, now: opts.now, target: String(target) }));
-      print(leap === undefined ? report : { ...report, leap });
+      const extra: Record<string, unknown> = {};
+      if (leap !== undefined) extra.leap = leap;
+      if (opts.unused) extra.unusedDirect = await findUnusedDirectDeps(projectDir);
+      if (opts.why) extra.whyPaths = findWhyPaths(projectDir, opts.why);
+      print(Object.keys(extra).length > 0 ? { ...report, ...extra } : report);
       const c = report.compat;
       if (c.evaluated && c.database && c.counts) {
         if (c.database.stale) note(c.database.note);
@@ -334,7 +447,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
 
   withAudit(program.command('validate <projectDir>')
     .description(`${VALIDATE_WARNING} Without --execute, every stage is not run.`))
-    .option('--node <major>', 'target Node major', '24')
+    .option('--node <major>', 'target Node major', String(TARGET_MAJOR))
     .option('--provider <kind>', 'docker, path or none', 'none')
     .option('--node-bin <path>', 'node binary used by the path provider')
     .option('--execute', 'run install, lint, test and build. This runs the service code.')
@@ -383,6 +496,20 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       if (result.partial) note('package-lock.json is lockfileVersion 1: the inventory is partial (no engines, install-script or peer data)');
     });
 
+  withAudit(program.command('test-gen <projectDir>').description('Discover HTTP routes and public exports via inventory and generate a runnable Node.js characterization test suite outside the project.'))
+    .requiredOption('--out <dir>', 'directory outside the project to write generated characterization tests')
+    .option('--format <kind>', 'json (default) or pretty', 'json')
+    .action((projectDir: string, opts: { out: string; format: string }) => {
+      assertProjectDir(projectDir);
+      const r = runTestGen({ dir: projectDir, out: opts.out, format: opts.format });
+      if (r.stderr) for (const l of r.stderr) note(l);
+      if (r.stdout !== undefined) {
+        if (typeof r.stdout === 'string') process.stdout.write(redactSecrets(r.stdout));
+        else print(r.stdout);
+      }
+      process.exitCode = r.exitCode;
+    });
+
   const ctx = makeCliContext(program, { withAudit, print, note, summary });
   registerExplain(ctx);
   registerInit(ctx);
@@ -395,6 +522,25 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   registerInventory(ctx);
   registerFleet(ctx);
   registerMemory(ctx);
+  registerProbe(ctx);
+  registerReplay(ctx);
+  registerOpen(ctx);
+  registerGuard(ctx);
+  registerAudit(ctx);
+  registerWorkspace(ctx);
+  registerRuntimeMap(ctx);
+  registerOrg(ctx);
+  registerRecipeSdk(ctx);
+  registerDepsIntel(ctx);
+  registerCompat(ctx);
+  registerRecipes(ctx);
+  registerDepsEngine(ctx);
+  registerEnterprise(ctx);
+  registerHealing(ctx);
+  registerPlugins(ctx);
+  registerIntelligence(ctx);
+  registerControlPlane(ctx);
+  registerRuntime(ctx);
 
   try {
     await program.parseAsync(argv);
@@ -403,17 +549,17 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       if (e.code === 'commander.helpDisplayed' || e.code === 'commander.version' || e.code === 'commander.help') {
         process.exitCode = e.exitCode;
       } else {
-        console.error('nexus: ' + e.message);
+        console.error('nexus: ' + redactSecrets(e.message));
         process.exitCode = 2;
       }
     } else {
-      console.error('nexus: ' + (e instanceof Error ? e.message : String(e)));
+      console.error('nexus: ' + redactSecrets(e instanceof Error ? e.message : String(e)));
       process.exitCode = 2;
     }
   } finally {
     if (auditFile && auditOk) {
       try {
-        appendAudit(auditFile, buildAuditRecord({
+        appendChainedAudit(auditFile, buildAuditRecord({
           command: commandName,
           args: argv.slice(2),
           exitCode: process.exitCode ?? 0,
@@ -421,7 +567,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
           summary,
         }));
       } catch (e) {
-        console.error('nexus: ' + (e instanceof Error ? e.message : String(e)));
+        console.error('nexus: ' + redactSecrets(e instanceof Error ? e.message : String(e)));
         process.exitCode = 2;
       }
     }

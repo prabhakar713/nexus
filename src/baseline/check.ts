@@ -190,7 +190,7 @@ export function checkBaseline(dir: string, evidenceDir: string, _opts: CheckOpti
         if (scenariosRead.status === 'ok') { try { current = canonicalSha256(scenariosRead.value); } catch { current = null; } }
         if (s.approver === s.recordedBy) requirements.push(unmet('BL-04', 'SEPARATION_OF_DUTIES', 'the approver is the same person as the recorder'));
         else if (current === null || current !== s.bindsTo.canonicalSha256) requirements.push(unmet('BL-04', 'SIGNOFF_STALE', 'scenarios.json changed after the sign-off (its canonical hash differs from the one signed)'));
-        else requirements.push(met('BL-04', `role domain-owner, binds canonical sha256 ${s.bindsTo.canonicalSha256.slice(0, 8)}...${s.bindsTo.canonicalSha256.slice(-4)}, matches the current file; identity not verified (attestation only)`));
+        else requirements.push(unmet('BL-04', 'IDENTITY_NOT_VERIFIED', `role domain-owner, binds canonical sha256 ${s.bindsTo.canonicalSha256.slice(0, 8)}...${s.bindsTo.canonicalSha256.slice(-4)}, matches the current file; identity not verified (attestation only). The requirement stays unmet until a bank reference is supplied outside NEXUS`));
       }
     }
   }

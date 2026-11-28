@@ -2,9 +2,10 @@
  * The real ports of `nexus upgrade` (T51). Each one calls an existing library function unchanged; nothing here adds a new way to change
  * a project file. The git port has no push, pull, fetch or merge. Everything written goes to the evidence folder or a temporary copy.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { configKind, readConfigText } from '../core/config-read.js';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { scanProject } from '../scanner/index.js';
@@ -19,10 +20,11 @@ import { inventoryCerts } from '../commands/certs.js';
 import { buildSbomResult } from '../commands/sbom.js';
 import { bumpRuntime } from '../commands/bump-runtime.js';
 import { NEXUS_VERSION } from '../core/version.js';
-import { commitFiles, currentBranch, gitConfigIsSet, headSha, isAncestor, isGitRepo } from '../core/git.js';
+import { commitFiles, currentBranch, git, gitIdentity, headSha, isAncestor, isGitRepo } from '../core/git.js';
 import { UpgradeRefusal } from './messages.js';
 import { renderServiceReport } from '../core/service-report.js';
 import { envelopeDiagnostics, formatAll } from '../core/format-vscode.js';
+import { redactSecrets } from '../core/egress.js';
 import type { EvidenceFs, GitPort, ProjectPort, PromptPort, ProviderPort, ResolvedProvider, UpgradePorts, WorkspacePort, WorkspaceSettings } from './ports.js';
 
 let tmpCounter = 0;
@@ -32,7 +34,7 @@ export const realFs: EvidenceFs = {
   writeText(file, text) {
     const tmp = path.join(path.dirname(file), `.${path.basename(file)}.nexus-${process.pid}-${tmpCounter++}.tmp`);
     try {
-      writeFileSync(tmp, text, 'utf8');
+      writeFileSync(tmp, redactSecrets(text), 'utf8');
       renameSync(tmp, file);
     } catch (e) {
       rmSync(tmp, { force: true });
@@ -60,7 +62,7 @@ export const realFs: EvidenceFs = {
 };
 
 function gitText(dir: string, args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return git(dir, args);
 }
 
 export const realGit: GitPort = {
@@ -73,7 +75,7 @@ export const realGit: GitPort = {
     const untracked = lines.filter((l) => l.startsWith('??')).length;
     return { modified: lines.length - untracked, untracked };
   },
-  hasIdentity: (dir) => gitConfigIsSet(dir, 'user.name') && gitConfigIsSet(dir, 'user.email'),
+  hasIdentity: (dir) => gitIdentity(dir) !== null,
   isAncestor: (dir, a, b) => isAncestor(dir, a, b),
   commit(dir, files, message) {
     commitFiles(dir, files, message);
@@ -97,8 +99,8 @@ export function realPrompt(): PromptPort {
 
 export const realProject: ProjectPort = {
   isDir(dir) { try { return statSync(dir).isDirectory(); } catch { return false; } },
-  exists: (file) => existsSync(file),
-  readText(file) { try { return readFileSync(file, 'utf8'); } catch { return null; } },
+  exists: (file) => configKind(file) === 'file',
+  readText(file) { const r = readConfigText(file); return r.status === 'ok' ? r.text : null; },
 };
 
 const SECRET_KEY = /token|password|passwd|secret|auth|credential|apikey/i;

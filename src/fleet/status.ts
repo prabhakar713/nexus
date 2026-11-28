@@ -202,6 +202,14 @@ export function verifyFleet(fleetDir: string, fs: FsPort, opts: { anchor?: strin
   if (init !== undefined && init.event === 'fleet.init' && typeof init.data.fleetJsonSha256 === 'string' && init.data.fleetJsonSha256 !== fleetJsonSha256) {
     warnings.push({ code: 'FLEET_JSON_CHANGED', seq: init.seq, detail: 'fleet.json differs from the version recorded by fleet.init (a registry edit, for example a new service)' });
   }
+  // SEC-013: a structurally valid chain is not an approval. The default is fail closed. A broken chain keeps its own code.
+  if (opts.anchor === undefined && v.problems.length === 0 && v.entries > 0) {
+    problems.push({
+      code: 'ANCHOR_REQUIRED',
+      seq: null,
+      detail: 'an approval chain is not accepted without an external anchor (a hash stored outside this file). A truncated or rebuilt chain looks intact until that anchor is supplied. Passing this file\'s own head is not an external anchor.',
+    });
+  }
   if (opts.evidenceRoot !== undefined && replay !== null) {
     for (const [name, svc] of Object.entries(replay.services)) {
       const latest = [...svc.approvals].reverse().find((a) => a.role === 'domain-owner' && a.scope === 'scenarios' && a.decision === 'approved');

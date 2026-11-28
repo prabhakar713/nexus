@@ -1,9 +1,15 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { redactSecrets } from '../core/egress.js';
+import { resolveOut } from '../core/safe-out.js';
+import { renderJunit, renderSarif } from '../core/sarif.js';
+import { renderCompareHtml, renderFullHtml } from '../core/html-report.js';
+import { mdc } from '../core/service-report.js';
 import path from 'node:path';
 import { scanProject, type ScanReport } from '../scanner/index.js';
 import { detectInDir, type DetectReport } from '../detect/index.js';
 import { loadKnowledgeBase, planMigration, type KbEntry, type MigrationPlan } from '../kb/index.js';
 import { isInside } from '../core/inside.js';
+import { assertDetectReadSomething } from '../core/project-dir.js';
 import type { Severity } from '../detect/rules.js';
 import type { Confidence } from '../core/confidence.js';
 
@@ -67,7 +73,7 @@ export async function buildReport(projectDir: string, from: number, to: number):
 function markdown(report: MigrationReport): string {
   const must = report.register.filter((r) => r.severity === 'must-fix');
   const rest = report.register.filter((r) => r.severity !== 'must-fix');
-  const row = (r: RegisterItem) => `| ${r.id} | ${r.location} | ${r.ruleId} | ${r.severity} | ${r.confidence} |`;
+  const row = (r: RegisterItem) => `| ${mdc(r.id)} | ${mdc(r.location)} | ${mdc(r.ruleId)} | ${mdc(r.severity)} | ${mdc(r.confidence)} |`;
   const d = report.detect;
   const lines = [
     '# NEXUS migration report',
@@ -93,9 +99,9 @@ function markdown(report: MigrationReport): string {
     '',
     '| location | reason |',
     '| --- | --- |',
-    ...(d.unproven.length ? d.unproven.map((u) => `| ${u.file}:${u.line} | ${u.reason} |`) : ['| | none |']),
+    ...(d.unproven.length ? d.unproven.map((u) => `| ${mdc(u.file)}:${u.line} | ${mdc(u.reason)} |`) : ['| | none |']),
     '',
-    ...(d.skipped.length || d.errors.length ? ['## Files not analysed', '', '| file | status | reason |', '| --- | --- | --- |', ...d.skipped.map((f) => `| ${f.file} | skipped | ${f.reason} |`), ...d.errors.map((f) => `| ${f.file} | error | ${f.message.replace(/\|/g, '/')} |`), ''] : []),
+    ...(d.skipped.length || d.errors.length ? ['## Files not analysed', '', '| file | status | reason |', '| --- | --- | --- |', ...d.skipped.map((f) => `| ${mdc(f.file)} | skipped | ${mdc(f.reason)} |`), ...d.errors.map((f) => `| ${mdc(f.file)} | error | ${mdc(f.message)} |`), ''] : []),
     '## Stages not run',
     '',
     ...report.stagesNotRun.map((s) => `- ${s.stage}: ${s.status}`),
@@ -132,19 +138,42 @@ export function renderCsv(rows: FindingsRow[]): string {
   return lines.join('\r\n') + '\r\n';
 }
 
-export type ReportFormat = 'json' | 'jsonl' | 'csv';
+export type ReportFormat = 'json' | 'jsonl' | 'csv' | 'sarif' | 'junit' | 'full-html' | 'all';
 
 export async function writeReport(projectDir: string, from: number, to: number, outDir: string, format: ReportFormat = 'json'): Promise<MigrationReport> {
   const root = path.resolve(projectDir);
   const out = path.resolve(outDir);
   if (isInside(root, out)) throw new Error('Refusing to write evidence inside the project. Choose a directory outside the source tree.');
   const report = await buildReport(root, from, to);
+  assertDetectReadSomething(report.detect);
   mkdirSync(out, { recursive: true });
-  if (format === 'jsonl') writeFileSync(path.join(out, 'findings.jsonl'), renderJsonl(findingRows(report)), 'utf8');
-  else if (format === 'csv') writeFileSync(path.join(out, 'findings.csv'), renderCsv(findingRows(report)), 'utf8');
-  else {
-    writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8');
-    writeFileSync(path.join(out, 'report.md'), markdown(report), 'utf8');
+  const write = (name: string, text: string): void => { writeFileSync(path.join(out, name), redactSecrets(text), 'utf8'); };
+  if (format === 'jsonl') write('findings.jsonl', renderJsonl(findingRows(report)));
+  else if (format === 'csv') write('findings.csv', renderCsv(findingRows(report)));
+  else if (format === 'sarif') write('findings.sarif', renderSarif(report.detect));
+  else if (format === 'junit') write('findings.junit.xml', renderJunit(report.detect));
+  else if (format === 'full-html') write('full-report.html', renderFullHtml(report));
+  else if (format === 'all') {
+    write('report.json', JSON.stringify(report, null, 2) + '\n');
+    write('report.md', markdown(report));
+    write('findings.jsonl', renderJsonl(findingRows(report)));
+    write('findings.csv', renderCsv(findingRows(report)));
+    write('findings.sarif', renderSarif(report.detect));
+    write('findings.junit.xml', renderJunit(report.detect));
+    write('full-report.html', renderFullHtml(report));
+  } else {
+    write('report.json', JSON.stringify(report, null, 2) + '\n');
+    write('report.md', markdown(report));
   }
   return report;
+}
+
+export function writeCompareReport(beforeJsonPath: string, afterJsonPath: string, outDir: string): string {
+  const before = JSON.parse(readFileSync(path.resolve(beforeJsonPath), 'utf8')) as MigrationReport;
+  const after = JSON.parse(readFileSync(path.resolve(afterJsonPath), 'utf8')) as MigrationReport;
+  const out = resolveOut(outDir, { kind: 'dir', projectDirs: [before.projectDir, after.projectDir] });
+  mkdirSync(out, { recursive: true });
+  const dest = path.join(out, 'compare-report.html');
+  writeFileSync(dest, redactSecrets(renderCompareHtml(before, after)), 'utf8');
+  return dest;
 }

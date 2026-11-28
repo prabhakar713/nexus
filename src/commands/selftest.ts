@@ -1,5 +1,5 @@
 // T46: `nexus selftest`. THIS is the one file of the selftest feature allowed to import node:child_process (C-07 allow-list, SPEC 6.4 rule 3):
-// it starts exactly `git --version` and `git config --get user.name|user.email`, with shell false, no output captured. Nothing else is started.
+// it starts `git --version` and `git config --get user.name|user.email`, each prefixed with the SEC-001 lock flags, shell false, no output captured. Nothing else is started.
 import { spawn } from 'node:child_process';
 import * as nodeFs from 'node:fs';
 import { homedir, hostname, tmpdir, userInfo } from 'node:os';
@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CommandResult } from '../core/cmd.js';
 import { egressCheck, egressRefusal } from '../core/egress.js';
+import { gitChildEnv, gitLockArgs } from '../core/git-lock.js';
 import { SafeOutError } from '../core/safe-out.js';
 import { resolveSelftestOut } from '../selftest/outpath.js';
 import { renderText, findLeak } from '../selftest/render.js';
@@ -22,7 +23,7 @@ export const spawnGit: GitRunner = (args) =>
     let settled = false;
     const done = (r: GitResult): void => { if (!settled) { settled = true; resolve(r); } };
     try {
-      const child = spawn('git', [...args], { shell: false, stdio: 'ignore', windowsHide: true });
+      const child = spawn('git', [...gitLockArgs(process.cwd()), ...args], { shell: false, stdio: 'ignore', windowsHide: true, env: gitChildEnv() });
       const timer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } done({ started: true, status: null, timedOut: true }); }, GIT_TIMEOUT_MS);
       child.once('error', () => { clearTimeout(timer); done({ started: false, status: null }); });
       child.once('close', (code) => { clearTimeout(timer); done({ started: true, status: code }); });

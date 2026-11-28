@@ -51,8 +51,8 @@ describe('F4-A04..A13 verify and tampering', () => {
     return dir;
   };
 
-  it('verify on the intact sample: exit 0, head and counts', async () => {
-    const r = await verify(makeFleet(19));
+  it('verify on the intact sample: exit 0 when the known head is supplied as the anchor', async () => {
+    const r = await verify(makeFleet(19), ['--anchor', LEDGER_HEADS[19]]);
     expect(r.code).toBe(0);
     expect(r.json).toMatchObject({ kind: 'nexus-fleet-verify', ok: true, entries: 19, head: LEDGER_HEADS[19], problems: [] });
   });
@@ -105,9 +105,11 @@ describe('F4-A04..A13 verify and tampering', () => {
     expect(v.json.problems[0]).toMatchObject({ code: 'CHAIN_BROKEN', seq: 20 });
   });
 
-  it('F4-A08 head -n 17 verifies, but an anchor of the full head exits 1 ANCHOR_MISMATCH; the L16 anchor is fine', async () => {
+  it('F4-A08 a prefix is not approved without an anchor; the old full head mismatches; an in-chain anchor is fine', async () => {
     const dir = makeFleet(17);
-    expect((await verify(dir)).code).toBe(0);
+    const bare = await verify(dir);
+    expect(bare.code).toBe(1);
+    expect(bare.json.problems.map((p: { code: string }) => p.code)).toContain('ANCHOR_REQUIRED');
     const bad = await verify(dir, ['--anchor', LEDGER_HEADS[19]]);
     expect(bad.code).toBe(1);
     expect(bad.json.problems.map((p: { code: string }) => p.code)).toContain('ANCHOR_MISMATCH');
@@ -118,7 +120,7 @@ describe('F4-A04..A13 verify and tampering', () => {
   it('F4-A09 a CRLF copy of the ledger verifies', async () => {
     const dir = makeFleet(0);
     writeFileSync(path.join(dir, 'ledger.jsonl'), toCrlf(ledgerPrefix(19)));
-    const r = await verify(dir);
+    const r = await verify(dir, ['--anchor', LEDGER_HEADS[19]]);
     expect(r.code).toBe(0);
     expect(r.json.head).toBe(LEDGER_HEADS[19]);
   });
@@ -147,7 +149,7 @@ describe('F4-A04..A13 verify and tampering', () => {
     const j = JSON.parse(readFileSync(path.join(dir, 'fleet.json'), 'utf8'));
     j.services.push({ name: 'extra-svc', path: '../projects/extra-svc', dependsOn: [], from: 18, risk: 1, frameworks: [], packageManager: 'npm', tags: [], keyDeps: [] });
     writeFileSync(path.join(dir, 'fleet.json'), JSON.stringify(j));
-    const r = await verify(dir);
+    const r = await verify(dir, ['--anchor', LEDGER_HEADS[19]]);
     expect(r.code).toBe(0);
     expect(r.json.warnings.map((w: { code: string }) => w.code)).toContain('FLEET_JSON_CHANGED');
   });
@@ -155,14 +157,14 @@ describe('F4-A04..A13 verify and tampering', () => {
   it('the unchanged sample fleet.json has the documented hash and no warning', async () => {
     const dir = makeFleet(19);
     expect(sha256Hex(readFileSync(path.join(dir, 'fleet.json')))).toBe(FLEET_JSON_SHA256);
-    expect((await verify(dir)).json.warnings).toEqual([]);
+    expect((await verify(dir, ['--anchor', LEDGER_HEADS[19]])).json.warnings).toEqual([]);
   });
 
   it('a service removed from fleet.json while the ledger knows it: SERVICE_REMOVED (exit 1)', async () => {
     const dir = makeFleet(19, { edit: (j) => { j.services = j.services.filter((s: { name: string }) => s.name !== 'accounts-api'); } });
     // fleet.json hash differs from the genesis: a warning; the ledger names no accounts-api, so use cards-api instead
     const dir2 = makeFleet(19, { edit: (j) => { j.services = j.services.filter((s: { name: string }) => s.name !== 'cards-api'); } });
-    expect((await verify(dir)).code).toBe(0);
+    expect((await verify(dir, ['--anchor', LEDGER_HEADS[19]])).code).toBe(0);
     const r = await verify(dir2);
     expect(r.code).toBe(1);
     expect(r.json.warnings.map((w: { code: string }) => w.code)).toContain('FLEET_JSON_CHANGED');

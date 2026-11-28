@@ -24,7 +24,7 @@ describe('refusal texts', () => {
   it('exit classes: refusals before work are 2; red gates are 1; warnings are 0', () => {
     const exit = (c: string) => describeCode(c, fallbackOnly).exit;
     for (const c of ['NX-E101', 'NX-E201', 'NX-E204', 'NX-E301', 'NX-E801', 'NX-E120']) expect(exit(c), c).toBe(2);
-    for (const c of ['NX-E405', 'NX-E406', 'NX-E408', 'NX-E701', 'NX-E702']) expect(exit(c), c).toBe(1);
+    for (const c of ['NX-E405', 'NX-E406', 'NX-E408', 'NX-E409', 'NX-E701', 'NX-E702']) expect(exit(c), c).toBe(1);
     for (const c of ['NX-W204', 'NX-W312', 'NX-W703']) expect(exit(c), c).toBe(0);
   });
   it('an unknown code still gives a usable entry instead of throwing', () => {

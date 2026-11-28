@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import semver from 'semver';
-import { parse as parseYaml } from 'yaml';
+import { parseYamlBounded } from '../core/yaml-parse.js';
 import type { CommandResult } from '../core/cmd.js';
 import { applyEdits, verifyOutsideRanges, verifyReparse, type Proposal, type Site } from '../core/edit.js';
 import { unifiedDiff, unifiedDiffNewFile } from '../core/diff.js';
@@ -134,7 +134,7 @@ function packageFacts(texts: Array<{ text: string }>): string[] {
 
 function styleFromConfig(root: string): boolean {
   try {
-    const doc: unknown = parseYaml(readFileSync(path.join(root, 'nexus.config.yaml'), 'utf8'));
+    const doc: unknown = parseYamlBounded(readFileSync(path.join(root, 'nexus.config.yaml'), 'utf8'));
     const style = doc && typeof doc === 'object' ? (doc as Record<string, unknown>)['style'] : undefined;
     return !!style && typeof style === 'object' && (style as Record<string, unknown>)['nodeProtocol'] === true;
   } catch { return false; }

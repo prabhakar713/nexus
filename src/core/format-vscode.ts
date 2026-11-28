@@ -83,7 +83,7 @@ export function formatDiagnostic(d: Diagnostic, opts: VscodeOptions): string | n
   const root = api.resolve(opts.projectDir);
   const abs = d.file === undefined ? api.join(root, 'package.json') : api.resolve(root, d.file.split(/[\\/]/).join(api.sep));
   const file = upperDrive(abs);
-  if (SPLITS_LINE.test(file) || /[\r\n]/.test(file)) return null;
+  if (SPLITS_LINE.test(file) || /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/.test(file) || file.includes('<')) return null;
   const line = d.file === undefined ? 1 : Math.max(1, Math.trunc(d.line ?? 1));
   return `${file}:${line}:1: ${d.severity} ${d.code} ${tidyMessage(d.message, d.code)}`;
 }

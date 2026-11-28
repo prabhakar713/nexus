@@ -10,13 +10,13 @@ edits of later hops are only previewed.
   4 of 8  Detect      WARN     13 findings (4 must-fix). 0 unproven sites.
 
 Hop 1 of 3: Node 18 to 20
-  Rules checked  6: NX-R024 NX-R025 NX-R037 NX-R044 NX-R049 NX-R053 (5 found)
+  Rules checked  7: NX-R024 NX-R025 ... NX-R065 (5 found)
   Recipes        buffer-ctor-literal, create-require-from-path,
                  dns-lookup-numeric-family, process-mainmodule,
                  rsa-pss-options, sys-to-util
   5 of 8  Dry run     OK       Preview of all hops: 4 edits in 3 files, all
-                               SAFE. Hop 1 has no automatic edits. 1 site left
-                               for review.
+                               SAFE. Hop 1 has no automatic edits. 2 sites
+                               left for review.
 
 Result: DRY RUN. Nothing was changed. The plan is in
 <evidence>/03-recipes/hop-1.plan.json

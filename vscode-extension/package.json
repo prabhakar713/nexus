@@ -1,0 +1,145 @@
+{
+  "name": "nexus-migration-vscode",
+  "displayName": "NEXUS Node.js Migration",
+  "description": "Sidebar TreeView, inline Problems, Cmd+. Quick Fixes, Hover KB cards, and guided Node 24 migration workflow.",
+  "version": "0.2.0",
+  "publisher": "nexus-internal",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": [
+    "onView:nexus.findingsView",
+    "onCommand:nexus.detect"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "nexus-migration",
+          "title": "NEXUS Migration",
+          "icon": "media/nexus-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "nexus-migration": [
+        {
+          "id": "nexus.findingsView",
+          "name": "Migration Workbench"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "nexus.detect",
+        "title": "NEXUS: Scan & Detect",
+        "icon": "$(search)"
+      },
+      {
+        "command": "nexus.selectService",
+        "title": "NEXUS: Switch Target Service",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "nexus.testGen",
+        "title": "NEXUS: Generate Characterization Tests",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "nexus.applySafe",
+        "title": "NEXUS: Apply SAFE Fixes",
+        "icon": "$(wand)"
+      },
+      {
+        "command": "nexus.diagnose",
+        "title": "NEXUS: Diagnose Compatibility & Risk",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "nexus.runtimeVerify",
+        "title": "NEXUS: Verify Runtime on Node 24",
+        "icon": "$(debug-start)"
+      },
+      {
+        "command": "nexus.runTestsNode24",
+        "title": "NEXUS: Run Tests on Node 24",
+        "icon": "$(play)"
+      },
+      {
+        "command": "nexus.openReport",
+        "title": "NEXUS: Open HTML Report",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "nexus.askAgent",
+        "title": "NEXUS: Ask AI Agent to Fix",
+        "icon": "$(sparkle)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "nexus.askAgent",
+        "key": "ctrl+alt+a",
+        "mac": "cmd+alt+a",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "nexus.detect",
+        "key": "ctrl+alt+n",
+        "mac": "cmd+alt+n"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "nexus.selectService",
+          "when": "view == nexus.findingsView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "nexus.detect",
+          "when": "view == nexus.findingsView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "nexus.applySafe",
+          "when": "view == nexus.findingsView",
+          "group": "navigation@3"
+        },
+        {
+          "command": "nexus.runTestsNode24",
+          "when": "view == nexus.findingsView",
+          "group": "navigation@4"
+        },
+        {
+          "command": "nexus.openReport",
+          "when": "view == nexus.findingsView",
+          "group": "navigation@5"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "NEXUS Migration",
+      "properties": {
+        "nexus.cliPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to nexus/dist/cli/index.js (leave empty to auto-detect in workspace)"
+        },
+        "nexus.nodePath": {
+          "type": "string",
+          "default": "node",
+          "description": "Path to Node.js >= 22.12 binary"
+        },
+        "nexus.aiTarget": {
+          "type": "string",
+          "enum": ["both", "claude-cli", "chat"],
+          "default": "both",
+          "description": "Where Cmd+Alt+A sends NEXUS findings: VS Code Chat, Claude CLI terminal, or both"
+        }
+      }
+    }
+  }
+}

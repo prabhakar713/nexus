@@ -1,7 +1,18 @@
 import { execFileSync } from 'node:child_process';
+import { gitChildEnv, gitLockArgs } from './git-lock.js';
 
-function git(dir: string, args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+/**
+ * One git invocation. Repo-local config that runs a program is overridden (SEC-001).
+ * Output is captured; the caller decides what may be shown.
+ */
+export function git(dir: string, args: string[]): string {
+  return execFileSync('git', [...gitLockArgs(dir), '-C', dir, ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: gitChildEnv(),
+    windowsHide: true,
+    shell: false,
+  });
 }
 
 export function isGitRepo(dir: string): boolean {
@@ -38,16 +49,24 @@ export function branchExists(dir: string, name: string): boolean {
   }
 }
 
-/** Local user.name and user.email. NEXUS does not invent an identity. */
-export function gitIdentity(dir: string): { name: string; email: string } | null {
+function scopedConfig(dir: string, scope: 'global' | 'system', key: string): string | null {
   try {
-    const name = git(dir, ['config', '--get', 'user.name']).trim();
-    const email = git(dir, ['config', '--get', 'user.email']).trim();
-    if (!name || !email) return null;
-    return { name, email };
+    const v = git(dir, ['config', `--${scope}`, '--get', key]).trim();
+    return v === '' ? null : v;
   } catch {
     return null;
   }
+}
+
+/**
+ * Commit identity from global config, then system config. A `user.name` or `user.email` that is set only in the
+ * repository `.git/config` is ignored: that file is part of the tree being migrated and must not choose the author.
+ */
+export function gitIdentity(dir: string): { name: string; email: string } | null {
+  const name = scopedConfig(dir, 'global', 'user.name') ?? scopedConfig(dir, 'system', 'user.name');
+  const email = scopedConfig(dir, 'global', 'user.email') ?? scopedConfig(dir, 'system', 'user.email');
+  if (!name || !email) return null;
+  return { name, email };
 }
 
 export function createBranch(dir: string, name: string): void {
@@ -77,10 +96,18 @@ export function gitConfigIsSet(dir: string, key: string): boolean {
   }
 }
 
-/** Commit only the named files. Never pushes. Does nothing when files is empty. */
+/** Commit only the named files. Never pushes. Does nothing when files is empty. The author is the global or system identity, passed on the command line. */
 export function commitFiles(dir: string, files: string[], message: string): void {
-  if (!gitIdentity(dir)) throw new Error('git user.name and user.email are not configured');
+  const id = gitIdentity(dir);
+  if (!id) throw new Error('git user.name and user.email are not configured');
   if (files.length === 0) return;
   git(dir, ['add', '--', ...files]);
-  git(dir, ['commit', '-m', message, '--', ...files]);
+  git(dir, [
+    '-c', `user.name=${id.name}`,
+    '-c', `user.email=${id.email}`,
+    'commit',
+    '--author', `${id.name} <${id.email}>`,
+    '-m', message,
+    '--', ...files,
+  ]);
 }

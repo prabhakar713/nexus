@@ -39,7 +39,12 @@ const older = have[0] < need[0] || (have[0] === need[0] && (have[1] < need[1] ||
 if (older) fail(`Node ${process.versions.node} is older than required ${need.join('.')}`);
 console.log(`node ${process.versions.node} on ${process.platform}`);
 
-step('install'); npm('ci', '--no-audit', '--no-fund');
+const offline = process.argv.includes('--offline');
+if (offline) {
+  step('install (skipped: --offline)');
+} else {
+  step('install'); npm('ci', '--no-audit', '--no-fund');
+}
 step('build'); npm('run', 'build');
 step('typecheck'); npm('run', 'typecheck');
 step('unit tests'); npm('test');

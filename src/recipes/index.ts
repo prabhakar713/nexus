@@ -6,6 +6,13 @@ import { analyseUtilExtend } from './util-extend.js';
 import { analyseSlowBuffer } from './slowbuffer.js';
 import { analyseUtilIsBuffer } from './util-is-buffer.js';
 import { analyseUtilIsTypeof } from './util-is-typeof.js';
+import { analyseExpress5 } from './express-5.js';
+import { analyseFastify5 } from './fastify-5.js';
+import { analyseJestUpgrade } from './jest-30.js';
+import { analyseKoaNextUpgrade } from './koa-next.js';
+import { analyseNestJsUpgrade } from './nestjs-11.js';
+import { analyseProcessAssert } from './process-assert.js';
+import { analyseUrlParse } from './url-parse.js';
 import { T34_RECIPES } from './t34-index.js';
 import { T35_RECIPES } from './t35-index.js';
 
@@ -60,6 +67,55 @@ export const RECIPES: Recipe[] = [
     risk: 'low',
     bankingSensitive: false,
   }, analyseUtilIsTypeof),
+  defineRecipe({
+    id: 'nexus.express-5',
+    description: 'Express 4 -> 5 safe migrations: app.del/router.del -> .delete, res.sendfile -> .sendFile, and res.json(status, body) / res.send(status, body) -> res.status(status).json(body) / .send(body) inside Express route handlers; flags res.redirect("back") and "*" wildcards as REVIEW.',
+    appliesTo: 24,
+    risk: 'low',
+    bankingSensitive: false,
+  }, analyseExpress5),
+  defineRecipe({
+    id: 'nexus.fastify-5',
+    description: 'Fastify 4 -> 5 migrations: positional fastify.listen(port[, host]) -> fastify.listen({ port[, host] }), req.connection -> req.socket, and REVIEW flag on reply.sent = true.',
+    appliesTo: 22,
+    risk: 'low',
+    bankingSensitive: false,
+  }, analyseFastify5),
+  defineRecipe({
+    id: 'nexus.jest-upgrade',
+    description: 'Jest 29/30 upgrade migrations: jest.resetModuleRegistry() -> jest.resetModules() and expect(...).toThrowError(...) -> expect(...).toThrow(...) when not locally shadowed.',
+    appliesTo: 22,
+    risk: 'low',
+    bankingSensitive: false,
+  }, analyseJestUpgrade),
+  defineRecipe({
+    id: 'nexus.koa-next-upgrade',
+    description: 'Koa & Next.js framework migrations: rewrites legacy Koa ctx.throw(msg, status) -> ctx.throw(status, msg) and flags next/legacy/image imports as REVIEW.',
+    appliesTo: 22,
+    risk: 'low',
+    bankingSensitive: false,
+  }, analyseKoaNextUpgrade),
+  defineRecipe({
+    id: 'nexus.nestjs-upgrade',
+    description: 'NestJS 10 -> 11 compatibility checks: flags deprecated @nestjs/common CacheModule and NestFactory.create() bootstrap sites for Express 5/Fastify 5 route checks.',
+    appliesTo: 22,
+    risk: 'low',
+    bankingSensitive: false,
+  }, analyseNestJsUpgrade),
+  defineRecipe({
+    id: 'nexus.process-assert',
+    description: 'Node.js DEP0100: rewrites process.assert(cond, msg?) -> assert.ok(cond, msg?) when an assert/node:assert binding exists; otherwise flags REVIEW.',
+    appliesTo: 23,
+    risk: 'low',
+    bankingSensitive: false,
+  }, analyseProcessAssert),
+  defineRecipe({
+    id: 'nexus.url-parse',
+    description: 'Node.js DEP0169: rewrites single-argument url.parse("https://...") literals to new URL(...) when provably bound to node:url; dynamic or multi-arg calls stay REVIEW.',
+    appliesTo: 24,
+    risk: 'low',
+    bankingSensitive: false,
+  }, analyseUrlParse),
   ...T34_RECIPES,
   ...T35_RECIPES,
 ];
