@@ -1,18 +1,44 @@
+<div align="center">
+
 # NEXUS
 
-NEXUS is an offline-first, zero-egress Node.js migration platform for enterprise and banking microservices. It inspects a service, diagnoses compatibility and dependency risk, plans the upgrade path to **Node.js 24**, applies only provably safe (`SAFE`) AST/config rewrites, verifies runtime behavior, and writes an auditable evidence trail outside the service repository. It never deploys, pushes, or merges.
+**Offline-First, Zero-Egress Node.js Migration Platform (`Node 14–23` → `Node 24`)**
 
-A service may start on Node.js 14, 15, 16, 17, 18, 19, 20, 21, 22, or 23. The target is 24. `nexus plan` evaluates every major in between (e.g., 14 → 15 → … → 24, or 16 → 17 → … → 24). Across large fleets, `nexus fleet`, `nexus org`, and `nexus campaign` coordinate multi-repository rollouts in dependency order.
+*Inspects microservices · Diagnoses compatibility & ABI risk · Applies provably safe AST rewrites · Verifies runtime behavior · Coordinates multi-repo fleets*
 
-This README reflects the repository as of **29 November 2026** (`npm run build` exits `0`; full `vitest` suite: **172 / 174 test files passed**, **3,944 passed, 33 skipped** on macOS arm64, Node.js `v24.22.3`; see [What is not finished](#what-is-not-finished) for the 2 offline/sandbox-constrained test files).
+![Node >=22.12](https://img.shields.io/badge/NEXUS%20Runtime-Node%20%3E%3D22.12-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Target Node 24](https://img.shields.io/badge/Target-Node%2024%20LTS-00ADD8?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Zero Egress](https://img.shields.io/badge/Network-100%25%20Offline%20%2F%20Air--Gapped-0EA5E9?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Vitest-172%2F174%20Files%20%7C%203%2C944%20Passed-10B981?style=for-the-badge)
+
+[Architecture](#architecture) · [Why NEXUS](#why-nexus) · [Quickstart](#how-to-use-nexus) · [VS Code Workbench](#2-vs-code-extension-vscode-extension) · [Comparison](#how-nexus-compares) · [CLI Reference](#cli-command-reference) · [Safety Model](#safety-model)
+
+<br/>
+
+![NEXUS architecture: Developer and CI (VS Code v2, Claude and MCP, Service/Fleet) on the left, the NEXUS engine (scan & detect, diagnose & deps, plan, run --type-aware, runtime-verify, control-plane) in the centre, Evidence (audit log, HTML & SBOM, SHA-256 rollback) on the right, and the path from Node 14 to Node 24 along the bottom](docs/images/nexus-architecture.jpg)
+
+</div>
+
+---
+
+## Why NEXUS?
+
+Most codemod tools rewrite syntax blindly and stop at "it compiles." **NEXUS** is engineered for regulated enterprise and banking Node.js microservices where silent behavioral drift, native ABI breaks, or source leakage are unacceptable:
+
+| Pillar | What NEXUS Guarantees |
+|---|---|
+| **100% Air-Gapped & Zero-Egress** | Runs locally on developer machines and CI. Reads offline LEAP catalogs & `package-lock.json` — never uploads source, never queries public registries, never reads `.npmrc`. |
+| **Confidence-Gated AST Engine** | Uses `ts-morph` + `--type-aware` `TypeChecker` across **64 detect rules** and **25 code + 8 config + 4 composite recipes**. Only `SAFE` bindings are rewritten; `REVIEW` and `UNPROVEN` sites never mutate silently. |
+| **Beyond Syntax: Runtime & ABI** | Checks `N-API` vs `V8 ABI` native addons, `Dockerfile`/K8s/CI configs, and runs `runtime-verify` on Node 24 to catch startup, rejection, TLS, and shutdown regressions. |
+| **Enterprise Fleet Control Plane** | Coordinates single services or 1,000-repo ecosystems (`org`, `campaign`, `fleet`, `migrate-all`) with dependency-ordered rollouts, quality gates, CycloneDX SBOMs, and SHA-256 rollback. |
+
+> **Verified Snapshot (29 November 2026):** `npm run build` exits `0` · Full `vitest` suite: **172 / 174 test files passed** (**3,944 passed, 33 skipped** on macOS arm64, Node.js `v24.22.3`; see [What is not finished](#what-is-not-finished) for the 2 offline/sandbox-constrained files).
 
 ---
 
 ## Architecture
 
 One developer, one service, one engine — or an entire microservice fleet via the control plane. NEXUS stays on the machine, and evidence is written outside the service repository.
-
-![NEXUS architecture: Developer and CI (VS Code v2, Claude and MCP, Service/Fleet) on the left, the NEXUS engine (scan & detect, diagnose & deps, plan, run --type-aware, runtime-verify, control-plane) in the centre, Evidence (audit log, HTML & SBOM, SHA-256 rollback) on the right, and the path from Node 14 to Node 24 along the bottom](docs/images/nexus-architecture.jpg)
 
 ```mermaid
 flowchart LR
@@ -24,26 +50,51 @@ flowchart LR
   verify --> evidence["HTML/JSON/MD reports<br/>outside the repo"]
 ```
 
-A service on Node 14 or 16 does not jump blindly to 24. Each hop is planned, risk-scored, and resumable.
+A service starting on Node.js 14, 15, 16, 17, 18, 19, 20, 21, 22, or 23 does not jump blindly to **24**. `nexus plan` evaluates every major rung in between so each hop is planned, risk-scored, and resumable.
+
+<div align="center">
 
 ![The version path lighting up from Node 14 to Node 24, one major at a time](docs/images/version-path.gif)
+
+</div>
 
 ```mermaid
 flowchart LR
   n14["14"] --> n16["16"] --> n18["18"] --> n20["20"] --> n22["22"] --> n24["24"]
 ```
 
+---
+
+## Confidence-Gated Verification Pipeline
+
+Every finding is recorded by file and line only (never source text or secrets) and routed through strict confidence gates before any file on disk is modified:
+
+<div align="center">
+
 ![NEXUS Confidence-Gated Migration and Verification Pipeline: AST and Config Scan branching into SAFE, REVIEW, and UNPROVEN gates, converging into Runtime and Test Gate on Node 24, and producing Verified Evidence or Auto-Rollback](docs/images/nexus-safety-pipeline.jpg)
 
-```mermaid
-flowchart TD
-  site["A finding, file and line only"] --> safe["SAFE: a recipe may rewrite it"]
-  site --> review["REVIEW: developer decides (suggest / fix)"]
-  site --> unproven["UNPROVEN: reported, never written"]
-  safe --> verdict["CLEAN, FINDINGS, or INCONCLUSIVE"]
-  review --> verdict
-  unproven --> verdict
-```
+</div>
+
+- **SAFE:** Binding-aware (`ts-morph` + `--type-aware`) and idempotent. A recipe may rewrite this site when `--write` is passed on a clean git tree.
+- **REVIEW:** Requires human judgment. NEXUS prints a proposal (`nexus suggest` / `nexus fix` / `Cmd+.`) and never writes unless explicitly accepted.
+- **UNPROVEN:** Cannot be proven safe statically. Reported for audit completeness and never rewritten.
+- **Verdicts (`CLEAN` · `FINDINGS` · `INCONCLUSIVE`):** If a file is skipped, a site is unproven, or coverage is incomplete, NEXUS refuses to mark the run `CLEAN`. Exit codes: `0` success, `1` findings/failed check, `2` usage/runtime error or refused write.
+
+---
+
+## How NEXUS Compares
+
+From [docs/FEATURE_PARITY_MATRIX.md](docs/FEATURE_PARITY_MATRIX.md) and [docs/COMPETITIVE_CAPABILITY_ANALYSIS.md](docs/COMPETITIVE_CAPABILITY_ANALYSIS.md):
+
+| Capability | NEXUS | OpenRewrite / Moderne | `jscodeshift` |
+|---|---|---|---|
+| **Parsing & Types** | `ts-morph` + `--type-aware` `TypeChecker` | `JS.*` / `J.*` Lossless Semantic Tree | `recast` syntax-only |
+| **Node.js Upgrade Coverage** | **Node 14–24** (`121` KB entries, `64` rules) | Node 18–26 focus | Ad-hoc scripts |
+| **Framework Codemods** | Express 5, Fastify 5 (+ `@fastify/*`), NestJS, Koa, Next.js, Jest | Express 5, Fastify 5, NestJS, Jest + broader commercial packs | Community scripts |
+| **Dependencies & Native ABI** | Dep graph, `napi` vs `v8-abi`, offline LEAP, OSV, SBOM | `package.json` & `engines.node` | None |
+| **Infra & Config Migration** | `Dockerfile`, Compose, K8s, PM2, systemd, Jenkins, GitHub, `.nvmrc` | `engines.node`, `.nvmrc`, GitHub `setup-node` | None |
+| **Runtime & Rollback** | `runtime-verify`, `diagnose`, SHA-256 selective rollback | `mod git apply` | Manual `git` |
+| **IDE & AI Agent Workflow** | VS Code Workbench v2 + `Cmd+.` + `nexus mcp` + Claude CLI | Moderne CLI / AI integrations | None |
 
 ---
 
@@ -84,7 +135,7 @@ node dist/cli/index.js validate <serviceDir>
 node dist/cli/index.js report <serviceDir> --from 16 --to 24 --out /tmp/nexus-report --format full-html
 ```
 
-> **Guided Hop-by-Hop Alternative:** Use `node dist/cli/index.js upgrade --project <serviceDir>` to step through one Node major hop at a time in dry-run mode, or add `--apply --execute --commit` when ready to write, test, and commit locally (never pushes).
+> **Guided Hop-by-Hop Alternative:** Run `node dist/cli/index.js upgrade --project <serviceDir>` to walk one Node major hop at a time in dry-run mode, or add `--apply --execute --commit` when ready to write, test, and commit locally (never pushes).
 
 ---
 
@@ -92,8 +143,8 @@ node dist/cli/index.js report <serviceDir> --from 16 --to 24 --out /tmp/nexus-re
 
 Open the **NEXUS Migration** Activity Bar view to run the guided **7-step Migration Workbench** on any service (auto-discovers root or `pilot/*` / `services/*` / `packages/*` projects):
 
-1. **Scan & Detect** — Populates **Application Code**, **Config & Infra**, and **Tests** findings with inline squiggles and hover Knowledge Base cards.
-2. **Diagnose & Risk** — Auto-detects the source Node major from `package.json` (`engines.node`), `.nvmrc`, or `.node-version`, runs `nexus diagnose`, and populates the **Diagnostics & Risk** tree section (risk score, frameworks, dependency updates, recipe conflicts, approval gates).
+1. **Scan & Detect** — Populates **Application Code**, **Config & Infra**, and **Tests** findings with inline diagnostics and hover Knowledge Base cards.
+2. **Diagnose & Risk** — Auto-detects the source Node major from `package.json` (`engines.node`), `.nvmrc`, or `.node-version`, runs `nexus diagnose`, and populates the **Diagnostics & Risk** tree section (risk score, frameworks, dependency updates, conflicts, approval gates).
 3. **Generate Char. Tests** — Runs `nexus test-gen` into a temp directory.
 4. **Apply SAFE Rewrites** — Runs `nexus run --type-aware --write` across all 25 code recipes.
 5. **Run Tests on Node 24** — Opens a terminal configured with the Node 24 binary and runs `npm test`.
@@ -101,15 +152,15 @@ Open the **NEXUS Migration** Activity Bar view to run the guided **7-step Migrat
 7. **Open HTML Report** — Generates and opens `full-report.html`.
 
 **Editor Shortcuts:**
-- **`Cmd+.` (Quick Fix):** Offers deterministic inline fixes (including `new Buffer()`, `util.isError()`, `fs.rmdir()`, `fs.exists()`, `bytesRead`, `!module.parent` → `require.main === module`, and recipe fallback actions).
-- **`Cmd+Alt+A` (Ask AI Agent):** Sends structured finding context to VS Code Chat and/or a Claude CLI terminal (`nexus.aiTarget` setting).
+- **`Cmd+.` (Quick Fix):** Deterministic inline fixes (`new Buffer()`, `util.isError()`, `fs.rmdir()`, `fs.exists()`, `bytesRead`, `!module.parent` → `require.main === module`, plus recipe fallback actions).
+- **`Cmd+Alt+A` (Ask AI Agent):** Sends structured finding context to VS Code Chat and/or a Claude CLI terminal (`nexus.aiTarget`).
 - **`Cmd+Alt+N`:** Re-runs `NEXUS: Scan & Detect`.
 
 ---
 
 ### 3. AI Coding Agents (`nexus mcp`)
 
-Start the local stdio JSON-RPC 2.0 MCP server so Claude Code, VS Code Chat, or other MCP-compatible agents can query NEXUS read-only tools:
+Expose NEXUS read-only tools over stdio JSON-RPC 2.0 to Claude Code, VS Code Chat, or any MCP-compatible coding agent:
 
 ```bash
 node dist/cli/index.js mcp
@@ -119,7 +170,7 @@ node dist/cli/index.js mcp
 
 ### 4. Multi-Repo Fleet & Enterprise Control Plane
 
-For migrating dozens or hundreds of services safely:
+Coordinate migrations across dozens or hundreds of microservices in dependency order:
 
 ```bash
 # Discover repos, check shared-library compatibility & contracts, and plan rollout order
@@ -140,15 +191,18 @@ node dist/cli/index.js migrate-all --config nexus.config.yaml
 ## Safety Model
 
 - **Dry run by default:** `--write` requires a clean git working tree.
-- **Plan, then apply:** `nexus run --plan-out` + `nexus apply` refuses if `git HEAD`, tree state, file hashes, or recomputed edits changed.
-- **Post-edit verification & rollback:** Every written file is read back, range-checked, and re-parsed; failures restore the run automatically. Persistent SHA-256 rollback manifests live in `src/enterprise/rollback.ts`.
-- **Zero source leakage:** Findings, reports, audit logs, and plan files record file paths and line numbers, never source text or secrets.
-- **Sandbox-enforced recipes:** Automated tests verify that recipes and detect rules cannot write files, open network sockets, or spawn processes.
-- **Air-gapped LEAP support:** Dependency checks read offline LEAP catalog exports and `package-lock.json` without querying external registries or reading `.npmrc`.
+- **Hash-locked Plan & Apply:** `nexus run --plan-out` + `nexus apply` refuses if `git HEAD`, working tree state, file hashes, or recomputed edits changed.
+- **Read-back & Auto-Rollback:** Every written file is read back, range-checked, and re-parsed; failures restore the run automatically. Persistent SHA-256 rollback manifests live in `src/enterprise/rollback.ts`.
+- **Zero Source Leakage:** Findings, reports, audit logs, and plan files record file paths and line numbers — never source text or secrets.
+- **Sandbox-Enforced Purity:** Automated tests (`test/sandbox.test.ts`) enforce that recipes and detect rules cannot write files, open network sockets, or spawn processes.
+- **Offline LEAP Governance:** Dependency checks read offline LEAP catalog exports and `package-lock.json` without querying external registries or reading `.npmrc`.
 
 ---
 
 ## CLI Command Reference
+
+<details>
+<summary><strong>Click to expand all 30+ NEXUS CLI commands</strong></summary>
 
 | Command | What it does |
 |---|---|
@@ -183,9 +237,14 @@ node dist/cli/index.js migrate-all --config nexus.config.yaml
 | `mcp` | Starts the local stdio JSON-RPC 2.0 MCP server for AI coding agents. |
 | `selftest` / `explain <topic>` / `config validate <file>` | Verifies the NEXUS installation, explains rules/errors, and validates `nexus.config.yaml`. |
 
+</details>
+
 ---
 
-## Layout
+## Repository Layout
+
+<details>
+<summary><strong>Click to expand full directory structure & deeper docs</strong></summary>
 
 ```text
 src/api            Public programmatic API
@@ -219,11 +278,13 @@ test/              Vitest test suites and synthetic service fixtures
 fixtures/          Sample service fixture
 ```
 
-Deeper documents: [docs/SPEC.md](docs/SPEC.md), [docs/OPERATOR-GUIDE.md](docs/OPERATOR-GUIDE.md), [docs/PLAYBOOK.md](docs/PLAYBOOK.md), [docs/COMPETITIVE_CAPABILITY_ANALYSIS.md](docs/COMPETITIVE_CAPABILITY_ANALYSIS.md), [docs/FEATURE_PARITY_MATRIX.md](docs/FEATURE_PARITY_MATRIX.md), [docs/REPOSITORY_UPGRADE_TRACKER.md](docs/REPOSITORY_UPGRADE_TRACKER.md), [docs/REPOSITORY_AUDIT_REPORT.md](docs/REPOSITORY_AUDIT_REPORT.md), [AGENTS.md](AGENTS.md).
+Deeper documents: [docs/SPEC.md](docs/SPEC.md) · [docs/OPERATOR-GUIDE.md](docs/OPERATOR-GUIDE.md) · [docs/PLAYBOOK.md](docs/PLAYBOOK.md) · [docs/COMPETITIVE_CAPABILITY_ANALYSIS.md](docs/COMPETITIVE_CAPABILITY_ANALYSIS.md) · [docs/FEATURE_PARITY_MATRIX.md](docs/FEATURE_PARITY_MATRIX.md) · [docs/REPOSITORY_UPGRADE_TRACKER.md](docs/REPOSITORY_UPGRADE_TRACKER.md) · [docs/REPOSITORY_AUDIT_REPORT.md](docs/REPOSITORY_AUDIT_REPORT.md) · [AGENTS.md](AGENTS.md)
+
+</details>
 
 ---
 
-## Install and Check
+## Install & Quick Check
 
 ```bash
 npm ci
@@ -235,7 +296,7 @@ node dist/cli/index.js plan --from 14 --to 24
 node dist/cli/index.js run fixtures/sample-service --recipe nexus.util-is-array
 ```
 
-On a machine with no registry access: `npm run build && npm run bundle`, then follow [docs/VDI-GUIDE.md](docs/VDI-GUIDE.md).
+On an air-gapped machine with no registry access: `npm run build && npm run bundle`, then follow [docs/VDI-GUIDE.md](docs/VDI-GUIDE.md).
 
 ---
 
