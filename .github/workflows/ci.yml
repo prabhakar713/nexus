@@ -1,5 +1,7 @@
 name: ci
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   verify:
     strategy:
@@ -16,5 +18,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - run: npm run verify
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm run typecheck
       - run: npm run verify:docs
+      - run: npm test

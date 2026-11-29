@@ -1,16 +1,18 @@
 # Troubleshooting Guide
 
-## Common Issues
-1. **`EPERM 127.0.0.1` in HTTP tests (`server.ts`, `replay-template.test.ts`):**
-   - **Cause:** Restricted sandbox blocks loopback socket binding/connections.
-   - **Fix:** Run Vitest with loopback networking permitted.
-2. **Recipe purity failure in `test/sandbox.test.ts`:**
-   - **Cause:** A module under `src/recipes/` imported `fs`, `http`, `process`, or `Date`.
-   - **Fix:** Keep `src/recipes/` pure functions of source text; inject timestamps or move I/O to `src/control-plane/` or `src/core/`.
-3. **`TS1294` (`erasableSyntaxOnly`) lint warning in TypeScript:**
-   - **Cause:** Constructor parameter properties (`constructor(private readonly x: string)`).
-   - **Fix:** Declare fields explicitly and assign inside the constructor body.
-4. **Refused `--write` (`NX-E606` or dirty Git working tree):**
-   - **Fix:** Commit or stash changes first so rollback manifests remain clean, or pass `--force` only on disposable test fixtures.
+## Common Issues & Recovery
 
-See [FAQ](../FAQ.md) and [Extended Troubleshooting](../TROUBLESHOOTING.md).
+- **`Refusing: --write requires a clean git working tree`**
+  - **Cause:** Uncommitted or untracked files exist in the target repository.
+  - **Fix:** Commit or stash your changes (`git status`), then re-run `nexus run ... --write`.
+- **Error exit codes**
+  - `0`: Clean / passed.
+  - `1`: Compatibility findings or failed validation check.
+  - `2`: Usage error, invalid option, or refused write (no files modified).
+- **`unknown option '--json'` on `nexus scan`**
+  - **Cause:** `nexus scan` prints JSON by default and does not take `--json`.
+  - **Fix:** Omit `--json` when running `nexus scan <dir>`.
+- **Browser Extension shows `401` / `403` on Portfolio endpoints**
+  - **Fix:** Configure your HMAC Bearer token and `Org ID (x-nexus-org)` in the extension Options page (`options.html`) or Web Dashboard context bar.
+- **Need to undo a `--write` migration**
+  - **Fix:** Run `nexus rollback <dir>` or `git checkout -- .` (if committed prior to running).

@@ -36,9 +36,15 @@ import {
 import { DurableJobQueue } from '../control-plane/job-queue.js';
 import { WorkerPool } from '../control-plane/worker-pool.js';
 import { exploreMigrationCoverage } from '../intelligence/coverage-explorer.js';
-import { createDefaultCompatibilityGraph } from '../intelligence/compat-graph.js';
+import { CompatibilityKnowledgeGraph, createDefaultCompatibilityGraph } from '../intelligence/compat-graph.js';
 import { runCompatibilityMonitor } from '../intelligence/compat-monitor.js';
+import { evaluateKnowledgeFreshness } from '../intelligence/freshness.js';
+import { CompatibilityWatchlistStore } from '../intelligence/watchlist.js';
+import { FailureIntelligenceStore } from '../intelligence/failure-intelligence.js';
+import { evaluateRecipeHealth } from '../intelligence/recipe-health.js';
 import { ReleaseIntelligenceCollector } from '../intelligence/release-collector.js';
+import { RecipeGovernanceRegistry } from '../recipes/governance.js';
+import { FileSystemRecipeGovernanceStore } from '../control-plane/recipe-governance-store.js';
 import { PluginManager } from '../plugins/manager.js';
 import { PortfolioCatalog } from '../portfolio/catalog.js';
 import { prioritizePortfolio } from '../portfolio/prioritizer.js';
@@ -166,7 +172,11 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
   const resolvedPool = opts.workerPool ?? new WorkerPool(30_000, opts.stateDir ? path.join(opts.stateDir, 'workers.json') : undefined);
   const resolvedPortfolio = opts.portfolioCatalog ?? (opts.stateDir ? new PortfolioCatalog(path.join(opts.stateDir, 'portfolio.json')) : new PortfolioCatalog());
   const resolvedProgress = opts.progressTracker ?? new PortfolioProgressTracker(opts.stateDir ? path.join(opts.stateDir, 'portfolio-progress.json') : undefined);
-  const resolvedCollector = opts.stateDir ? new ReleaseIntelligenceCollector(path.join(opts.stateDir, 'release-collector.json')) : undefined;
+  const resolvedCollector = new ReleaseIntelligenceCollector(opts.stateDir ? path.join(opts.stateDir, 'release-collector.json') : undefined);
+  const resolvedGraph = opts.stateDir ? new CompatibilityKnowledgeGraph(path.join(opts.stateDir, 'compat-graph.json')) : createDefaultCompatibilityGraph();
+  const resolvedWatchlist = new CompatibilityWatchlistStore(opts.stateDir ? path.join(opts.stateDir, 'watchlist.json') : undefined);
+  const resolvedFailures = new FailureIntelligenceStore(opts.stateDir ? path.join(opts.stateDir, 'failure-intel.json') : undefined);
+  const resolvedRecipeGov = new RecipeGovernanceRegistry(opts.stateDir ? new FileSystemRecipeGovernanceStore(path.join(opts.stateDir, 'recipe-governance.json')) : undefined);
   const resolvedAiConfig = resolveAiProviderConfig(opts.aiProvider);
 
   const server = http.createServer(async (req, res) => {
@@ -261,6 +271,10 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
             '/api/copilot': { post: { summary: 'Ask evidence-grounded AI Migration Copilot' } },
             '/api/coverage': { get: { summary: 'Explore automated, partial, manual, and unsupported migration coverage' } },
             '/api/monitor/check': { post: { summary: 'Evaluate upstream release snapshot against compatibility knowledge graph' } },
+            '/api/intelligence/freshness': { get: { summary: 'Evaluate knowledge freshness and staleness states' } },
+            '/api/intelligence/watchlist': { get: { summary: 'Evaluate compatibility watchlists with deduplicated alerts' }, post: { summary: 'Register or update a monitored application watchlist entry' } },
+            '/api/intelligence/failures': { get: { summary: 'List sanitized migration failure intelligence records' }, post: { summary: 'Record and classify a sanitized migration failure' } },
+            '/api/intelligence/recipe-health': { get: { summary: 'Inspect recipe governance health and quality metrics' } },
             '/api/campaigns': { get: { summary: 'List migration campaigns and fleet metrics' }, post: { summary: 'Create a new migration campaign' } },
             '/api/jobs/enqueue': { post: { summary: 'Enqueue a migration job into the durable job queue' } },
             '/api/workers': { get: { summary: 'Inspect worker pool and durable job queue utilization' } },
@@ -380,8 +394,80 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
         authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
         const body = await readJsonBody(req);
         const records = Array.isArray(body.records) ? body.records : [];
-        const report = runCompatibilityMonitor(records, createDefaultCompatibilityGraph(), resolvedCollector);
+        const report = runCompatibilityMonitor(records, resolvedGraph, resolvedCollector);
         sendJson(res, 200, report);
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/intelligence/freshness') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        sendJson(res, 200, evaluateKnowledgeFreshness(resolvedCollector, resolvedGraph));
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/intelligence/watchlist') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const orgId = typeof req.headers['x-nexus-org'] === 'string' ? req.headers['x-nexus-org'] : undefined;
+        sendJson(res, 200, {
+          entries: resolvedWatchlist.list(orgId),
+          evaluations: resolvedWatchlist.evaluateAll(resolvedGraph, resolvedCollector, orgId),
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/intelligence/watchlist') {
+        authorizeIfConfigured(req, opts.authSecret, 'register-repo');
+        const body = await readJsonBody(req);
+        if (typeof body.appId !== 'string' || !body.appId || typeof body.orgId !== 'string' || !body.orgId) {
+          sendJson(res, 400, { error: 'Missing required "appId" and "orgId" strings.' });
+          return;
+        }
+        const entry = resolvedWatchlist.upsert({
+          appId: body.appId,
+          orgId: body.orgId,
+          currentNodeMajor: typeof body.currentNodeMajor === 'number' ? body.currentNodeMajor : 18,
+          targetNodeMajor: typeof body.targetNodeMajor === 'number' ? body.targetNodeMajor : 24,
+          frameworks: Array.isArray(body.frameworks) ? body.frameworks.map(String) : [],
+          dependencies: Array.isArray(body.dependencies) ? body.dependencies.map(String) : [],
+          nativeAddons: Array.isArray(body.nativeAddons) ? body.nativeAddons.map(String) : [],
+        });
+        emitEvent('intelligence.watchlist', { appId: entry.appId, orgId: entry.orgId });
+        sendJson(res, 201, entry);
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/intelligence/failures') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        sendJson(res, 200, {
+          countsByCategory: resolvedFailures.summarizeByCategory(),
+          records: resolvedFailures.list(),
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/intelligence/failures') {
+        authorizeIfConfigured(req, opts.authSecret, 'register-repo');
+        const body = await readJsonBody(req);
+        if (typeof body.id !== 'string' || !body.id || typeof body.message !== 'string' || !body.message) {
+          sendJson(res, 400, { error: 'Missing required "id" and "message" strings.' });
+          return;
+        }
+        const record = resolvedFailures.recordFailure({
+          id: body.id,
+          message: body.message,
+          recipeId: typeof body.recipeId === 'string' ? body.recipeId : undefined,
+          kbId: typeof body.kbId === 'string' ? body.kbId : undefined,
+          nodeMajor: typeof body.nodeMajor === 'number' ? body.nodeMajor : 24,
+        });
+        emitEvent('intelligence.failure', { id: record.id, category: record.category });
+        sendJson(res, 201, record);
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/intelligence/recipe-health') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const freshness = evaluateKnowledgeFreshness(resolvedCollector, resolvedGraph);
+        sendJson(res, 200, evaluateRecipeHealth(resolvedRecipeGov, freshness, resolvedFailures));
         return;
       }
 

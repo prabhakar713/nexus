@@ -1,0 +1,14 @@
+{
+  "name": "pilot-profile-d-monorepo",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test apps/orders-api/test/orders.test.js"
+  }
+}

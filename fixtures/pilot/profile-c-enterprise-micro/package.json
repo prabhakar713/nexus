@@ -1,0 +1,16 @@
+{
+  "name": "pilot-profile-c-enterprise-micro",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/service.test.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "pg": "^8.11.0",
+    "kafkajs": "^2.2.4"
+  }
+}

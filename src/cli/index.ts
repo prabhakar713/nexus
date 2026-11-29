@@ -150,6 +150,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   });
 
   withAudit(program.command('scan <projectDir>').description('Scan a project (read-only) and report its configuration'))
+    .option('--json', 'emit JSON output (default)')
     .action(async (projectDir: string) => {
       assertProjectDir(projectDir);
       const report = await scanProject(projectDir);

@@ -1,44 +1,33 @@
 name: release
 on:
+  workflow_dispatch:
   push:
     tags:
-      - 'v*.*.*'
-  workflow_dispatch:
-    inputs:
-      dry_run:
-        description: 'Run verification and npm pack --dry-run without publishing'
-        required: false
-        default: 'true'
-        type: string
-
+      - 'v*'
 permissions:
-  contents: write
+  contents: read
   id-token: write
-
 jobs:
-  publish:
+  release-candidate:
     runs-on: ubuntu-latest
+    environment: production-release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
-      - run: npm run verify
-      - run: npm pack --dry-run
-      - name: Verify package version matches tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - run: npm ci --ignore-scripts
+      - run: npm run release:gate
+      - run: npm test
+      - name: Generate Release SBOM & Checksums
         run: |
-          TAG_VER="${GITHUB_REF#refs/tags/v}"
-          PKG_VER="$(node -p "require('./package.json').version")"
-          test "$TAG_VER" = "$PKG_VER"
-      - name: Publish to npm with OIDC provenance
-        if: ${{ github.event_name == 'push' || inputs.dry_run == 'false' }}
-        run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+          mkdir -p release-artifacts
+          node dist/cli/index.js sbom . --out release-artifacts/sbom-cyclonedx.json
+          npm pack --pack-destination release-artifacts
+          sha256sum release-artifacts/* > release-artifacts/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
         with:
-          generate_release_notes: true
+          name: nexus-release-artifacts
+          path: release-artifacts/
+          retention-days: 30

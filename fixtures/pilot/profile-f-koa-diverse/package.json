@@ -1,0 +1,14 @@
+{
+  "name": "pilot-profile-f-koa-diverse",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/koa.test.js"
+  },
+  "dependencies": {
+    "koa": "^2.15.0"
+  }
+}

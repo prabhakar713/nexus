@@ -188,6 +188,10 @@ export function renderDashboardHtml(): string {
         <button type="button" class="primary" onclick="runGet('/api/workers', 'ops')">Workers &amp; Queue</button>
         <button type="button" id="runCoverageBtn">Coverage Explorer</button>
         <button type="button" onclick="runGet('/api/plugins', 'ops')">Plugins</button>
+        <button type="button" onclick="runGet('/api/intelligence/freshness', 'ops')">Knowledge Freshness</button>
+        <button type="button" onclick="runGet('/api/intelligence/watchlist', 'ops')">Watchlists</button>
+        <button type="button" onclick="runGet('/api/intelligence/failures', 'ops')">Failure Intel</button>
+        <button type="button" onclick="runGet('/api/intelligence/recipe-health', 'ops')">Recipe Health</button>
         <input id="covFramework" type="text" placeholder="Framework (optional)" style="width:160px;" />
         <select id="covRisk">
           <option value="">Any risk</option>

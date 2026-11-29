@@ -5,6 +5,16 @@ All notable changes to `enbd-nexus` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-11-29
+
+### Added
+- **Continuous Ecosystem Intelligence (`src/intelligence/`, `src/api/`)**: Added Knowledge Freshness & Staleness Engine (`freshness.ts`), Compatibility Watchlists with SHA-256 alert deduplication (`watchlist.ts`), 12-category secret-redacted Migration Failure Intelligence (`failure-intelligence.ts`), Recipe Health Monitor (`recipe-health.ts`), `/api/intelligence/{freshness,watchlist,failures,recipe-health}` endpoints, and Web Dashboard controls.
+- **Release Engineering & Quality Gates (`scripts/release-gate.mjs`, `.github/workflows/`)**: Added `npm run release:gate` (build, typecheck, `verify:docs`, `npm pack` hygiene, SHA-256 checksums, clean consumer CLI & ESM smoke tests), hardened `ci.yml`, and added tag/dispatch-gated `release.yml`.
+- **Pilot Fixtures & Governance Docs (`fixtures/pilot/`, `docs/pilot/`, `docs/release/`, `docs/evolution/`)**: Added 6 sanitized pilot fixtures (`Profiles A–F`), onboarding guides, and full pilot/release/evolution documentation.
+
+### Fixed
+- **`PLT-01` CLI Consistency (`src/cli/index.ts`)**: Added `--json` flag support to `nexus scan <projectDir>`.
+
 ## [1.1.1] - 2026-11-29
 
 ### Documentation

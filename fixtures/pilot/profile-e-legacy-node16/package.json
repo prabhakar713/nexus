@@ -1,0 +1,14 @@
+{
+  "name": "pilot-profile-e-legacy-node16",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/legacy.test.js"
+  },
+  "dependencies": {
+    "request": "^2.88.2"
+  }
+}

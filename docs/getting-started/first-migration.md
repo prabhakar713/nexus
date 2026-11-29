@@ -1,28 +1,34 @@
 # Your First End-to-End Migration
 
-This walkthrough uses a temporary Node.js project so you can test detection, planning, dry-run, write, validation, and rollback safely.
+Follow these steps on a clean git branch (`git checkout -b chore/node24-upgrade`).
 
-```bash
-# 1. Create a sample Node 18 service
-mkdir -p /tmp/my-node18-svc && cd /tmp/my-node18-svc
-git init -q
-npm init -y >/dev/null
-printf "const util = require('util');\nmodule.exports = (x) => util.isArray(x);\n" > index.js
-git add . && git commit -qm "init"
-
-# 2. Scan & detect compatibility issues (exit 1 when findings exist)
-node /path/to/nexus/dist/cli/index.js compat scan . --from 18 --to 24
-
-# 3. Generate a multi-hop upgrade plan
-node /path/to/nexus/dist/cli/index.js plan --project . --from 18 --to 24
-
-# 4. Preview changes without modifying disk (dry-run)
-node /path/to/nexus/dist/cli/index.js run . --recipe nexus.util-is-array
-
-# 5. Apply SAFE rewrites (requires clean git tree or --force)
-node /path/to/nexus/dist/cli/index.js run . --recipe nexus.util-is-array --write
-
-# 6. Verify transformed file works on Node 24
-node -e "const fn = require('./index.js'); if (!fn([1,2])) process.exit(1);"
-```
-If you need to revert, use `git checkout -- .` or `nexus rollback --manifest <journalPath>`.
+1. **Discover & Diagnose:**
+   ```bash
+   nexus scan ./my-service
+   nexus detect ./my-service
+   nexus diagnose ./my-service --from 18 --to 24
+   ```
+2. **Plan Upgrades & Dependencies:**
+   ```bash
+   nexus plan --project ./my-service
+   nexus deps-plan ./my-service --from 18 --to 24
+   ```
+3. **Preview & Dry-Run:**
+   ```bash
+   nexus preview ./my-service --from 18 --to 24
+   nexus run ./my-service --from 18 --to 24 --type-aware
+   ```
+4. **Apply `SAFE` Rewrites & Review `REVIEW` Sites:**
+   ```bash
+   nexus run ./my-service --from 18 --to 24 --type-aware --write
+   nexus suggest --project ./my-service
+   ```
+5. **Validate & Report:**
+   ```bash
+   nexus validate ./my-service
+   nexus report ./my-service --from 18 --to 24 --out /tmp/nexus-report --format full-html
+   ```
+6. **Rollback if Needed:**
+   ```bash
+   nexus rollback ./my-service
+   ```

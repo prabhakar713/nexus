@@ -177,6 +177,10 @@ export class RecipeGovernanceRegistry {
     return [...this.items.values()].filter((r) => r.stage === stage);
   }
 
+  listAll(): GovernedRecipeProposal[] {
+    return [...this.items.values()];
+  }
+
   private getOrThrow(id: string): GovernedRecipeProposal {
     const rec = this.items.get(id);
     if (!rec) throw new Error(`Governed recipe proposal "${id}" not found.`);
