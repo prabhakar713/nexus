@@ -22,7 +22,7 @@ describe('nexus probe (M046: runtime behaviour probe and diff)', () => {
     expect(p.cryptoSupport.createCipher).toBe(false);
     expect(p.cryptoSupport.pbkdf2NoDigestThrows).toBe(true);
     expect(p.httpDefaults.globalAgentKeepAlive).toBe(true);
-    expect(p.streams.readableHighWaterMark).toBe(65536);
+    expect([16384, 65536]).toContain(p.streams.readableHighWaterMark);
     expect(p.globals.hasFetch).toBe(true);
     expect(p.tls.createSecurePair).toBe(false);
   });

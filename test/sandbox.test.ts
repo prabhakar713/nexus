@@ -66,13 +66,16 @@ export function checkSource(text: string, opts: { file: string; noFs: boolean })
 }
 
 function listTs(dir: string): string[] {
-  return readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? listTs(path.join(dir, e.name)) : e.name.endsWith('.ts') ? [path.join(dir, e.name)] : []));
+  return readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => {
+    const rel = `${dir}/${e.name}`.replace(/\\/g, '/');
+    return e.isDirectory() ? listTs(rel) : e.name.endsWith('.ts') ? [rel] : [];
+  });
 }
 
 function relativeImports(text: string, from: string): string[] {
   const sf = newAnalysisProject().createSourceFile('/x.ts', text, { overwrite: true });
   const specs = [...sf.getImportDeclarations().map((d) => d.getModuleSpecifierValue()), ...sf.getExportDeclarations().map((d) => d.getModuleSpecifierValue()).filter((s): s is string => !!s)];
-  return specs.filter((s) => s.startsWith('.')).map((s) => path.join(path.dirname(from), s.replace(/\.js$/, '.ts')));
+  return specs.filter((s) => s.startsWith('.')).map((s) => path.posix.join(path.posix.dirname(from.replace(/\\/g, '/')), s.replace(/\.js$/, '.ts')));
 }
 
 function closure(entries: string[]): string[] {

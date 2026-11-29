@@ -62,7 +62,7 @@ describe('runRecipes', () => {
     expect(r.patch).toContain('Array.isArray');
     expect(readFileSync(path.join(d, 'src/a.js'), 'utf8')).toBe(src);
     expect(readFileSync(patchFile, 'utf8')).toBe(r.patch);
-    execFileSync('git', ['-C', d, 'apply', patchFile], { encoding: 'utf8' });
+    execFileSync('git', ['-C', d, '-c', 'core.autocrlf=false', 'apply', patchFile], { encoding: 'utf8' });
     expect(readFileSync(path.join(d, 'src/a.js'), 'utf8')).toBe(fixed);
     expect(readFileSync(path.join(d, 'src/note.js'), 'utf8')).toBe(note);
   });

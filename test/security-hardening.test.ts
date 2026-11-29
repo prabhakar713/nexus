@@ -3,6 +3,7 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, r
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
 import { main } from '../src/cli/index.js';
 import { capture, ensureCommitIdentity, makeRepo } from './helpers.js';
@@ -41,7 +42,7 @@ function gitSetup(dir: string, ...args: string[]): void {
 }
 
 function hookCheck(file: string, cmd: string): string | null {
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', 'import { check } from ' + JSON.stringify(file) + '; const why = check(process.env.NX_CMD); process.stdout.write(why ? "BLOCK" : "ALLOW"); process.exit(0);'], { encoding: 'utf8', env: { ...process.env, NX_CMD: cmd } });
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', 'import { check } from ' + JSON.stringify(pathToFileURL(file).href) + '; const why = check(process.env.NX_CMD); process.stdout.write(why ? "BLOCK" : "ALLOW"); process.exit(0);'], { encoding: 'utf8', env: { ...process.env, NX_CMD: cmd } });
   if (r.status !== 0) throw new Error(r.stderr || 'hook check failed');
   return r.stdout === 'ALLOW' ? null : 'blocked';
 }

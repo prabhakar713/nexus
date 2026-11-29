@@ -74,7 +74,7 @@ describe('interactive HTML & compare reports', () => {
     const html = renderFullHtml(makeReport());
     expect(html).toContain("connect-src 'none'");
     expect(html).toContain('MIG-001');
-    expect(html).toContain('vscode://file/tmp/payments-api/src/app.js:10');
+    expect(html).toMatch(/vscode:\/\/file\/(.*\/)?tmp\/payments-api\/src\/app\.js:10/);
     expect(html).toContain('Download CSV');
   });
 

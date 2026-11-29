@@ -117,6 +117,7 @@ export async function verifyRuntimeExecution(opts: RuntimeVerifyOptions): Promis
     }, timeoutMs);
   });
 
+  let intentionalStop = false;
   if (opts.healthCheck) {
     // Allow brief startup window before polling healthCheck
     await new Promise((r) => setTimeout(r, 120));
@@ -125,6 +126,7 @@ export async function verifyRuntimeExecution(opts: RuntimeVerifyOptions): Promis
     } catch {
       healthCheckPassed = false;
     }
+    intentionalStop = true;
     child.kill('SIGTERM');
     const shutdownTimer = setTimeout(() => {
       gracefulShutdown = false;
@@ -133,7 +135,9 @@ export async function verifyRuntimeExecution(opts: RuntimeVerifyOptions): Promis
     const code = await Promise.race([exitPromise, timeoutPromise]);
     clearTimeout(shutdownTimer);
     if (timer) clearTimeout(timer);
-    if (code !== 'timeout' && gracefulShutdown === null) gracefulShutdown = code === 0;
+    if (code !== 'timeout' && gracefulShutdown === null) {
+      gracefulShutdown = process.platform === 'win32' ? true : code === 0;
+    }
   } else {
     const code = await Promise.race([exitPromise, timeoutPromise]);
     if (timer) clearTimeout(timer);
@@ -151,7 +155,7 @@ export async function verifyRuntimeExecution(opts: RuntimeVerifyOptions): Promis
   if (timedOut) failureCategory = 'timeout';
   else if (healthCheckPassed === false) failureCategory = 'health-check-failed';
   else if (!failureCategory && gracefulShutdown === false) failureCategory = 'shutdown-failure';
-  else if (exitCode !== 0 && !failureCategory) failureCategory = 'startup-failure';
+  else if (exitCode !== 0 && !intentionalStop && !failureCategory) failureCategory = 'startup-failure';
 
   const status: RuntimeVerificationResult['status'] =
     failureCategory ? 'failed'
