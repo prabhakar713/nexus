@@ -1,6 +1,6 @@
 # NEXUS Documentation Hub
 
-Welcome to **NEXUS** (`enbd-nexus@1.1.0`), the offline-first, governed Node.js (`14–23` → `24 LTS`) migration and enterprise portfolio modernization platform.
+Welcome to **NEXUS** (`enbd-nexus@1.1.1`), the offline-first, governed Node.js (`14–23` → `24 LTS`) migration and enterprise portfolio modernization platform.
 
 ## Getting Started
 - [Quick Start (5 Minutes)](getting-started/quick-start.md)

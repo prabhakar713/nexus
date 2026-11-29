@@ -124,6 +124,20 @@ nexus serve --state-dir .nexus-control-plane
 ```
 
 > Or run without installing via `npx enbd-nexus <command>` (or `node dist/cli/index.js <command>` when running from a source checkout).
+>
+> **Developer Guarantees:** Every command is **read-only / dry-run by default**—no file is ever modified unless you explicitly pass `--write`, and `--write` requires a clean git working tree. Reports and evidence are written outside your repo.
+
+**Common Day-1 Developer Tasks:**
+```bash
+# Audit security & banking/TLS/crypto risks before upgrading
+nexus audit-security ./my-service
+
+# Explain any rule or error code (e.g. NX-R001 or MIG-001)
+nexus explain NX-R001
+
+# Undo the last --write run using its SHA-256 rollback manifest
+nexus rollback ./my-service
+```
 
 ### 1. Full Single-Service Migration Workflow (CLI)
 

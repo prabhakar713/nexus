@@ -5,6 +5,11 @@ All notable changes to `enbd-nexus` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-11-29
+
+### Documentation
+- **Developer-First Quick Start (`README.md`, `docs/index.md`)**: Updated `README.md` with direct `nexus` CLI quickstart (including `nexus serve` Web Dashboard and day-1 developer tasks), corrected `199 / 199` test counts (`4,100` passing), updated MV3 Browser Extension status, and removed duplicated VS Code workflow bullets.
+
 ## [1.1.0] - 2026-11-29
 
 ### Added
