@@ -180,7 +180,7 @@ nexus report <serviceDir> --from 16 --to 24 --out /tmp/nexus-report --format ful
 
 ### 2. VS Code Extension (`vscode-extension/`)
 
-Open the **NEXUS Migration** Activity Bar view to run the guided **7-step Migration Workbench** on any service (auto-discovers root or `pilot/*` / `services/*` / `packages/*` projects):
+Install locally with `code --install-extension vscode-extension/nexus-migration-vscode-1.0.0.vsix`, then open the **NEXUS Migration** Activity Bar view to run the guided **8-step Migration Workbench** on any service (auto-discovers root or `pilot/*` / `services/*` / `packages/*` projects):
 
 1. **Scan & Detect** — Populates **Application Code**, **Config & Infra**, and **Tests** findings with inline diagnostics and hover Knowledge Base cards.
 2. **Diagnose & Risk** — Auto-detects the source Node major from `package.json` (`engines.node`), `.nvmrc`, or `.node-version`, runs `nexus diagnose`, and populates the **Diagnostics & Risk** tree section (risk score, frameworks, dependency updates, conflicts, approval gates).
@@ -202,11 +202,36 @@ Also includes **Build Upgrade Plan** (`nexus.plan`) and **Preview Dry-Run** (`ne
 
 ### 3. AI Coding Agents (`nexus mcp`)
 
-Expose NEXUS read-only tools over stdio JSON-RPC 2.0 to Claude Code, VS Code Chat, or any MCP-compatible coding agent:
+Expose NEXUS read-only tools over stdio JSON-RPC 2.0 to Claude Code, Cursor, VS Code Chat, or any MCP-compatible coding agent:
 
 ```bash
-node dist/cli/index.js mcp
+nexus mcp
 ```
+
+Add to `.mcp.json` or Claude/Cursor MCP settings:
+```json
+{
+  "mcpServers": {
+    "nexus": { "command": "npx", "args": ["-y", "enbd-nexus", "mcp"] }
+  }
+}
+```
+
+### 3b. Web Dashboard, HTTP Control-Plane & Browser Extension
+
+Start the local operations console and REST/SSE API:
+
+```bash
+# Local (no auth)
+nexus serve --state-dir .nexus-control-plane
+
+# Protected with HMAC Bearer auth
+NEXUS_AUTH_SECRET="your-32-char-secret" nexus serve --auth-env NEXUS_AUTH_SECRET --state-dir .nexus-control-plane
+```
+
+Open `http://127.0.0.1:4310/` for the **6-tab Web Dashboard** (**Overview**, **Service Analysis**, **AI Copilot**, **Portfolio & Campaigns**, **Workers/Coverage/Plugins**, **Raw JSON**) with live `/api/events` SSE updates.
+
+- **Chrome / Edge MV3 Extension:** Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `browser-extension/` (connects to `http://127.0.0.1:4310`).
 
 ---
 
@@ -288,16 +313,16 @@ Coordinate migrations across dozens or hundreds of microservices in dependency o
 
 ```bash
 # Discover repos, check shared-library compatibility & contracts, and plan rollout order
-node dist/cli/index.js org init --root <workspaceRoot>
-node dist/cli/index.js org plan
+nexus org init --root <workspaceRoot>
+nexus org plan
 
 # Coordinate campaigns, waves, approvals, and fleet metrics
-node dist/cli/index.js campaign status <campaignId>
-node dist/cli/index.js fleet-metrics
+nexus campaign status <campaignId>
+nexus fleet-metrics
 
 # Sequential single-slot fleet ledger or batch evidence collection
-node dist/cli/index.js fleet status
-node dist/cli/index.js migrate-all --config nexus.config.yaml
+nexus fleet status
+nexus migrate-all --config nexus.config.yaml
 ```
 
 ---
