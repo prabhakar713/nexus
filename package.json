@@ -1,6 +1,6 @@
 {
   "name": "enbd-nexus",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "NEXUS: governed Node.js migration engine (scanner, knowledge base, detect rules, tested recipes)",
   "repository": {
     "type": "git",
@@ -20,6 +20,8 @@
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "bundle": "node scripts/make-portable.mjs",
     "package:vscode": "npm run build && node scripts/package-extension.mjs",
+    "prepack": "node scripts/npm-readme.mjs prepare",
+    "postpack": "node scripts/npm-readme.mjs restore",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
