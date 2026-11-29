@@ -205,6 +205,7 @@ describe('stage 6: apply (prompt, --yes, no terminal)', () => {
   it('a failed write that was rolled back: status error, exit 2, verdict RED (R4)', async () => {
     const r = await upgrade({ project: dirty(), out: tmp('nxu-ev-'), ...A, ...apply, json: true }, {
       provider: docker(22, 24),
+      validate: fakeValidate(() => ({})),
       applyPlan: async () => ({ rolledBack: true, errors: [{ file: 'a.js', message: 'check failed' }], changed: [], totalEdits: 0 }) as never,
     });
     expect(r.exit).toBe(2);
