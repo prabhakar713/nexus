@@ -56,9 +56,18 @@ export function loadProjectConfig(dir: string): LoadedProjectConfig {
   for (const name of JSON_CONFIG_NAMES) {
     const candidate = path.join(absDir, name);
     if (!existsSync(candidate)) continue;
-    const raw = JSON.parse(readFileSync(candidate, 'utf8')) as unknown;
-    const parsed = ProjectConfigSchema.parse(raw);
-    return { file: candidate, config: parsed };
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(candidate, 'utf8')) as unknown;
+    } catch (e) {
+      throw new Error(`Invalid JSON in configuration file ${candidate}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    try {
+      const parsed = ProjectConfigSchema.parse(raw);
+      return { file: candidate, config: parsed };
+    } catch (e) {
+      throw new Error(`Invalid configuration in ${candidate}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
   return {
     file: null,
@@ -78,12 +87,25 @@ export async function loadProjectConfigAsync(dir: string, explicitConfigPath?: s
   for (const candidate of candidates) {
     if (!existsSync(candidate)) continue;
     if (candidate.endsWith('.json')) {
-      const raw = JSON.parse(readFileSync(candidate, 'utf8')) as unknown;
-      return { file: candidate, config: ProjectConfigSchema.parse(raw) };
+      let raw: unknown;
+      try {
+        raw = JSON.parse(readFileSync(candidate, 'utf8')) as unknown;
+      } catch (e) {
+        throw new Error(`Invalid JSON in configuration file ${candidate}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      try {
+        return { file: candidate, config: ProjectConfigSchema.parse(raw) };
+      } catch (e) {
+        throw new Error(`Invalid configuration in ${candidate}: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
     const mod = (await import(pathToFileURL(candidate).href)) as { default?: unknown };
     const raw = mod.default ?? mod;
-    return { file: candidate, config: ProjectConfigSchema.parse(raw) };
+    try {
+      return { file: candidate, config: ProjectConfigSchema.parse(raw) };
+    } catch (e) {
+      throw new Error(`Invalid configuration in ${candidate}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
   if (explicitConfigPath) {
     throw new Error(`Configuration file not found: ${path.resolve(absDir, explicitConfigPath)}`);

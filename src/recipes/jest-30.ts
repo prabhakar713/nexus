@@ -43,8 +43,16 @@ export function analyseJestUpgrade(sf: SourceFile): Site[] {
     }
 
     // 2. expect(...).toThrowError(...) -> expect(...).toThrow(...)
-    if (method === 'toThrowError' && Node.isCallExpression(obj)) {
-      const innerCallee = obj.getExpression();
+    // Also handles expect(...).not.toThrowError(), .resolves.toThrowError(), .rejects.toThrowError()
+    if (method === 'toThrowError') {
+      // Unwrap modifier chains: .not / .resolves / .rejects between expect() and .toThrowError()
+      const MODIFIERS = new Set(['not', 'resolves', 'rejects']);
+      let baseExpr: Node = obj;
+      while (Node.isPropertyAccessExpression(baseExpr) && MODIFIERS.has(baseExpr.getName())) {
+        baseExpr = baseExpr.getExpression();
+      }
+      if (!Node.isCallExpression(baseExpr)) return;
+      const innerCallee = baseExpr.getExpression();
       if (!Node.isIdentifier(innerCallee) || innerCallee.getText() !== 'expect') return;
       if (!isGlobalOrJestImport(innerCallee, '@jest/globals')) return;
       const nameNode = callee.getNameNode();

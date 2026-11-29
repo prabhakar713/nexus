@@ -81,7 +81,7 @@ export function buildDependencyGraph(dir: string): DependencyGraphReport {
     lock = null;
   }
 
-  const rawLock = readRawJson(path.join(absDir, 'package-lock.json'));
+  const rawLock = lock?.lockfileName === 'package-lock.json' ? readRawJson(path.join(absDir, 'package-lock.json')) : null;
   const rawPackages = (rawLock?.packages as Record<string, Record<string, unknown>> | undefined) ?? {};
   const rawV1Deps = (rawLock?.dependencies as Record<string, Record<string, unknown>> | undefined) ?? {};
 

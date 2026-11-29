@@ -37,6 +37,15 @@ export function analyseUrlParse(sf: SourceFile): Site[] {
 
     const args = n.getArguments();
     if (args.length === 1 && isAbsoluteHttpLiteral(args[0]!) !== null) {
+      // DEEP-06: If the result is immediately property-accessed with a legacy url.parse-only
+      // property (e.g. .query, .path, .auth, .slashes), new URL() won't have that property.
+      // Report as REVIEW instead of SAFE so the developer can migrate manually.
+      const LEGACY_URL_PROPS = new Set(['query', 'path', 'auth', 'slashes']);
+      const parent = n.getParent();
+      if (parent && Node.isPropertyAccessExpression(parent) && LEGACY_URL_PROPS.has(parent.getName())) {
+        b.left('REVIEW', `url-parse-legacy-property: url.parse() result accesses .${parent.getName()} which does not exist on new URL(); migrate manually.`, n);
+        return;
+      }
       b.safe('url-parse-to-whatwg', [
         { start: n.getStart(), end: n.getEnd(), text: `new URL(${args[0]!.getText()})` },
       ]);

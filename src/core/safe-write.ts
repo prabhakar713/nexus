@@ -11,6 +11,7 @@ import path from 'node:path';
 export function writeAtomic(abs: string, data: Buffer | string): void {
   if (lstatSync(abs).isSymbolicLink()) throw new Error('refusing to write through a symbolic link');
   const mode = statSync(abs).mode & 0o7777;
+  if ((mode & 0o200) === 0) throw new Error(`refusing to overwrite read-only file: ${abs}`);
   const bytes = typeof data === 'string' ? Buffer.from(data) : data;
   let last: unknown = new Error();
   for (let attempt = 0; attempt < 8; attempt++) {

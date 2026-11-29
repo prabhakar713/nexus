@@ -125,6 +125,8 @@ export function createMigrationEngine(options: MigrationEngineOptions): NexusMig
           write: opts.dryRun === false,
           force: Boolean(opts.force),
           typeAware: opts.typeAware ?? loaded.config.typeAware,
+          include: loaded.config.include,
+          exclude: loaded.config.exclude,
         });
       });
     },
@@ -156,6 +158,8 @@ export interface MigrationEngineConfig {
   strategy?: UpgradeStrategy;
   /** Enable banking-profile compliance gates. */
   bankingProfile?: boolean;
+  /** Explicit path to a nexus config file (absolute or relative to the project). */
+  configPath?: string;
 }
 
 /**
@@ -174,12 +178,14 @@ export class MigrationEngine {
   readonly to: number;
   readonly strategy?: UpgradeStrategy;
   readonly bankingProfile?: boolean;
+  readonly configPath?: string;
 
   constructor(config: MigrationEngineConfig = {}) {
     this.from = Number(config.from ?? 18);
     this.to = Number(config.to ?? 24);
     this.strategy = config.strategy;
     this.bankingProfile = config.bankingProfile;
+    this.configPath = config.configPath;
   }
 
   private engineFor(projectPath: string): NexusMigrationEngine {
@@ -189,6 +195,7 @@ export class MigrationEngine {
       targetNodeVersion: this.to,
       strategy: this.strategy,
       bankingProfile: this.bankingProfile,
+      configPath: this.configPath,
     });
   }
 
@@ -204,7 +211,12 @@ export class MigrationEngine {
 
   /** Run code migration recipes (dry-run by default unless `dryRun: false`). */
   migrate(projectPath: string, opts: EngineMigrateOptions = {}): Promise<RunReport> {
-    return this.engineFor(projectPath).migrate({ dryRun: opts.dryRun ?? true, typeAware: opts.typeAware });
+    return this.engineFor(projectPath).migrate({
+      dryRun: opts.dryRun ?? true,
+      typeAware: opts.typeAware,
+      includeConfig: opts.includeConfig,
+      force: opts.force,
+    });
   }
 
   /** Run autonomous diagnostics & risk evaluation. */

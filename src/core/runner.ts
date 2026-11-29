@@ -10,7 +10,7 @@ import type { Recipe, RecipeContext } from './recipe.js';
 import { verifyConfigReparse } from './config-verify.js';
 import { RUNTIME_IGNORE } from './runtime-bump.js';
 import { buildRecipeContext } from './recipe-context.js';
-import { applyEdits, editsOverlap, verifyOutsideRanges, verifyReparse, type Site, type TextEdit } from './edit.js';
+import { applyEdits, editsOverlap, syntaxDiagnostics, verifyOutsideRanges, verifyReparse, type Site, type TextEdit } from './edit.js';
 import { countByConfidence, type Confidence } from './confidence.js';
 import { newAnalysisProject } from './project.js';
 import { restoreAll, writeAtomic } from './safe-write.js';
@@ -77,6 +77,10 @@ export interface RunOptions {
   recipeImpl?: Recipe[];
   /** Test seam: use these config recipe objects instead of the registry. Never set by the CLI. */
   configRecipeImpl?: ConfigRecipe[];
+  /** Glob patterns of source files to include (relative to project root). When absent, all source files are included. */
+  include?: string[];
+  /** Glob patterns of source files to exclude (relative to project root). These are applied after include. */
+  exclude?: string[];
   /**
    * T36: facts the operator supplies and that win over what is read from the project: `pin` (the bank-approved exact 24.x.y), `stage` ('rung' or
    * 'final'), `effectiveNode` (the runtime the project is on, from --runtime) and `target`. Recorded in a plan so `nexus apply` reproduces the run.
@@ -131,6 +135,10 @@ function analyseFile(project: Project, root: string, rel: string, recipes: Recip
   const abs = path.join(root, rel);
   const read = readSourceFile(abs);
   if (read.status === 'skipped') return empty(rel, abs, 'skipped', read.reason);
+  // DEEP-02: detect syntax errors before running recipes. ts-morph recovers from parse errors
+  // without throwing, so without this check a broken file would be reported as status:'ok'.
+  const diags = syntaxDiagnostics(rel, read.text);
+  if (diags.length > 0) return empty(rel, abs, 'error', `syntax error in source file (TS${diags[0]})`);
   const sf = project.createSourceFile('/' + rel.replace(/\\/g, '/'), read.text, { overwrite: true });
   const tagged: Tagged[] = [];
   try {
@@ -244,8 +252,16 @@ async function routeConfigFiles(root: string, config: ConfigRecipe[]): Promise<M
  * `ctx` is the project data recipes may read (module system, TypeScript version, effective runtime, pin, stage); when absent it is built from the project.
  * Code recipes see source files; config recipes see the files their globs name. Source code files are not listed when only config recipes run.
  */
-export async function analyseTree(root: string, recipes: Recipe[], preVerify: boolean, ctx?: RecipeContext, config: ConfigRecipe[] = []): Promise<TreeAnalysis> {
-  const codeFiles = recipes.length > 0 || config.length === 0 ? await listSourceFiles(root) : [];
+export async function analyseTree(root: string, recipes: Recipe[], preVerify: boolean, ctx?: RecipeContext, config: ConfigRecipe[] = [], include?: string[], exclude?: string[]): Promise<TreeAnalysis> {
+  let codeFiles = recipes.length > 0 || config.length === 0 ? await listSourceFiles(root) : [];
+  if (include && include.length > 0) {
+    const allowed = new Set(await listMatching(root, include, []));
+    codeFiles = codeFiles.filter((f) => allowed.has(f));
+  }
+  if (exclude && exclude.length > 0) {
+    const blocked = new Set(await listMatching(root, exclude, []));
+    codeFiles = codeFiles.filter((f) => !blocked.has(f));
+  }
   const routed = await routeConfigFiles(root, config);
   const context = ctx ?? (await contextFor(root));
   const project = newAnalysisProject();
@@ -394,7 +410,7 @@ function buildTypeOfExpr(root: string): RecipeContext['typeOfExpr'] {
   const wantPatch = opts.diff === true || opts.patchOut !== undefined;
   const ctx = await contextFor(root, opts.context);
   if (opts.typeAware) ctx.typeOfExpr = buildTypeOfExpr(root);
-  const { files, results } = await analyseTree(root, recipes, !opts.write, ctx, configRecipes);
+  const { files, results } = await analyseTree(root, recipes, !opts.write, ctx, configRecipes, opts.include, opts.exclude);
   const summary = summarise(results);
   let changedList = changedOf(results);
   let rolledBack = false;

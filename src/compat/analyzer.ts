@@ -143,8 +143,10 @@ export async function analyzeCompatibility(
       });
     }
 
-    // ---- Step 2b: Lockfile dependency compatibility (if package-lock.json exists)
-    if (existsSync(path.join(absDir, 'package-lock.json'))) {
+    // ---- Step 2b: Lockfile dependency compatibility (if any lockfile exists) ----
+    const LOCKFILE_NAMES = ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml'] as const;
+    const detectedLockfile = LOCKFILE_NAMES.find((f) => existsSync(path.join(absDir, f)));
+    if (detectedLockfile) {
       try {
         const depsReport = analyseLockfile(absDir, toMajor);
         for (const inc of depsReport.incompatibleEngines) {
@@ -152,7 +154,7 @@ export async function analyzeCompatibility(
             id: `REC-${String(recId++).padStart(3, '0')}`,
             ruleId: 'NX-DEP-ENGINE',
             title: `Dependency ${inc.name}@${inc.version} declares engines.node "${inc.enginesNode}"`,
-            filePath: 'package-lock.json',
+            filePath: detectedLockfile,
             line: null,
             severity: 'requires-testing',
             riskLevel: 'Medium',
@@ -167,7 +169,7 @@ export async function analyzeCompatibility(
             id: `REC-${String(recId++).padStart(3, '0')}`,
             ruleId: 'NX-DEP-NATIVE',
             title: `Native/C++ addon dependency detected: ${nativePkg}`,
-            filePath: 'package-lock.json',
+            filePath: detectedLockfile,
             line: null,
             severity: 'requires-testing',
             riskLevel: 'High',
