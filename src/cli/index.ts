@@ -33,6 +33,10 @@ import { runTestGen } from '../commands/test-gen.js';
 import { runFix } from '../commands/fix.js';
 import { startMcpServer } from '../commands/mcp.js';
 import { writeCompareReport } from '../commands/report.js';
+import { generateMigrationPreview } from '../core/preview.js';
+import { auditBankingSecurity } from '../enterprise/banking-security.js';
+import { generateCiCdTemplate, type CiCdProvider } from '../enterprise/cicd.js';
+import { MultiAgentCoordinator } from '../ai/agents.js';
 import { makeCliContext } from './context.js';
 import { registerExplain } from './register-explain.js';
 import { registerInit } from './register-init.js';
@@ -560,6 +564,59 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         else print(r.stdout);
       }
       process.exitCode = r.exitCode;
+    });
+
+  withAudit(program.command('preview <projectDir>').description('Generate a non-mutating migration diff preview with risk classification and estimated edits.'))
+    .option('--from <major>', 'current Node.js major', '18')
+    .option('--to <major>', 'target Node.js major', String(TARGET_MAJOR))
+    .option('--include-config', 'include config file recipes', false)
+    .action(async (projectDir: string, opts: { from: string; to: string; includeConfig: boolean }) => {
+      assertProjectDir(projectDir);
+      const report = await generateMigrationPreview(projectDir, {
+        fromMajor: Number(opts.from),
+        toMajor: Number(opts.to),
+        includeConfig: opts.includeConfig === true,
+      });
+      print(report);
+    });
+
+  withAudit(program.command('audit-security <projectDir>').description('Run banking-grade security audit (weak crypto, hardcoded secrets, native/install-script risks). Read-only.'))
+    .option('--strict', 'exit 1 if critical or high findings require security review', false)
+    .action(async (projectDir: string, opts: { strict: boolean }) => {
+      assertProjectDir(projectDir);
+      const report = await auditBankingSecurity(projectDir);
+      print(report);
+      if (opts.strict && report.requiresSecurityReview) process.exitCode = 1;
+    });
+
+  withAudit(program.command('cicd <provider>').description('Generate CI/CD pipeline templates (github-actions, jenkins, gitlab-ci, azure-devops, generic).'))
+    .option('--to <major>', 'target Node.js major', String(TARGET_MAJOR))
+    .option('--out <file>', 'write template to file instead of stdout')
+    .action((provider: string, opts: { to: string; out?: string }) => {
+      const validProviders: CiCdProvider[] = ['github-actions', 'jenkins', 'gitlab-ci', 'azure-devops', 'generic'];
+      if (!validProviders.includes(provider as CiCdProvider)) {
+        throw new Error(`Unsupported CI/CD provider "${provider}". Expected one of: ${validProviders.join(', ')}`);
+      }
+      const template = generateCiCdTemplate(provider as CiCdProvider, Number(opts.to));
+      if (opts.out) {
+        writeFileSync(path.resolve(opts.out), template, 'utf8');
+        print({ provider, targetMajor: Number(opts.to), writtenTo: path.resolve(opts.out) });
+      } else {
+        process.stdout.write(template);
+      }
+    });
+
+  withAudit(program.command('ai-diagnose <projectDir>').description('Run the 8-agent MultiAgentCoordinator diagnostic workflow (zero-egress deterministic mode by default).'))
+    .option('--from <major>', 'current Node.js major', '18')
+    .option('--to <major>', 'target Node.js major', String(TARGET_MAJOR))
+    .action(async (projectDir: string, opts: { from: string; to: string }) => {
+      assertProjectDir(projectDir);
+      const coordinator = new MultiAgentCoordinator();
+      const report = await coordinator.run(projectDir, {
+        fromMajor: Number(opts.from),
+        toMajor: Number(opts.to),
+      });
+      print(report);
     });
 
   const ctx = makeCliContext(program, { withAudit, print, note, summary });

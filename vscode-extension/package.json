@@ -2,7 +2,7 @@
   "name": "nexus-migration-vscode",
   "displayName": "NEXUS Node.js Migration",
   "description": "Sidebar TreeView, inline Problems, Cmd+. Quick Fixes, Hover KB cards, and guided Node 24 migration workflow.",
-  "version": "0.2.1",
+  "version": "1.0.0",
   "publisher": "nexus-internal",
   "engines": {
     "vscode": "^1.85.0"

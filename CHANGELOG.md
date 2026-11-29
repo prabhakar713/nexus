@@ -5,6 +5,19 @@ All notable changes to `enbd-nexus` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-11-29
+
+### Added
+- **Built-in AI HTTP Transports** (`src/ai/provider.ts`): Native `fetch()` adapters with `AbortController` timeouts for `'openai'`, `'azure-openai'`, `'anthropic'`, `'local'`, and `'enterprise-hosted'` (retaining `'none'` as the default zero-egress mode).
+- **Top-Level CLI Subcommands** (`src/cli/index.ts`, `src/core/error-catalogue.ts`): Added `nexus preview <dir>`, `nexus audit-security <dir>`, `nexus cicd <provider>`, and `nexus ai-diagnose <dir>`.
+- **Tooling & Config Codemod Recipes** (`src/recipes/config/tsconfig-nodenext.ts`, `src/recipes/config/eslint-flat-config.ts`, `src/recipes/all.ts`): Added opt-in `nexus.cfg.tsconfig-nodenext` and `nexus.cfg.eslint-flat-config` (+ `generateEslintFlatConfigStarter()`).
+- **VS Code Webview Diff Panel** (`vscode-extension/extension.js`): `nexus.previewDryRun` now renders before/after code diffs inside a CSP-locked (`default-src 'none'`) HTML-escaped VS Code Webview panel.
+
+## [0.2.7] - 2026-11-29
+
+### Fixed
+- **Windows CI Stage 6 Rollback Test** (`test/upgrade-stages.test.ts`): Mocked validation in stage 6 rollback test for deterministic Windows CI execution.
+
 ## [0.2.6] - 2026-11-29
 
 ### Fixed

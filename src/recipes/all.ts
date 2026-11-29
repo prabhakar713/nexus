@@ -1,10 +1,13 @@
 import { RECIPES, getRecipe } from './index.js';
 import { CONFIG_RECIPES, getConfigRecipe, isConfigRecipeId } from './config/index.js';
+import { tsconfigNodeNextRecipe } from './config/tsconfig-nodenext.js';
+import { eslintFlatConfigRecipe } from './config/eslint-flat-config.js';
 import { nodeProtocolRecipe } from './node-protocol.js';
 import type { Recipe, Risk, SemanticFixTier } from '../core/recipe.js';
 import type { ConfigRecipe } from './config/types.js';
 
 const OPT_IN_RECIPES: Recipe[] = [nodeProtocolRecipe];
+const OPT_IN_CONFIG_RECIPES: ConfigRecipe[] = [tsconfigNodeNextRecipe, eslintFlatConfigRecipe];
 
 /**
  * Code recipes (src/recipes/index.ts) and config recipes (src/recipes/config) in one place (T36).
@@ -48,7 +51,7 @@ export function allRecipeMetas(): RecipeListing[] {
 
 /** Opt-in advanced recipes (not in the frozen T36 core list, but resolvable by ID). */
 export function optInRecipeMetas(): RecipeListing[] {
-  return OPT_IN_RECIPES.map((r): RecipeListing => ({
+  const code = OPT_IN_RECIPES.map((r): RecipeListing => ({
     id: r.id,
     description: r.description,
     appliesTo: r.appliesTo,
@@ -62,6 +65,16 @@ export function optInRecipeMetas(): RecipeListing[] {
     ...(r.priority !== undefined ? { priority: r.priority } : {}),
     ...(r.fixTier ? { fixTier: r.fixTier } : {}),
   }));
+  const config = OPT_IN_CONFIG_RECIPES.map((r): RecipeListing => ({
+    id: r.id,
+    description: r.description,
+    appliesTo: r.appliesTo,
+    risk: r.risk,
+    bankingSensitive: r.bankingSensitive,
+    kind: 'config',
+    ...(r.outputFloor ? { outputFloor: r.outputFloor } : {}),
+  }));
+  return [...code, ...config];
 }
 
 export function allRecipeIds(): string[] {
@@ -158,8 +171,13 @@ export function resolveRecipes(ids: string[]): ResolvedRecipes {
     if (isConfigRecipeId(id)) {
       config.push(getConfigRecipe(id));
     } else {
-      const optIn = OPT_IN_RECIPES.find((r) => r.id === id);
-      code.push(optIn ?? getRecipe(id));
+      const optInCfg = OPT_IN_CONFIG_RECIPES.find((r) => r.id === id);
+      if (optInCfg) {
+        config.push(optInCfg);
+      } else {
+        const optIn = OPT_IN_RECIPES.find((r) => r.id === id);
+        code.push(optIn ?? getRecipe(id));
+      }
     }
   }
   return { code, config };

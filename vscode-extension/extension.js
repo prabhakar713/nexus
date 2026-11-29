@@ -737,6 +737,26 @@ function activate(context) {
       for (const r of SAFE_RECIPES) args.push('--recipe', r);
       try {
         const res = await runNexus(root, args, log);
+        if (typeof vscode.window.createWebviewPanel === 'function') {
+          let previewReport = null;
+          try {
+            previewReport = await runNexus(root, ['preview', root, '--to', String(targetMajor())], log);
+          } catch {
+            previewReport = {
+              fromMajor: 18,
+              toMajor: targetMajor(),
+              totalEdits: res.totalEdits ?? 0,
+              filesThatWillChange: (res.changed || []).map((f) => ({ file: f, risk: 'low', editCount: 1, diffs: [] })),
+            };
+          }
+          const panel = vscode.window.createWebviewPanel(
+            'nexusPreviewDiff',
+            `NEXUS Preview Diff (${path.basename(root)})`,
+            vscode.ViewColumn?.One ?? 1,
+            { enableScripts: false, retainContextWhenHidden: false },
+          );
+          panel.webview.html = renderPreviewDiffHtml(previewReport, root);
+        }
         vscode.window.showInformationMessage(
           `NEXUS Dry-Run Preview: ${res.totalEdits} SAFE edit(s) across ${res.changed.length} file(s) (no files modified).`,
         );
@@ -921,6 +941,71 @@ function activate(context) {
   void refreshDetect();
 }
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderPreviewDiffHtml(report, root) {
+  const files = Array.isArray(report?.filesThatWillChange) ? report.filesThatWillChange : [];
+  const totalEdits = typeof report?.totalEdits === 'number' ? report.totalEdits : 0;
+  const fromMajor = report?.fromMajor ?? '?';
+  const toMajor = report?.toMajor ?? '?';
+  const fileCards = files.length === 0
+    ? '<p class="empty">No changes needed for this target Node.js version.</p>'
+    : files.map((file) => {
+        const diffs = Array.isArray(file.diffs) ? file.diffs : [];
+        const diffHtml = diffs.map((d) => `
+          <div class="diff-block">
+            <div class="diff-meta">Line ${escapeHtml(d.line)} &middot; <code>${escapeHtml(d.recipe)}</code></div>
+            <div class="diff-grid">
+              <pre class="before"><code>- ${escapeHtml(d.before)}</code></pre>
+              <pre class="after"><code>+ ${escapeHtml(d.after)}</code></pre>
+            </div>
+          </div>`).join('\n');
+        return `
+          <section class="file-card">
+            <header>
+              <strong>${escapeHtml(file.file)}</strong>
+              <span class="badge risk-${escapeHtml(file.risk)}">${escapeHtml(file.risk)} &middot; ${escapeHtml(file.editCount)} edit(s)</span>
+            </header>
+            ${diffHtml}
+          </section>`;
+      }).join('\n');
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
+  <title>NEXUS Dry-Run Preview</title>
+  <style>
+    body { font-family: var(--vscode-font-family, sans-serif); padding: 16px; color: var(--vscode-editor-foreground, #eee); background: var(--vscode-editor-background, #1e1e1e); }
+    h1 { font-size: 16px; margin: 0 0 6px; }
+    .summary { opacity: 0.85; margin-bottom: 16px; font-size: 13px; }
+    .file-card { border: 1px solid var(--vscode-panel-border, #333); border-radius: 6px; margin-bottom: 14px; overflow: hidden; }
+    .file-card header { display: flex; justify-content: space-between; padding: 8px 12px; background: var(--vscode-sideBar-background, #252526); }
+    .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #333; }
+    .diff-block { padding: 8px 12px; border-top: 1px solid var(--vscode-panel-border, #333); }
+    .diff-meta { font-size: 11px; opacity: 0.8; margin-bottom: 6px; }
+    .diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    pre { margin: 0; padding: 8px; border-radius: 4px; overflow-x: auto; font-size: 12px; }
+    pre.before { background: rgba(255, 80, 80, 0.14); }
+    pre.after { background: rgba(80, 200, 120, 0.14); }
+  </style>
+</head>
+<body>
+  <h1>NEXUS Dry-Run Preview (${escapeHtml(path.basename(root || ''))})</h1>
+  <div class="summary">Node ${escapeHtml(fromMajor)} &rarr; ${escapeHtml(toMajor)} &middot; ${escapeHtml(totalEdits)} edit(s) across ${escapeHtml(files.length)} file(s) (no files modified)</div>
+  ${fileCards}
+</body>
+</html>`;
+}
+
 function deactivate() {}
 
-module.exports = { activate, deactivate, resolveCliPath, resolveNodeBin };
+module.exports = { activate, deactivate, resolveCliPath, resolveNodeBin, renderPreviewDiffHtml };
