@@ -171,7 +171,7 @@ node dist/cli/index.js mcp
 
 ---
 
-### 5. Programmatic API & Configuration
+### 4. Programmatic API & Configuration
 
 ```ts
 import { MigrationEngine } from 'enbd-nexus';
@@ -182,6 +182,10 @@ const dryRun = await engine.migrate('./my-project', { dryRun: true });
 ```
 
 Supports `.nexusrc.json`, `nexus.config.{json,mjs,cjs,js}`, and `node-migration.config.{json,mjs,cjs,js}`. See [docs/API_REFERENCE.md](docs/API_REFERENCE.md) and [docs/CONFIGURATION_REFERENCE.md](docs/CONFIGURATION_REFERENCE.md).
+
+---
+
+### 5. Multi-Repo Fleet Control Plane
 
 Coordinate migrations across dozens or hundreds of microservices in dependency order:
 
