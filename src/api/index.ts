@@ -19,6 +19,10 @@ import { runRecipes, type RunReport } from '../core/runner.js';
 import { runAutonomousDiagnostics, type DiagnosticsReport } from '../healing/diagnostics.js';
 import { executeRollback, type RollbackResult } from '../enterprise/rollback.js';
 import { loadProjectConfig, loadProjectConfigAsync } from '../enterprise/project-config.js';
+import { generateMigrationPreview, type MigrationPreviewReport } from '../core/preview.js';
+import { buildMigrationExecutionPlan, type MigrationExecutionPlan } from '../intelligence/migration-planner.js';
+import { orchestrateMigration, type OrchestrationReport } from '../core/orchestrator.js';
+import { runValidationPipeline, type MigrationValidationPipelineReport } from '../healing/validation-pipeline.js';
 
 export interface MigrationEngineOptions {
   projectPath: string;
@@ -57,6 +61,10 @@ export interface NexusMigrationEngine {
   on(event: EngineEventName, listener: (payload: { stage: string; timestamp: string }) => void): void;
   analyze(): Promise<EngineAnalyzeResult>;
   plan(): Promise<EnginePlanResult>;
+  buildExecutionPlan(): Promise<MigrationExecutionPlan>;
+  preview(opts?: { includeConfig?: boolean; recipeIds?: string[] }): Promise<MigrationPreviewReport>;
+  orchestrate(opts?: EngineMigrateOptions & { verifyIdempotency?: boolean; recipeIds?: string[] }): Promise<OrchestrationReport>;
+  validateMigration(opts?: { executeScripts?: boolean; runtimeEntry?: string }): Promise<MigrationValidationPipelineReport>;
   migrate(opts?: EngineMigrateOptions): Promise<RunReport>;
   diagnose(): Promise<DiagnosticsReport>;
   rollback(manifestPath: string, opts?: { files?: string[]; dryRun?: boolean; force?: boolean }): RollbackResult;
@@ -113,6 +121,63 @@ export function createMigrationEngine(options: MigrationEngineOptions): NexusMig
         const selectedRecipes = selectRecipesForTransition(from, to, { includeConfig: false });
         const conflicts = await detectRecipeConflicts(selectedRecipes.map((r) => r.id), absPath);
         return { dependencyPlan, selectedRecipes, conflicts };
+      });
+    },
+    buildExecutionPlan() {
+      return emitStage('execution-plan', async () => {
+        const loaded = await resolveConfig();
+        const from = options.sourceNodeVersion ?? loaded.config.sourceMajor ?? sourceMajor;
+        const to = options.targetNodeVersion ?? loaded.config.targetMajor ?? targetMajor;
+        return buildMigrationExecutionPlan(absPath, {
+          fromMajor: from,
+          toMajor: to,
+          strategy: options.strategy ?? loaded.config.strategy,
+          bankingProfile: options.bankingProfile ?? loaded.config.bankingProfile,
+        });
+      });
+    },
+    preview(opts = {}) {
+      return emitStage('preview', async () => {
+        const loaded = await resolveConfig();
+        const from = options.sourceNodeVersion ?? loaded.config.sourceMajor ?? sourceMajor;
+        const to = options.targetNodeVersion ?? loaded.config.targetMajor ?? targetMajor;
+        return generateMigrationPreview(absPath, {
+          fromMajor: from,
+          toMajor: to,
+          strategy: options.strategy ?? loaded.config.strategy,
+          includeConfig: opts.includeConfig,
+          recipeIds: opts.recipeIds,
+        });
+      });
+    },
+    orchestrate(opts = {}) {
+      return emitStage('orchestrate', async () => {
+        const loaded = await resolveConfig();
+        const from = options.sourceNodeVersion ?? loaded.config.sourceMajor ?? sourceMajor;
+        const to = options.targetNodeVersion ?? loaded.config.targetMajor ?? targetMajor;
+        const ids = opts.recipeIds ??
+          selectRecipesForTransition(from, to, { includeConfig: Boolean(opts.includeConfig) }).map((r) => r.id);
+        return orchestrateMigration(absPath, ids, {
+          write: opts.dryRun === false,
+          force: Boolean(opts.force),
+          typeAware: opts.typeAware ?? loaded.config.typeAware,
+          include: loaded.config.include,
+          exclude: loaded.config.exclude,
+          verifyIdempotency: opts.verifyIdempotency,
+        });
+      });
+    },
+    validateMigration(opts = {}) {
+      return emitStage('validate', async () => {
+        const loaded = await resolveConfig();
+        const from = options.sourceNodeVersion ?? loaded.config.sourceMajor ?? sourceMajor;
+        const to = options.targetNodeVersion ?? loaded.config.targetMajor ?? targetMajor;
+        return runValidationPipeline(absPath, {
+          fromMajor: from,
+          targetMajor: to,
+          executeScripts: opts.executeScripts,
+          runtimeEntry: opts.runtimeEntry,
+        });
       });
     },
     migrate(opts: EngineMigrateOptions = {}) {
@@ -207,6 +272,26 @@ export class MigrationEngine {
   /** Build dependency upgrade plan, selected recipes, and conflict report. */
   plan(projectPath: string): Promise<EnginePlanResult> {
     return this.engineFor(projectPath).plan();
+  }
+
+  /** Build a unified end-to-end MigrationExecutionPlan (Phase 5). */
+  buildExecutionPlan(projectPath: string): Promise<MigrationExecutionPlan> {
+    return this.engineFor(projectPath).buildExecutionPlan();
+  }
+
+  /** Generate a non-mutating before/after preview with dependency changes & risk (Phase 7). */
+  preview(projectPath: string, opts?: { includeConfig?: boolean; recipeIds?: string[] }): Promise<MigrationPreviewReport> {
+    return this.engineFor(projectPath).preview(opts);
+  }
+
+  /** Execute dependency-ordered, checkpointed recipe orchestration (Phase 6). */
+  orchestrate(projectPath: string, opts?: EngineMigrateOptions & { verifyIdempotency?: boolean; recipeIds?: string[] }): Promise<OrchestrationReport> {
+    return this.engineFor(projectPath).orchestrate(opts);
+  }
+
+  /** Run the 8-stage validation & quality-gate pipeline (Phase 8). */
+  validateMigration(projectPath: string, opts?: { executeScripts?: boolean; runtimeEntry?: string }): Promise<MigrationValidationPipelineReport> {
+    return this.engineFor(projectPath).validateMigration(opts);
   }
 
   /** Run code migration recipes (dry-run by default unless `dryRun: false`). */

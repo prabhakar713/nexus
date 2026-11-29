@@ -8,47 +8,60 @@ import { newAnalysisProject } from '../core/project.js';
 
 export { defineRecipe, rewriteText, resolveExpression };
 
+export type RecipeFixtureCategory = 'positive' | 'negative' | 'edge' | 'regression';
+
 export interface RecipeFixture {
   name: string;
   code: string;
   expected?: string;
   shouldChange: boolean;
+  category?: RecipeFixtureCategory;
 }
 
 export interface RecipeFixtureResult {
   passed: boolean;
   total: number;
   failed: number;
-  cases: Array<{ name: string; ok: boolean; reason?: string }>;
+  byCategory: Record<RecipeFixtureCategory, { total: number; passed: number }>;
+  cases: Array<{ name: string; category: RecipeFixtureCategory; ok: boolean; reason?: string }>;
 }
 
-/** Verify recipe correctness, lookalike safety, and idempotency across fixtures. */
+/** Verify recipe correctness, lookalike safety, edge cases, regressions, and idempotency across fixtures. */
 export function runRecipeFixtureTests(recipe: Recipe, fixtures: readonly RecipeFixture[]): RecipeFixtureResult {
   const cases: RecipeFixtureResult['cases'] = [];
+  const byCategory: RecipeFixtureResult['byCategory'] = {
+    positive: { total: 0, passed: 0 },
+    negative: { total: 0, passed: 0 },
+    edge: { total: 0, passed: 0 },
+    regression: { total: 0, passed: 0 },
+  };
   for (const fx of fixtures) {
+    const cat: RecipeFixtureCategory = fx.category ?? (fx.shouldChange ? 'positive' : 'negative');
+    byCategory[cat].total++;
     const first = rewriteText(recipe.analyse, 'fixture.js', fx.code);
     if (fx.shouldChange && first.edits === 0) {
-      cases.push({ name: fx.name, ok: false, reason: 'expected edits > 0, got 0' });
+      cases.push({ name: fx.name, category: cat, ok: false, reason: 'expected edits > 0, got 0' });
       continue;
     }
     if (!fx.shouldChange && first.edits > 0) {
-      cases.push({ name: fx.name, ok: false, reason: `expected 0 edits on lookalike, got ${first.edits}` });
+      cases.push({ name: fx.name, category: cat, ok: false, reason: `expected 0 edits on lookalike, got ${first.edits}` });
       continue;
     }
     if (fx.expected !== undefined && first.text !== fx.expected) {
-      cases.push({ name: fx.name, ok: false, reason: 'rewritten output differed from expected' });
+      cases.push({ name: fx.name, category: cat, ok: false, reason: 'rewritten output differed from expected' });
       continue;
     }
     // Idempotency invariant
     const second = rewriteText(recipe.analyse, 'fixture.js', first.text);
     if (second.edits !== 0 || second.text !== first.text) {
-      cases.push({ name: fx.name, ok: false, reason: 'recipe is not idempotent on second pass' });
+      cases.push({ name: fx.name, category: cat, ok: false, reason: 'recipe is not idempotent on second pass' });
       continue;
     }
-    cases.push({ name: fx.name, ok: true });
+    byCategory[cat].passed++;
+    cases.push({ name: fx.name, category: cat, ok: true });
   }
   const failed = cases.filter((c) => !c.ok).length;
-  return { passed: failed === 0, total: cases.length, failed, cases };
+  return { passed: failed === 0, total: cases.length, failed, byCategory, cases };
 }
 
 const FORBIDDEN_RECIPE_PATTERNS: Array<{ re: RegExp; reason: string }> = [

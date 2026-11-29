@@ -5,7 +5,7 @@
  * No recipe execution logic is duplicated here.
  */
 
-import { allRecipeMetas, selectRecipesForTransition, type RecipeListing } from './all.js';
+import { allRecipeMetas, optInRecipeMetas, selectRecipesForTransition, type RecipeListing } from './all.js';
 
 export type RecipeCategory =
   | 'runtime'
@@ -303,7 +303,8 @@ export class RecipeCatalog {
   }
 
   explain(id: string): CatalogEntry | undefined {
-    return this.entries.find((e) => e.id === id);
+    return this.entries.find((e) => e.id === id) ??
+      optInRecipeMetas().map(toCatalogEntry).find((e) => e.id === id);
   }
 
   /**

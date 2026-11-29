@@ -26,10 +26,10 @@ export interface BankingProfileReport {
 }
 
 const DEFAULT_BANKING_MAP: Array<{ pattern: RegExp; domain: BankingDomain; guidance: string }> = [
-  { pattern: /^(jsonwebtoken|jose|passport|passport-jwt|oauth|openid-client|express-jwt)$/, domain: 'auth', guidance: 'Verify JWT/OAuth2 token signature algorithms and middleware behaviour after upgrade.' },
-  { pattern: /^(node-forge|crypto-js|bcryptjs|bcrypt|argon2|helmet)$/, domain: 'crypto-tls', guidance: 'Verify OpenSSL 3 / TLS cipher defaults and key derivation behaviour on Node 24.' },
+  { pattern: /^(jsonwebtoken|jose|passport|passport-jwt|oauth|openid-client|express-jwt|express-session|cookie-session|csurf)$/, domain: 'auth', guidance: 'Verify JWT/OAuth2/RBAC/session signature algorithms and middleware behaviour after upgrade.' },
+  { pattern: /^(node-forge|crypto-js|bcryptjs|bcrypt|argon2|helmet|node-vault|@hashicorp\/.*)$/, domain: 'crypto-tls', guidance: 'Verify OpenSSL 3 / TLS cipher defaults, Vault token/lease handling, and key derivation on Node 24.' },
   { pattern: /^(pg|mysql2|mongodb|mongoose|oracledb|typeorm|prisma|@prisma\/client|ioredis|redis)$/, domain: 'database', guidance: 'Verify connection pooling, TLS cert validation, and retry behaviour against target DB.' },
-  { pattern: /^(kafkajs|amqplib|bull|bullmq|@aws-sdk\/client-sqs|rhea)$/, domain: 'messaging', guidance: 'Verify consumer/producer serialization and graceful shutdown drain on target Node.' },
+  { pattern: /^(kafkajs|amqplib|rascal|bull|bullmq|@aws-sdk\/client-sqs|rhea)$/, domain: 'messaging', guidance: 'Verify consumer/producer serialization and graceful shutdown drain on target Node.' },
   { pattern: /^(@opentelemetry\/|winston|pino|prom-client|dd-trace|newrelic)$/, domain: 'observability', guidance: 'Verify AsyncLocalStorage context propagation and telemetry hooks on target Node.' },
 ];
 

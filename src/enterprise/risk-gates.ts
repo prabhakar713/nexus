@@ -116,3 +116,79 @@ export function evaluateQualityGates(input: QualityGateInput, waivers: GateWaive
     gates,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Phase 6: Enterprise Risk Classification (LOW | MEDIUM | HIGH | CRITICAL)
+// ---------------------------------------------------------------------------
+
+export type EnterpriseRiskTier = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export interface EnterpriseRiskExplanationInput {
+  fromMajor: number;
+  toMajor: number;
+  affectedFiles: string[];
+  affectedDependencies: string[];
+  securityFindings: number;
+  breakingChangesCount: number;
+  bankingDomainsCount: number;
+  nativeModulesCount: number;
+  hasManualInterventions: boolean;
+}
+
+export interface EnterpriseRiskClassification {
+  schema: 1;
+  tier: EnterpriseRiskTier;
+  whyRequired: string;
+  affectedFilesAndDeps: { files: string[]; dependencies: string[] };
+  whatCouldBreak: string[];
+  requiredTests: string[];
+  manualApprovalRequired: boolean;
+  safetyDisclaimer: string;
+}
+
+export function classifyEnterpriseChangeRisk(
+  input: EnterpriseRiskExplanationInput,
+): EnterpriseRiskClassification {
+  const whatCouldBreak: string[] = [];
+  const requiredTests: string[] = ['Unit test suite', 'Syntax & TypeScript typecheck'];
+
+  if (input.securityFindings > 0) {
+    whatCouldBreak.push(`${input.securityFindings} security-sensitive TLS/auth/crypto pattern(s) may alter runtime security posture.`);
+    requiredTests.push('Security & TLS/auth integration tests');
+  }
+  if (input.bankingDomainsCount > 0) {
+    whatCouldBreak.push(`${input.bankingDomainsCount} banking integration domain(s) (auth/db/messaging/observability) require behavior verification.`);
+    requiredTests.push('Banking domain smoke & transaction integrity tests');
+  }
+  if (input.nativeModulesCount > 0) {
+    whatCouldBreak.push(`${input.nativeModulesCount} native C++/V8 addon(s) may fail ABI loading on Node ${input.toMajor}.`);
+    requiredTests.push(`Native addon rebuild & load verification on Node ${input.toMajor}`);
+  }
+  if (input.breakingChangesCount > 0) {
+    whatCouldBreak.push(`${input.breakingChangesCount} breaking API/dependency change(s) detected across Node ${input.fromMajor} -> ${input.toMajor}.`);
+    requiredTests.push('End-to-end service startup & API contract tests');
+  }
+  if (whatCouldBreak.length === 0) {
+    whatCouldBreak.push('Mechanical AST/config updates only; verify standard regression suite.');
+  }
+
+  const tier: EnterpriseRiskTier =
+    input.securityFindings > 0 || input.bankingDomainsCount >= 2 ? 'CRITICAL'
+    : input.breakingChangesCount > 0 || input.nativeModulesCount > 0 || input.bankingDomainsCount > 0 ? 'HIGH'
+    : input.hasManualInterventions || input.affectedDependencies.length > 0 ? 'MEDIUM'
+    : 'LOW';
+
+  return {
+    schema: 1,
+    tier,
+    whyRequired: `Upgrade Node.js runtime and dependencies from Node ${input.fromMajor} to Node ${input.toMajor} for LTS support and security compliance.`,
+    affectedFilesAndDeps: {
+      files: input.affectedFiles,
+      dependencies: input.affectedDependencies,
+    },
+    whatCouldBreak,
+    requiredTests,
+    manualApprovalRequired: tier === 'HIGH' || tier === 'CRITICAL',
+    safetyDisclaimer: 'Estimated risk is advisory based on static/dependency analysis and is not a guarantee of runtime safety.',
+  };
+}

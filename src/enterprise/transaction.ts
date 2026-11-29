@@ -1,0 +1,272 @@
+/**
+ * Transaction-Safe Migration Workflow (Phase 2).
+ *
+ * Wraps existing `write-journal.ts` (crash recovery) and `enterprise/rollback.ts`
+ * (SHA-256 snapshot manifests) with:
+ *   - Exclusive concurrent-job lock (`.nexus-enterprise/migration.lock`)
+ *   - Pre-migration file snapshot & optimistic concurrency verification
+ *   - Interrupted / partial migration detection
+ *   - Reproducible execution history (`.nexus-enterprise/history.jsonl`)
+ */
+
+import { createHash } from 'node:crypto';
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import path from 'node:path';
+import { listSourceFiles } from '../core/files.js';
+import { isInsideReal } from '../core/inside.js';
+import { recoverJournal, type Recovery } from '../core/write-journal.js';
+import { createRollbackManifest, executeRollback, type RollbackResult } from './rollback.js';
+
+export interface MigrationLockInfo {
+  migrationId: string;
+  pid: number;
+  startedAt: string;
+  projectDir: string;
+}
+
+export interface TransactionCheckpoint {
+  name: string;
+  timestamp: string;
+  detail?: string;
+}
+
+export interface MigrationHistoryEntry {
+  schema: 1;
+  migrationId: string;
+  projectDir: string;
+  status: 'started' | 'committed' | 'rolled-back' | 'failed';
+  startedAt: string;
+  finishedAt?: string;
+  checkpoints: TransactionCheckpoint[];
+  manifestPath?: string;
+  error?: string;
+}
+
+export interface ActiveTransaction {
+  migrationId: string;
+  projectDir: string;
+  stateDir: string;
+  startedAt: string;
+  baselineHashes: Map<string, string>;
+  checkpoints: TransactionCheckpoint[];
+}
+
+function enterpriseDir(projectDir: string): string {
+  return path.join(path.resolve(projectDir), '.nexus-enterprise');
+}
+
+function lockFilePath(projectDir: string): string {
+  return path.join(enterpriseDir(projectDir), 'migration.lock');
+}
+
+function historyFilePath(projectDir: string): string {
+  return path.join(enterpriseDir(projectDir), 'history.jsonl');
+}
+
+function sha256File(absPath: string): string {
+  return createHash('sha256').update(readFileSync(absPath)).digest('hex');
+}
+
+export function acquireMigrationLock(projectDir: string, migrationId: string): MigrationLockInfo {
+  const absDir = path.resolve(projectDir);
+  const entDir = enterpriseDir(absDir);
+  mkdirSync(entDir, { recursive: true });
+  const lp = lockFilePath(absDir);
+  const info: MigrationLockInfo = {
+    migrationId,
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+    projectDir: absDir,
+  };
+  try {
+    writeFileSync(lp, JSON.stringify(info, null, 2) + '\n', { flag: 'wx', encoding: 'utf8' });
+    return info;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST') {
+      let existing = '';
+      try {
+        existing = readFileSync(lp, 'utf8').trim();
+      } catch {
+        existing = 'unknown';
+      }
+      throw new Error(`Concurrent migration job already holds lock at ${lp}: ${existing}`);
+    }
+    throw e;
+  }
+}
+
+export function releaseMigrationLock(projectDir: string, migrationId?: string): void {
+  const lp = lockFilePath(path.resolve(projectDir));
+  if (!existsSync(lp)) return;
+  if (migrationId) {
+    try {
+      const info = JSON.parse(readFileSync(lp, 'utf8')) as Partial<MigrationLockInfo>;
+      if (info.migrationId && info.migrationId !== migrationId) return;
+    } catch {
+      // ignore malformed lock during cleanup
+    }
+  }
+  rmSync(lp, { force: true });
+}
+
+export function getMigrationHistory(projectDir: string): MigrationHistoryEntry[] {
+  const hp = historyFilePath(path.resolve(projectDir));
+  if (!existsSync(hp)) return [];
+  return readFileSync(hp, 'utf8')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as MigrationHistoryEntry);
+}
+
+function appendHistory(projectDir: string, entry: MigrationHistoryEntry): void {
+  const entDir = enterpriseDir(projectDir);
+  mkdirSync(entDir, { recursive: true });
+  appendFileSync(historyFilePath(projectDir), JSON.stringify(entry) + '\n', 'utf8');
+}
+
+export function detectInterruptedMigration(projectDir: string): {
+  interrupted: boolean;
+  lockHeld: boolean;
+  incompleteHistory: MigrationHistoryEntry[];
+  journalRecovery: Recovery | null;
+} {
+  const absDir = path.resolve(projectDir);
+  const lockHeld = existsSync(lockFilePath(absDir));
+  const history = getMigrationHistory(absDir);
+  const byId = new Map<string, MigrationHistoryEntry>();
+  for (const h of history) byId.set(h.migrationId, h);
+  const incompleteHistory = [...byId.values()].filter((h) => h.status === 'started');
+  const journalRecovery = recoverJournal(absDir);
+  const interrupted =
+    lockHeld ||
+    incompleteHistory.length > 0 ||
+    Boolean(journalRecovery && (journalRecovery.restored.length > 0 || journalRecovery.left.length > 0));
+  return { interrupted, lockHeld, incompleteHistory, journalRecovery };
+}
+
+export async function beginTransaction(
+  projectDir: string,
+  migrationId = `mig-${Date.now()}-${process.pid}`,
+): Promise<ActiveTransaction> {
+  const absDir = path.resolve(projectDir);
+  acquireMigrationLock(absDir, migrationId);
+
+  const baselineHashes = new Map<string, string>();
+  try {
+    const files = await listSourceFiles(absDir);
+    for (const rel of files) {
+      const abs = path.join(absDir, rel);
+      if (!isInsideReal(absDir, abs)) continue;
+      if (lstatSync(abs).isSymbolicLink()) continue;
+      baselineHashes.set(rel, sha256File(abs));
+    }
+  } catch (e) {
+    releaseMigrationLock(absDir, migrationId);
+    throw e;
+  }
+
+  const startedAt = new Date().toISOString();
+  const checkpoints: TransactionCheckpoint[] = [
+    { name: 'snapshot-captured', timestamp: startedAt, detail: `${baselineHashes.size} file(s) hashed` },
+  ];
+
+  appendHistory(absDir, {
+    schema: 1,
+    migrationId,
+    projectDir: absDir,
+    status: 'started',
+    startedAt,
+    checkpoints,
+  });
+
+  return {
+    migrationId,
+    projectDir: absDir,
+    stateDir: enterpriseDir(absDir),
+    startedAt,
+    baselineHashes,
+    checkpoints,
+  };
+}
+
+/**
+ * Optimistic concurrency guard: verifies no tracked file was modified externally
+ * after the pre-migration snapshot was captured.
+ */
+export function verifyOptimisticConcurrency(tx: ActiveTransaction, targetFiles?: string[]): string[] {
+  const conflicts: string[] = [];
+  const list = targetFiles ?? [...tx.baselineHashes.keys()];
+  for (const rel of list) {
+    const expected = tx.baselineHashes.get(rel);
+    if (!expected) continue;
+    const abs = path.join(tx.projectDir, rel);
+    if (!existsSync(abs)) {
+      conflicts.push(`${rel} (deleted externally)`);
+      continue;
+    }
+    const actual = sha256File(abs);
+    if (actual !== expected) {
+      conflicts.push(`${rel} (modified externally after snapshot)`);
+    }
+  }
+  return conflicts;
+}
+
+export function addCheckpoint(tx: ActiveTransaction, name: string, detail?: string): void {
+  tx.checkpoints.push({ name, timestamp: new Date().toISOString(), ...(detail ? { detail } : {}) });
+}
+
+export function commitTransaction(
+  tx: ActiveTransaction,
+  changes: Array<{ rel: string; before: Buffer; after: Buffer }>,
+): { manifestPath: string } {
+  const { manifestPath } = createRollbackManifest(tx.migrationId, tx.projectDir, changes, tx.stateDir);
+  addCheckpoint(tx, 'committed', `${changes.length} file(s) persisted in rollback manifest`);
+  appendHistory(tx.projectDir, {
+    schema: 1,
+    migrationId: tx.migrationId,
+    projectDir: tx.projectDir,
+    status: 'committed',
+    startedAt: tx.startedAt,
+    finishedAt: new Date().toISOString(),
+    checkpoints: tx.checkpoints,
+    manifestPath,
+  });
+  releaseMigrationLock(tx.projectDir, tx.migrationId);
+  return { manifestPath };
+}
+
+export function abortAndRollbackTransaction(
+  tx: ActiveTransaction,
+  reason: string,
+  manifestPath?: string,
+): { rollback: RollbackResult | null } {
+  let rollback: RollbackResult | null = null;
+  if (manifestPath && existsSync(manifestPath)) {
+    rollback = executeRollback(manifestPath);
+  }
+  addCheckpoint(tx, 'rolled-back', reason);
+  appendHistory(tx.projectDir, {
+    schema: 1,
+    migrationId: tx.migrationId,
+    projectDir: tx.projectDir,
+    status: 'rolled-back',
+    startedAt: tx.startedAt,
+    finishedAt: new Date().toISOString(),
+    checkpoints: tx.checkpoints,
+    ...(manifestPath ? { manifestPath } : {}),
+    error: reason,
+  });
+  releaseMigrationLock(tx.projectDir, tx.migrationId);
+  return { rollback };
+}

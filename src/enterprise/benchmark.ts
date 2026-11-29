@@ -5,6 +5,8 @@
  * and process memory usage (rssMb, heapUsedMb) — never invents benchmark numbers.
  */
 
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { scanProject } from '../scanner/index.js';
@@ -86,4 +88,47 @@ export async function runBenchmarkSuite(dir: string, fromMajor = 18, toMajor = 2
     totalColdMs: round2(metrics.reduce((s, m) => s + m.coldMs, 0)),
     totalWarmMs: round2(metrics.reduce((s, m) => s + m.warmMs, 0)),
   };
+}
+
+export interface LargeRepoBenchmarkResult {
+  schema: 1;
+  fileCount: number;
+  elapsedMs: number;
+  filesPerSecond: number;
+  totalEdits: number;
+  errorsCount: number;
+  rssMb: number;
+}
+
+/**
+ * Measure AST transformation throughput and correctness on a synthetic large repository.
+ */
+export async function runLargeRepoBenchmark(fileCount = 200): Promise<LargeRepoBenchmarkResult> {
+  const dir = mkdtempSync(path.join(tmpdir(), 'nx-large-bench-'));
+  try {
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'bench', version: '1.0.0' }), 'utf8');
+    mkdirSync(path.join(dir, 'src'), { recursive: true });
+    for (let i = 0; i < fileCount; i++) {
+      const content = i % 2 === 0
+        ? `import { parse } from 'url';\nexport const u${i} = parse('https://example.com/${i}');\n`
+        : `import fs from 'fs';\nexport const f${i} = typeof fs.readFileSync;\n`;
+      writeFileSync(path.join(dir, 'src', `mod_${i}.ts`), content, 'utf8');
+    }
+    const t0 = performance.now();
+    const rep = await runRecipes(dir, ['nexus.url-parse', 'nexus.node-protocol'], { write: false });
+    const elapsedMs = round2(performance.now() - t0);
+    const filesPerSecond = elapsedMs > 0 ? round2((fileCount / elapsedMs) * 1000) : fileCount;
+    const rssMb = round2(process.memoryUsage().rss / (1024 * 1024));
+    return {
+      schema: 1,
+      fileCount,
+      elapsedMs,
+      filesPerSecond,
+      totalEdits: rep.totalEdits,
+      errorsCount: rep.errors.length,
+      rssMb,
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

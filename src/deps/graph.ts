@@ -27,6 +27,8 @@ export interface DependencyNode {
   parents: string[];
   dependencies: Record<string, string>;
   peerDependencies: Record<string, string>;
+  exportsSubpaths?: string[];
+  deprecated?: boolean;
 }
 
 export interface PeerConflict {
@@ -243,6 +245,22 @@ export function buildDependencyGraph(dir: string): DependencyGraphReport {
   };
   for (const name of Object.keys(nodes)) {
     if ((state.get(name) ?? 0) === 0) dfs(name);
+  }
+
+  // 7. Inspect installed package.json `exports` and lockfile deprecation markers (non-fatal)
+  for (const [pkgName, node] of Object.entries(nodes)) {
+    const rawPkgEntry = rawPackages[`node_modules/${pkgName}`];
+    if (rawPkgEntry?.deprecated) node.deprecated = true;
+    const nmPkgPath = path.join(absDir, 'node_modules', pkgName, 'package.json');
+    if (existsSync(nmPkgPath)) {
+      const nmPkg = readRawJson(nmPkgPath);
+      if (nmPkg?.deprecated) node.deprecated = true;
+      if (nmPkg?.exports && typeof nmPkg.exports === 'object' && !Array.isArray(nmPkg.exports)) {
+        node.exportsSubpaths = Object.keys(nmPkg.exports as Record<string, unknown>);
+      } else if (typeof nmPkg?.exports === 'string') {
+        node.exportsSubpaths = ['.'];
+      }
+    }
   }
 
   const workspaces = Array.isArray(pkgJson.workspaces)

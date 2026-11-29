@@ -13,9 +13,15 @@ import { getRecipeCatalog } from '../recipes/catalog.js';
 import { resolveRecipes } from '../recipes/all.js';
 import { listSourceFiles, readSourceFile } from './files.js';
 import { newAnalysisProject } from './project.js';
-import { safeEdits } from './recipe.js';
+import { evaluatePreconditions, safeEdits } from './recipe.js';
 
-export type ConflictKind = 'unknown-recipe' | 'duplicate-recipe' | 'circular-dependency' | 'edit-overlap';
+export type ConflictKind =
+  | 'unknown-recipe'
+  | 'duplicate-recipe'
+  | 'circular-dependency'
+  | 'mutual-exclusion'
+  | 'precondition-failed'
+  | 'edit-overlap';
 
 export interface RecipeConflict {
   kind: ConflictKind;
@@ -64,10 +70,23 @@ export async function detectRecipeConflicts(recipeIds: string[], dir?: string): 
     }
   }
 
-  if (dir && expandedIds.length > 0 && conflicts.every((c) => c.kind === 'duplicate-recipe')) {
-    const absDir = path.resolve(dir);
+  if (expandedIds.length > 0 && conflicts.every((c) => c.kind === 'duplicate-recipe')) {
     const { code } = resolveRecipes(expandedIds);
-    if (code.length > 1) {
+    // Check mutual exclusion (`conflictsWith`) among selected code recipes
+    const selectedSet = new Set(code.map((r) => r.id));
+    for (const r of code) {
+      for (const excl of r.conflictsWith ?? []) {
+        if (selectedSet.has(excl)) {
+          conflicts.push({
+            kind: 'mutual-exclusion',
+            recipes: [r.id, excl],
+            message: `Recipe "${r.id}" conflicts with "${excl}" (mutually exclusive).`,
+          });
+        }
+      }
+    }
+    if (dir && code.length > 1) {
+      const absDir = path.resolve(dir);
       const files = await listSourceFiles(absDir);
       const project = newAnalysisProject();
       for (const rel of files) {

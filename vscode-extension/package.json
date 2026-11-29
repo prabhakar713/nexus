@@ -2,7 +2,7 @@
   "name": "nexus-migration-vscode",
   "displayName": "NEXUS Node.js Migration",
   "description": "Sidebar TreeView, inline Problems, Cmd+. Quick Fixes, Hover KB cards, and guided Node 24 migration workflow.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "nexus-internal",
   "engines": {
     "vscode": "^1.85.0"
@@ -51,6 +51,21 @@
         "command": "nexus.applySafe",
         "title": "NEXUS: Apply SAFE Fixes",
         "icon": "$(wand)"
+      },
+      {
+        "command": "nexus.previewDryRun",
+        "title": "NEXUS: Preview Dry-Run Changes",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "nexus.plan",
+        "title": "NEXUS: Build Upgrade Plan",
+        "icon": "$(list-ordered)"
+      },
+      {
+        "command": "nexus.rollback",
+        "title": "NEXUS: Rollback from Manifest",
+        "icon": "$(discard)"
       },
       {
         "command": "nexus.diagnose",
@@ -138,6 +153,12 @@
           "enum": ["both", "claude-cli", "chat"],
           "default": "both",
           "description": "Where Cmd+Alt+A sends NEXUS findings: VS Code Chat, Claude CLI terminal, or both"
+        },
+        "nexus.targetMajor": {
+          "type": "string",
+          "enum": ["20", "22", "24"],
+          "default": "24",
+          "description": "Target Node.js major version for diagnostics, testing, and reports"
         }
       }
     }

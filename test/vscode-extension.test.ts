@@ -43,6 +43,10 @@ if (!module.parent) { enc('ok'); }
     expect(cmds).toContain('nexus.testGen');
     expect(cmds).toContain('nexus.runTestsNode24');
     expect(cmds).toContain('nexus.askAgent');
+    expect(cmds).toContain('nexus.previewDryRun');
+    expect(cmds).toContain('nexus.plan');
+    expect(cmds).toContain('nexus.rollback');
+    expect(pkg.contributes.configuration.properties['nexus.targetMajor'].default).toBe('24');
     expect(pkg.contributes.keybindings.some((k: { command: string; mac: string }) => k.command === 'nexus.askAgent' && k.mac === 'cmd+alt+a')).toBe(true);
     expect(existsSync(path.join(extDir, 'media', 'nexus-icon.svg'))).toBe(true);
   });
@@ -169,7 +173,7 @@ if (!module.parent) { enc('ok'); }
       expect(roots[2]!.label).toBe('Migration Workflow');
 
       const wfSteps = treeProvider!.getChildren(roots[2]);
-      expect(wfSteps.length).toBe(7);
+      expect(wfSteps.length).toBe(10);
       expect(wfSteps[1]!.label).toBe('2. Diagnose & Risk');
       expect(commands.has('nexus.diagnose')).toBe(true);
       expect(commands.has('nexus.runtimeVerify')).toBe(true);
@@ -247,6 +251,26 @@ if (!module.parent) { enc('ok'); }
       expect(openedExternal.length).toBe(1);
       expect(openedExternal[0]).toMatch(/full-report\.html$/);
       expect(existsSync(openedExternal[0]!)).toBe(true);
+
+      // 4. Run nexus.previewDryRun and nexus.plan against latest CLI
+      const previewRes = (await commands.get('nexus.previewDryRun')!()) as { mode: string; totalEdits: number; sites: unknown[] };
+      expect(previewRes.mode).toBe('dry-run');
+      expect(previewRes.sites.length).toBeGreaterThan(0);
+      expect(infoMsgs.some((m) => m.includes('NEXUS Dry-Run Preview'))).toBe(true);
+
+      writeFileSync(path.join(pilotDir, 'package.json'), JSON.stringify({ name: 'e2e-svc', version: '1.0.0', engines: { node: '18' } }));
+      const planRes = (await commands.get('nexus.plan')!()) as { status: string; target: number };
+      expect(planRes.status).toBe('ok');
+      expect(planRes.target).toBe(24);
+      expect(infoMsgs.some((m) => m.includes('NEXUS Plan'))).toBe(true);
+
+      // Verify resolveCliPath prefers workspace dist/cli/index.js over bundled/dist
+      expect(ext.resolveCliPath(path.resolve('.'))?.path).toBe(path.resolve('dist', 'cli', 'index.js'));
+
+      // Verify resolveNodeBin skips broken/wrong-arch .tools/node-v14* and picks runnable Node >= 20
+      const resolvedNode = ext.resolveNodeBin(path.resolve('.'));
+      expect(resolvedNode).not.toContain('node-v14');
+      expect(existsSync(resolvedNode)).toBe(true);
     } finally {
       Module._load = origLoad;
     }

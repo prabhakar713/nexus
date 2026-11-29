@@ -4,6 +4,35 @@ import { applyEdits, type Site, type TextEdit } from './edit.js';
 
 export type Risk = 'low' | 'medium' | 'high';
 
+export type SemanticFixTier =
+  | 'safe-auto'
+  | 'conditional-auto'
+  | 'manual'
+  | 'unsupported';
+
+export interface RecipePrecondition {
+  minNode?: number;
+  maxNode?: number;
+  frameworks?: string[];
+  requiredPackages?: string[];
+  moduleSystem?: 'commonjs' | 'esm' | 'any';
+  predicate?: (ctx: RecipeContext) => { ok: boolean; reason?: string };
+}
+
+export interface RecipePostcondition {
+  verifySyntax?: boolean;
+  ensureIdempotent?: boolean;
+  customCheck?: (before: string, after: string) => string | null;
+}
+
+export interface RecipeExecutionMeta {
+  id: string;
+  tier: SemanticFixTier;
+  priority: number;
+  dependsOn: string[];
+  conflictsWith: string[];
+}
+
 /**
  * Plain project facts a recipe may read (T33, framework extension E1/E3 of the capability design). The runner builds it OUTSIDE the sandbox
  * (src/core/recipe-context.ts) and passes it in as data, so a recipe stays a pure function of (source text, context).
@@ -62,6 +91,26 @@ export interface Recipe {
   outputFloor?: string;
   /** Source majors on which the old code can occur (informational; used by hop planning). */
   affects?: number[];
+  /** Human-friendly display name. */
+  name?: string;
+  /** Explicit source Node.js major versions this recipe applies to. */
+  sourceVersions?: number[];
+  /** Explicit target Node.js major versions this recipe targets. */
+  targetVersions?: number[];
+  /** Framework constraints (e.g. ['express', 'fastify']). */
+  frameworks?: string[];
+  /** Recipe IDs that must run before this recipe. */
+  dependsOn?: string[];
+  /** Recipe IDs mutually exclusive with this recipe. */
+  conflictsWith?: string[];
+  /** Higher priority wins tie-breaks & overlap resolution (default 0). */
+  priority?: number;
+  /** Preconditions checked before applying SAFE rewrites. */
+  preconditions?: RecipePrecondition;
+  /** Postconditions checked after applying edits. */
+  postconditions?: RecipePostcondition;
+  /** Semantic classification tier of this recipe. */
+  fixTier?: SemanticFixTier;
   /** Every place the recipe looked at, with a confidence. Only SAFE sites carry edits. Offsets refer to the text of `sf`. `ctx` is optional project data; without it the recipe must stay conservative. */
   analyse(sf: SourceFile, ctx?: RecipeContext): Site[];
   /** Mutates the source file in place with the SAFE sites only and returns the number of rewrites (cleanups are not counted). */
@@ -94,13 +143,41 @@ export function meetsFloor(effectiveNode: string | null | undefined, floor: stri
   return true;
 }
 
-/** Turn SAFE sites into REVIEW sites (no edits) when the replacement does not exist on the project's runtime. Pure. */
-export function applyOutputFloor(recipe: Pick<Recipe, 'outputFloor'>, sites: Site[], ctx?: RecipeContext): Site[] {
-  if (!recipe.outputFloor || meetsFloor(ctx?.effectiveNode, recipe.outputFloor)) return sites;
+/** Evaluate recipe preconditions against the supplied context. Pure. */
+export function evaluatePreconditions(
+  recipe: Pick<Recipe, 'preconditions'>,
+  ctx?: RecipeContext,
+): { ok: boolean; reason?: string } {
+  const pre = recipe.preconditions;
+  if (!pre) return { ok: true };
+  if (ctx?.effectiveNode) {
+    const major = Number(ctx.effectiveNode.split('.')[0]);
+    if (Number.isFinite(major)) {
+      if (pre.minNode !== undefined && major < pre.minNode) {
+        return { ok: false, reason: `precondition-min-node-${pre.minNode}` };
+      }
+      if (pre.maxNode !== undefined && major > pre.maxNode) {
+        return { ok: false, reason: `precondition-max-node-${pre.maxNode}` };
+      }
+    }
+  }
+  if (pre.predicate) {
+    const res = pre.predicate(ctx ?? NO_CONTEXT);
+    if (!res.ok) return res;
+  }
+  return { ok: true };
+}
+
+/** Turn SAFE sites into REVIEW sites (no edits) when the replacement does not exist on the project's runtime or preconditions fail. Pure. */
+export function applyOutputFloor(recipe: Pick<Recipe, 'outputFloor' | 'preconditions'>, sites: Site[], ctx?: RecipeContext): Site[] {
+  const preCheck = evaluatePreconditions(recipe, ctx);
+  const floorOk = !recipe.outputFloor || meetsFloor(ctx?.effectiveNode, recipe.outputFloor);
+  if (preCheck.ok && floorOk) return sites;
+  const reason = !preCheck.ok ? (preCheck.reason ?? 'precondition-failed') : 'output-floor-not-met';
   const out: Site[] = [];
   for (const s of sites) {
     if (s.confidence !== 'SAFE') out.push(s);
-    else if (!s.cleanup) out.push({ confidence: 'REVIEW', reason: 'output-floor-not-met', startLine: s.startLine, endLine: s.endLine, edits: [] }); // a cleanup site is dropped with its rewrite
+    else if (!s.cleanup) out.push({ confidence: 'REVIEW', reason, startLine: s.startLine, endLine: s.endLine, edits: [] }); // a cleanup site is dropped with its rewrite
   }
   return out;
 }

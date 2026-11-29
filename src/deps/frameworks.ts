@@ -10,7 +10,14 @@ import semver from 'semver';
 import { listSourceFiles, readSourceFile } from '../core/files.js';
 import { buildDependencyGraph, type DependencyGraphReport } from './graph.js';
 
-export type FrameworkCategory = 'web-framework' | 'build-tool' | 'test-runner' | 'linter-formatter';
+export type FrameworkCategory =
+  | 'web-framework'
+  | 'build-tool'
+  | 'test-runner'
+  | 'linter-formatter'
+  | 'serverless'
+  | 'desktop'
+  | 'realtime';
 
 export interface DetectedFramework {
   packageName: string;
@@ -106,6 +113,17 @@ const FRAMEWORK_SPECS: FrameworkSpec[] = [
   { pkg: 'mocha', name: 'Mocha', category: 'test-runner', linkedRecipes: [], evaluate: () => ({ status: 'manual-verification', note: 'Verify Mocha >= 10 for Node 20–24 ESM support.' }) },
   { pkg: 'eslint', name: 'ESLint', category: 'linter-formatter', linkedRecipes: [], evaluate: () => ({ status: 'manual-verification', note: 'Verify ESLint parser/plugins on target Node.' }) },
   { pkg: 'prettier', name: 'Prettier', category: 'linter-formatter', linkedRecipes: [], evaluate: () => ({ status: 'compatible', note: 'Prettier supports Node 18–24.' }) },
+  { pkg: '@adonisjs/core', name: 'AdonisJS', category: 'web-framework', linkedRecipes: [], evaluate: () => ({ status: 'manual-verification', note: 'AdonisJS detected; verify Adonis v5/v6 runtime and ESM compatibility on target Node.' }) },
+  { pkg: 'sails', name: 'Sails.js', category: 'web-framework', linkedRecipes: [], evaluate: () => ({ status: 'manual-verification', note: 'Sails.js detected; verify Waterline ORM and Express/Socket internals on target Node.' }) },
+  { pkg: 'meteor-node-stubs', name: 'Meteor', category: 'web-framework', linkedRecipes: [], evaluate: () => ({ status: 'manual-verification', note: 'Meteor detected; verify Fibers removal on Node >= 16/18/20/24.' }) },
+  { pkg: 'socket.io', name: 'Socket.IO', category: 'realtime', linkedRecipes: [], evaluate: (m) => m !== null && m < 4 ? { status: 'upgrade-recommended', note: 'Upgrade Socket.IO to v4+ for Node 20/22/24.' } : { status: 'compatible', note: 'Socket.IO v4+ supports Node 18–24.' } },
+  { pkg: 'electron', name: 'Electron', category: 'desktop', linkedRecipes: [], evaluate: () => ({ status: 'manual-verification', note: 'Electron bundles its own Node.js/V8 ABI; align Electron major with target Node.' }) },
+  { pkg: 'serverless', name: 'Serverless Framework', category: 'serverless', linkedRecipes: [], evaluate: () => ({ status: 'manual-verification', note: 'Verify provider.runtime in serverless.yml matches target Node.' }) },
+  { pkg: 'aws-lambda', name: 'AWS Lambda', category: 'serverless', linkedRecipes: [], evaluate: () => ({ status: 'manual-verification', note: 'Verify AWS Lambda runtime (nodejs20.x/nodejs22.x/nodejs24.x) and AWS SDK v3.' }) },
+  { pkg: '@azure/functions', name: 'Azure Functions', category: 'serverless', linkedRecipes: [], evaluate: () => ({ status: 'manual-verification', note: 'Verify Azure Functions v4 Node.js worker compatibility.' }) },
+  { pkg: '@google-cloud/functions-framework', name: 'Google Cloud Functions', category: 'serverless', linkedRecipes: [], evaluate: () => ({ status: 'manual-verification', note: 'Verify GCF Node.js runtime target and HTTP signature.' }) },
+  { pkg: '@swc/core', name: 'SWC', category: 'build-tool', linkedRecipes: [], evaluate: () => ({ status: 'compatible', note: 'Verify native @swc/core binary matches target OS/arch.' }) },
+  { pkg: 'jasmine', name: 'Jasmine', category: 'test-runner', linkedRecipes: [], evaluate: () => ({ status: 'manual-verification', note: 'Verify Jasmine >= 5 for ESM and Node 20–24 support.' }) },
 ];
 
 async function collectImportedPackages(dir: string): Promise<Set<string>> {

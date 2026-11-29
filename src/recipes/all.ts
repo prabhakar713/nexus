@@ -1,7 +1,10 @@
 import { RECIPES, getRecipe } from './index.js';
 import { CONFIG_RECIPES, getConfigRecipe, isConfigRecipeId } from './config/index.js';
-import type { Recipe, Risk } from '../core/recipe.js';
+import { nodeProtocolRecipe } from './node-protocol.js';
+import type { Recipe, Risk, SemanticFixTier } from '../core/recipe.js';
 import type { ConfigRecipe } from './config/types.js';
+
+const OPT_IN_RECIPES: Recipe[] = [nodeProtocolRecipe];
 
 /**
  * Code recipes (src/recipes/index.ts) and config recipes (src/recipes/config) in one place (T36).
@@ -16,13 +19,49 @@ export interface RecipeListing {
   /** 'code' for a recipe that rewrites source files, 'config' for one that rewrites Dockerfile, package.json, .nvmrc, YAML pipelines. */
   kind: 'code' | 'config';
   outputFloor?: string;
+  frameworks?: string[];
+  dependsOn?: string[];
+  conflictsWith?: string[];
+  priority?: number;
+  fixTier?: SemanticFixTier;
 }
 
 /** Metadata of every recipe, code first then config, each group in registry order. */
 export function allRecipeMetas(): RecipeListing[] {
-  const code = RECIPES.map((r): RecipeListing => ({ id: r.id, description: r.description, appliesTo: r.appliesTo, risk: r.risk, bankingSensitive: r.bankingSensitive, kind: 'code', ...(r.outputFloor ? { outputFloor: r.outputFloor } : {}) }));
+  const code = RECIPES.map((r): RecipeListing => ({
+    id: r.id,
+    description: r.description,
+    appliesTo: r.appliesTo,
+    risk: r.risk,
+    bankingSensitive: r.bankingSensitive,
+    kind: 'code',
+    ...(r.outputFloor ? { outputFloor: r.outputFloor } : {}),
+    ...(r.frameworks ? { frameworks: r.frameworks } : {}),
+    ...(r.dependsOn ? { dependsOn: r.dependsOn } : {}),
+    ...(r.conflictsWith ? { conflictsWith: r.conflictsWith } : {}),
+    ...(r.priority !== undefined ? { priority: r.priority } : {}),
+    ...(r.fixTier ? { fixTier: r.fixTier } : {}),
+  }));
   const config = CONFIG_RECIPES.map((r): RecipeListing => ({ id: r.id, description: r.description, appliesTo: r.appliesTo, risk: r.risk, bankingSensitive: r.bankingSensitive, kind: 'config', ...(r.outputFloor ? { outputFloor: r.outputFloor } : {}) }));
   return [...code, ...config];
+}
+
+/** Opt-in advanced recipes (not in the frozen T36 core list, but resolvable by ID). */
+export function optInRecipeMetas(): RecipeListing[] {
+  return OPT_IN_RECIPES.map((r): RecipeListing => ({
+    id: r.id,
+    description: r.description,
+    appliesTo: r.appliesTo,
+    risk: r.risk,
+    bankingSensitive: r.bankingSensitive,
+    kind: 'code',
+    ...(r.outputFloor ? { outputFloor: r.outputFloor } : {}),
+    ...(r.frameworks ? { frameworks: r.frameworks } : {}),
+    ...(r.dependsOn ? { dependsOn: r.dependsOn } : {}),
+    ...(r.conflictsWith ? { conflictsWith: r.conflictsWith } : {}),
+    ...(r.priority !== undefined ? { priority: r.priority } : {}),
+    ...(r.fixTier ? { fixTier: r.fixTier } : {}),
+  }));
 }
 
 export function allRecipeIds(): string[] {
@@ -67,13 +106,61 @@ export function selectRecipesForTransition(
 
 export interface ResolvedRecipes { code: Recipe[]; config: ConfigRecipe[] }
 
-/** Resolve ids that may mix code and config recipes. Throws "Unknown recipe" before anything runs. Order of each group follows the ids. */
+/**
+ * Topologically order recipes respecting `dependsOn` edges, breaking ties by `priority` (desc), `appliesTo` (asc), and `id`.
+ * Throws on circular dependencies among the provided recipes.
+ */
+export function orderRecipesByDependency<T extends { id: string; dependsOn?: string[]; priority?: number; appliesTo?: number }>(recipes: T[]): T[] {
+  const byId = new Map(recipes.map((r) => [r.id, r]));
+  const inDegree = new Map<string, number>();
+  const adj = new Map<string, string[]>();
+  for (const r of recipes) {
+    inDegree.set(r.id, 0);
+    adj.set(r.id, []);
+  }
+  for (const r of recipes) {
+    for (const dep of r.dependsOn ?? []) {
+      if (!byId.has(dep)) continue;
+      adj.get(dep)!.push(r.id);
+      inDegree.set(r.id, (inDegree.get(r.id) ?? 0) + 1);
+    }
+  }
+  const cmp = (a: T, b: T) =>
+    (b.priority ?? 0) - (a.priority ?? 0) ||
+    (a.appliesTo ?? 0) - (b.appliesTo ?? 0) ||
+    a.id.localeCompare(b.id);
+  const queue = recipes.filter((r) => (inDegree.get(r.id) ?? 0) === 0).sort(cmp);
+  const ordered: T[] = [];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    ordered.push(cur);
+    for (const nextId of adj.get(cur.id) ?? []) {
+      const deg = (inDegree.get(nextId) ?? 0) - 1;
+      inDegree.set(nextId, deg);
+      if (deg === 0) {
+        queue.push(byId.get(nextId)!);
+        queue.sort(cmp);
+      }
+    }
+  }
+  if (ordered.length !== recipes.length) {
+    const remaining = recipes.filter((r) => !ordered.includes(r)).map((r) => r.id);
+    throw new Error(`Circular recipe dependency detected involving: ${remaining.join(', ')}`);
+  }
+  return ordered;
+}
+
+/** Resolve ids that may mix code, opt-in advanced, and config recipes. Throws "Unknown recipe" before anything runs. Order of each group follows the ids. */
 export function resolveRecipes(ids: string[]): ResolvedRecipes {
   const code: Recipe[] = [];
   const config: ConfigRecipe[] = [];
   for (const id of ids) {
-    if (isConfigRecipeId(id)) config.push(getConfigRecipe(id));
-    else code.push(getRecipe(id));
+    if (isConfigRecipeId(id)) {
+      config.push(getConfigRecipe(id));
+    } else {
+      const optIn = OPT_IN_RECIPES.find((r) => r.id === id);
+      code.push(optIn ?? getRecipe(id));
+    }
   }
   return { code, config };
 }

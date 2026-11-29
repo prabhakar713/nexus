@@ -1,7 +1,7 @@
 'use strict';
 
 const vscode = require('vscode');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { existsSync, readdirSync, readFileSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -96,23 +96,24 @@ function resolveCliPath(rootDir) {
     return { kind: 'js', path: process.env.NEXUS_CLI_PATH };
   }
 
-  // 3. Bundled inside extension (.vsix standalone) + local workspace / sibling / node_modules candidates
+  // 3. Local workspace / node_modules candidates first, then bundled inside extension (.vsix standalone)
   const roots = [rootDir, ...(vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath)].filter(Boolean);
-  const candidates = [
-    path.resolve(__dirname, 'bundled', 'dist', 'cli', 'index.js'),
-    path.resolve(__dirname, 'dist', 'cli', 'index.js'),
-    path.resolve(__dirname, '..', 'dist', 'cli', 'index.js'),
-  ];
+  const candidates = [];
   for (const r of roots) {
     candidates.push(
-      path.join(r, 'node_modules', 'enbd-nexus', 'dist', 'cli', 'index.js'),
-      path.join(r, 'node_modules', 'nexus', 'dist', 'cli', 'index.js'),
       path.join(r, 'dist', 'cli', 'index.js'),
       path.join(r, 'nexus', 'dist', 'cli', 'index.js'),
+      path.join(r, 'node_modules', 'enbd-nexus', 'dist', 'cli', 'index.js'),
+      path.join(r, 'node_modules', 'nexus', 'dist', 'cli', 'index.js'),
       path.resolve(r, '..', 'nexus', 'dist', 'cli', 'index.js'),
       path.resolve(r, '..', '..', 'nexus', 'dist', 'cli', 'index.js'),
     );
   }
+  candidates.push(
+    path.resolve(__dirname, '..', 'dist', 'cli', 'index.js'),
+    path.resolve(__dirname, 'dist', 'cli', 'index.js'),
+    path.resolve(__dirname, 'bundled', 'dist', 'cli', 'index.js'),
+  );
   for (const c of candidates) {
     if (existsSync(c)) return { kind: 'js', path: c };
   }
@@ -133,37 +134,75 @@ function resolveCliPath(rootDir) {
   return null;
 }
 
+function probeNodeMajor(bin) {
+  try {
+    const r = spawnSync(bin, ['-p', 'process.versions.node'], { encoding: 'utf8', timeout: 3000 });
+    if (r.error || r.status !== 0) return null;
+    const major = Number(String(r.stdout || '').trim().split('.')[0]);
+    return Number.isFinite(major) ? major : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseNodeDirVersion(name) {
+  const m = /^node-v?(\d+)\.(\d+)\.(\d+)/.exec(name);
+  if (!m) return [0, 0, 0];
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
 function resolveNodeBin(rootDir) {
   const cfg = vscode.workspace.getConfiguration('nexus').get('nodePath');
   if (cfg && cfg !== 'node' && existsSync(cfg)) return cfg;
   if (process.env.NEXUS_NODE_PATH && existsSync(process.env.NEXUS_NODE_PATH)) return process.env.NEXUS_NODE_PATH;
 
+  const candidates = [];
   const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
   const onPath = findOnPath([nodeName]);
-  if (onPath) return onPath;
+  if (onPath) candidates.push(onPath);
+
+  const safeRoot = rootDir || __dirname;
   const toolRoots = [
-    path.resolve(rootDir, '..', '..', '.tools'),
-    path.resolve(rootDir, '..', '.tools'),
+    path.resolve(safeRoot, '..', '..', '.tools'),
+    path.resolve(safeRoot, '..', '.tools'),
+    path.resolve(safeRoot, '.tools'),
     path.resolve(__dirname, '..', '..', '.tools'),
   ];
   for (const toolsDir of toolRoots) {
     if (!existsSync(toolsDir)) continue;
     try {
-      for (const entry of readdirSync(toolsDir)) {
-        if (!entry.startsWith('node-')) continue;
+      const entries = readdirSync(toolsDir)
+        .filter((e) => e.startsWith('node-'))
+        .sort((a, b) => {
+          const archMatchA = a.includes(process.arch) ? 1 : 0;
+          const archMatchB = b.includes(process.arch) ? 1 : 0;
+          if (archMatchA !== archMatchB) return archMatchB - archMatchA;
+          const va = parseNodeDirVersion(a);
+          const vb = parseNodeDirVersion(b);
+          return vb[0] - va[0] || vb[1] - va[1] || vb[2] - va[2];
+        });
+      for (const entry of entries) {
         const bin = process.platform === 'win32'
           ? path.join(toolsDir, entry, 'node.exe')
           : path.join(toolsDir, entry, 'bin', 'node');
-        if (existsSync(bin)) return bin;
+        if (existsSync(bin)) candidates.push(bin);
       }
     } catch {
       // Ignore unreadable .tools directory.
     }
   }
   for (const c of ['/opt/homebrew/bin/node', '/usr/local/bin/node']) {
-    if (existsSync(c)) return c;
+    if (existsSync(c)) candidates.push(c);
   }
-  return cfg || 'node';
+
+  let fallbackRunnable = null;
+  for (const bin of [...new Set(candidates)]) {
+    const major = probeNodeMajor(bin);
+    if (major === null) continue; // skips wrong-arch (-86 / EBADARCH) or broken binaries
+    if (major >= 20) return bin;
+    if (!fallbackRunnable) fallbackRunnable = bin;
+  }
+  return fallbackRunnable || cfg || 'node';
 }
 
 function discoverServices(workspaceRoot) {
@@ -193,6 +232,20 @@ function resolveDefaultRoot(workspaceRoot) {
   if (existsSync(path.join(pilot, 'package.json'))) return pilot;
   const all = discoverServices(workspaceRoot);
   return all[0] || workspaceRoot;
+}
+
+function getTargetMajor() {
+  const val = vscode.workspace.getConfiguration('nexus').get('targetMajor');
+  return val === '20' || val === '22' || val === '24' ? val : '24';
+}
+
+function isInsideDir(rootDir, filePath) {
+  const absRoot = path.resolve(rootDir);
+  const absFile = path.resolve(filePath);
+  if (process.platform === 'win32') {
+    return absFile.toLowerCase().startsWith(absRoot.toLowerCase() + path.sep);
+  }
+  return absFile.startsWith(absRoot + path.sep);
 }
 
 function detectSourceMajor(rootDir) {
@@ -395,14 +448,18 @@ class NexusTreeProvider {
       const diagDesc = this.diagnosticsReport
         ? `${this.diagnosticsReport.risk.level} (${this.diagnosticsReport.risk.score})`
         : 'compat + deps';
+      const targetMajor = getTargetMajor();
       const steps = [
         { label: '1. Scan & Detect', desc: `${this.report.findings.length} findings`, cmd: 'nexus.detect', icon: 'search' },
         { label: '2. Diagnose & Risk', desc: diagDesc, cmd: 'nexus.diagnose', icon: 'shield' },
-        { label: '3. Generate Char. Tests', desc: this.testGenDone ? 'generated' : 'click to run', cmd: 'nexus.testGen', icon: 'beaker' },
-        { label: '4. Apply SAFE Rewrites', desc: `${this.report.findings.filter(isAutoFixable).length} auto-fix`, cmd: 'nexus.applySafe', icon: 'wand' },
-        { label: '5. Run Tests on Node 24', desc: 'verify suite', cmd: 'nexus.runTestsNode24', icon: 'play' },
-        { label: '6. Verify Runtime', desc: 'startup + RSS', cmd: 'nexus.runtimeVerify', icon: 'debug-start' },
-        { label: '7. Open HTML Report', desc: 'full-report.html', cmd: 'nexus.openReport', icon: 'file-code' },
+        { label: '3. Build Upgrade Plan', desc: `target Node ${targetMajor}`, cmd: 'nexus.plan', icon: 'list-ordered' },
+        { label: '4. Preview Dry-Run', desc: 'non-mutating diff', cmd: 'nexus.previewDryRun', icon: 'eye' },
+        { label: '5. Generate Char. Tests', desc: this.testGenDone ? 'generated' : 'click to run', cmd: 'nexus.testGen', icon: 'beaker' },
+        { label: '6. Apply SAFE Rewrites', desc: `${this.report.findings.filter(isAutoFixable).length} auto-fix`, cmd: 'nexus.applySafe', icon: 'wand' },
+        { label: `7. Run Tests on Node ${targetMajor}`, desc: 'verify suite', cmd: 'nexus.runTestsNode24', icon: 'play' },
+        { label: '8. Verify Runtime', desc: 'startup + RSS', cmd: 'nexus.runtimeVerify', icon: 'debug-start' },
+        { label: '9. Open HTML Report', desc: 'full-report.html', cmd: 'nexus.openReport', icon: 'file-code' },
+        { label: '10. Rollback Manifest', desc: 'restore snapshot', cmd: 'nexus.rollback', icon: 'discard' },
       ];
       return steps.map((s) => {
         const t = new vscode.TreeItem(s.label, vscode.TreeItemCollapsibleState.None);
@@ -673,6 +730,59 @@ function activate(context) {
         vscode.window.showErrorMessage(`NEXUS test-gen failed: ${e.message}`);
       }
     }),
+    vscode.commands.registerCommand('nexus.previewDryRun', async () => {
+      const root = getRoot();
+      if (!root) return;
+      const args = ['run', root, '--type-aware'];
+      for (const r of SAFE_RECIPES) args.push('--recipe', r);
+      try {
+        const res = await runNexus(root, args, log);
+        vscode.window.showInformationMessage(
+          `NEXUS Dry-Run Preview: ${res.totalEdits} SAFE edit(s) across ${res.changed.length} file(s) (no files modified).`,
+        );
+        return res;
+      } catch (e) {
+        log.appendLine(`Preview error: ${e.message}`);
+        vscode.window.showErrorMessage(`NEXUS preview failed: ${e.message}`);
+      }
+    }),
+    vscode.commands.registerCommand('nexus.plan', async () => {
+      const root = getRoot();
+      if (!root) return;
+      try {
+        const res = await runNexus(root, ['plan', '--project', root], log);
+        vscode.window.showInformationMessage(
+          `NEXUS Plan (${res.status}): Node ${res.current ?? '?'} -> ${res.target} | Rungs: ${(res.rungs || []).length}`,
+        );
+        return res;
+      } catch (e) {
+        log.appendLine(`Plan error: ${e.message}`);
+        vscode.window.showErrorMessage(`NEXUS plan failed: ${e.message}`);
+      }
+    }),
+    vscode.commands.registerCommand('nexus.rollback', async (manifestPathArg) => {
+      const root = getRoot();
+      if (!root) return;
+      let manifestPath = manifestPathArg;
+      if (!manifestPath && typeof vscode.window.showInputBox === 'function') {
+        manifestPath = await vscode.window.showInputBox({
+          prompt: 'Enter path to NEXUS rollback manifest JSON file',
+          placeHolder: path.join(root, '.nexus-enterprise', 'rollback-mig-....json'),
+        });
+      }
+      if (!manifestPath) return;
+      try {
+        const res = await runNexus(root, ['rollback', '--manifest', manifestPath, '--json'], log);
+        vscode.window.showInformationMessage(
+          `NEXUS Rollback: restored ${res.restored.length} file(s), skipped ${res.skippedDeveloperModified.length} developer-modified file(s).`,
+        );
+        await refreshDetect();
+        return res;
+      } catch (e) {
+        log.appendLine(`Rollback error: ${e.message}`);
+        vscode.window.showErrorMessage(`NEXUS rollback failed: ${e.message}`);
+      }
+    }),
     vscode.commands.registerCommand('nexus.applySafe', async () => {
       const root = getRoot();
       if (!root) return;
@@ -690,9 +800,10 @@ function activate(context) {
     vscode.commands.registerCommand('nexus.runTestsNode24', async () => {
       const root = getRoot();
       if (!root) return;
+      const targetMajor = getTargetMajor();
       const nodeBinDir = path.dirname(resolveNodeBin(root));
       const term = vscode.window.createTerminal({
-        name: `NEXUS Node 24 Tests (${path.basename(root)})`,
+        name: `NEXUS Node ${targetMajor} Tests (${path.basename(root)})`,
         cwd: root,
         env: { PATH: `${nodeBinDir}${path.delimiter}${process.env.PATH || ''}` },
       });
@@ -703,9 +814,10 @@ function activate(context) {
       const root = getRoot();
       if (!root) return;
       const fromMajor = detectSourceMajor(root);
+      const targetMajor = getTargetMajor();
       const outDir = path.join(os.tmpdir(), 'nexus-vscode-report');
       try {
-        const res = await runNexus(root, ['report', root, '--from', fromMajor, '--to', '24', '--out', outDir, '--format', 'full-html'], log);
+        const res = await runNexus(root, ['report', root, '--from', fromMajor, '--to', targetMajor, '--out', outDir, '--format', 'full-html'], log);
         await vscode.env.openExternal(vscode.Uri.file(res.file));
       } catch (e) {
         log.appendLine(`Report error: ${e.message}`);
@@ -716,11 +828,12 @@ function activate(context) {
       const root = getRoot();
       if (!root) return;
       const fromMajor = detectSourceMajor(root);
+      const targetMajor = getTargetMajor();
       try {
-        const res = await runNexus(root, ['diagnose', root, '--from', fromMajor, '--to', '24', '--json'], log);
+        const res = await runNexus(root, ['diagnose', root, '--from', fromMajor, '--to', targetMajor, '--json'], log);
         provider.setDiagnosticsReport(res);
         vscode.window.showInformationMessage(
-          `NEXUS Diagnostics (${fromMajor}->24) — Risk: ${res.risk.level} (score ${res.risk.score}) | Recipes: ${res.selectedRecipes.length} | Conflicts: ${res.conflicts.length}`,
+          `NEXUS Diagnostics (${fromMajor}->${targetMajor}) — Risk: ${res.risk.level} (score ${res.risk.score}) | Recipes: ${res.selectedRecipes.length} | Conflicts: ${res.conflicts.length}`,
         );
       } catch (e) {
         log.appendLine(`Diagnose error: ${e.message}`);
@@ -736,9 +849,9 @@ function activate(context) {
       }
       try {
         const res = await runNexus(root, ['runtime-verify', entryFile, '--node', resolveNodeBin(root), '--json'], log);
-        vscode.window.showInformationMessage(
-          `NEXUS Runtime Verify — ${String(res.status).toUpperCase()} (${res.metrics.startupMs}ms, ${res.metrics.rssMb}MB RSS)`,
-        );
+        const msg = `NEXUS Runtime Verify — ${String(res.status).toUpperCase()} (${res.metrics.startupMs}ms, ${res.metrics.rssMb}MB RSS)`;
+        if (res.status === 'passed') vscode.window.showInformationMessage(msg);
+        else vscode.window.showErrorMessage(msg);
       } catch (e) {
         log.appendLine(`Runtime verify error: ${e.message}`);
         vscode.window.showErrorMessage(`NEXUS runtime-verify failed: ${e.message}`);
@@ -760,10 +873,11 @@ function activate(context) {
       const line = resolvedFinding?.line || (vscode.window.activeTextEditor ? vscode.window.activeTextEditor.selection.active.line + 1 : 1);
       const ruleId = resolvedFinding?.ruleId || 'NEXUS';
       const msg = resolvedFinding?.message || 'Review Node.js 24 compatibility at this site.';
+      const targetMajor = getTargetMajor();
       const prompt = [
-        `Fix NEXUS finding ${ruleId} (${ruleLabel(ruleId)}) at ${targetFile}:${line} in ${path.basename(root)} for Node.js 24.`,
+        `Fix NEXUS finding ${ruleId} (${ruleLabel(ruleId)}) at ${targetFile}:${line} in ${path.basename(root)} for Node.js ${targetMajor}.`,
         `Guidance: ${msg}`,
-        `Rules: preserve business logic and formatting, make the minimal safe edit, and run npm test on Node 24 to verify.`,
+        `Rules: preserve business logic and formatting, make the minimal safe edit, and run npm test on Node ${targetMajor} to verify.`,
       ].join('\n');
 
       if (vscode.env?.clipboard) {
@@ -778,8 +892,10 @@ function activate(context) {
         }
       }
       if ((aiTarget === 'claude-cli' || aiTarget === 'both') && typeof vscode.window.createTerminal === 'function') {
-        const oneLinePrompt = prompt.replace(/\n+/g, ' ');
-        const quotedPrompt = `'${oneLinePrompt.replace(/'/g, "'\\''")}'`;
+        const oneLinePrompt = prompt.replace(/[\r\n\0]+/g, ' ').trim();
+        const quotedPrompt = process.platform === 'win32'
+          ? `"${oneLinePrompt.replace(/"/g, '\\"')}"`
+          : `'${oneLinePrompt.replace(/'/g, "'\\''")}'`;
         const term = vscode.window.createTerminal({ name: `NEXUS + Claude (${path.basename(root)})`, cwd: root });
         term.show();
         term.sendText(`claude ${quotedPrompt}`);
@@ -795,8 +911,7 @@ function activate(context) {
       vscode.workspace.onDidSaveTextDocument((doc) => {
         const root = getRoot();
         if (!root || !doc?.uri?.fsPath) return;
-        const abs = path.resolve(doc.uri.fsPath);
-        if (!abs.startsWith(path.resolve(root) + path.sep)) return;
+        if (!isInsideDir(root, doc.uri.fsPath)) return;
         if (saveTimer) clearTimeout(saveTimer);
         saveTimer = setTimeout(() => { void refreshDetect(); }, 400);
       })
