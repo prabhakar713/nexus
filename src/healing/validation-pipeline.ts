@@ -24,6 +24,7 @@ import { buildDependencyGraph } from '../deps/graph.js';
 import { detectFrameworksAndTooling } from '../deps/frameworks.js';
 import { evaluateQualityGates, type GateWaiver, type QualityGateResult } from '../enterprise/risk-gates.js';
 import { verifyRuntimeExecution } from '../runtime/verifier.js';
+import type { PluginExtensionHost } from '../plugins/extension-host.js';
 
 export type ValidationStageKey =
   | 'syntax'
@@ -41,10 +42,38 @@ export interface PipelineStageOutcome {
   detail: string;
 }
 
+export type MigrationLifecycleState =
+  | 'ANALYSIS_COMPLETED'
+  | 'MIGRATION_PLANNED'
+  | 'MIGRATION_APPLIED'
+  | 'VALIDATION_PASSED'
+  | 'VALIDATION_FAILED'
+  | 'REQUIRES_MANUAL_INTERVENTION'
+  | 'ROLLED_BACK';
+
+export function resolveMigrationLifecycleState(input: {
+  rolledBack?: boolean;
+  requiresManualIntervention?: boolean;
+  transformationCompleted?: boolean;
+  overallPassed?: boolean;
+  plannedOnly?: boolean;
+  analysisOnly?: boolean;
+}): MigrationLifecycleState {
+  if (input.rolledBack) return 'ROLLED_BACK';
+  if (input.analysisOnly) return 'ANALYSIS_COMPLETED';
+  if (input.plannedOnly) return 'MIGRATION_PLANNED';
+  if (!input.transformationCompleted) return 'VALIDATION_FAILED';
+  if (input.overallPassed === false) return 'VALIDATION_FAILED';
+  if (input.requiresManualIntervention) return 'REQUIRES_MANUAL_INTERVENTION';
+  if (input.overallPassed === true) return 'VALIDATION_PASSED';
+  return 'MIGRATION_APPLIED';
+}
+
 export interface MigrationValidationPipelineReport {
   schema: 1;
   dir: string;
   targetMajor: number;
+  lifecycleState: MigrationLifecycleState;
   transformationCompleted: boolean;
   syntaxPassed: boolean;
   typeCheckPassed: boolean;
@@ -86,6 +115,7 @@ export async function runValidationPipeline(
     executeScripts?: boolean;
     runtimeEntry?: string;
     waivers?: GateWaiver[];
+    extensionHost?: PluginExtensionHost;
   } = {},
 ): Promise<MigrationValidationPipelineReport> {
   const absDir = path.resolve(dir);
@@ -205,6 +235,17 @@ export async function runValidationPipeline(
     stages.push({ stage: 'runtime', status: 'skipped', detail: 'No runtimeEntry configured' });
   }
 
+  let pluginHooksOk = true;
+  for (const hook of opts.extensionHost?.getExtensions().validationHooks ?? []) {
+    const out = hook.check(absDir);
+    if (!out.ok) pluginHooksOk = false;
+    stages.push({
+      stage: 'runtime',
+      status: out.ok ? 'passed' : 'failed',
+      detail: `Plugin hook "${hook.id}": ${out.detail}`,
+    });
+  }
+
   const allChecksOk =
     transformationCompleted &&
     syntaxPassed &&
@@ -213,7 +254,8 @@ export async function runValidationPipeline(
     scriptOk.lint &&
     scriptOk.tests &&
     scriptOk.build &&
-    runtimeValidationPassed;
+    runtimeValidationPassed &&
+    pluginHooksOk;
 
   const qualityGates = evaluateQualityGates(
     {
@@ -225,10 +267,18 @@ export async function runValidationPipeline(
     opts.waivers ?? [],
   );
 
+  const overallPassed = qualityGates.passed && allChecksOk;
+  const lifecycleState = resolveMigrationLifecycleState({
+    transformationCompleted,
+    overallPassed,
+    requiresManualIntervention: !frameworkCompatPassed,
+  });
+
   return {
     schema: 1,
     dir: absDir,
     targetMajor,
+    lifecycleState,
     transformationCompleted,
     syntaxPassed,
     typeCheckPassed,

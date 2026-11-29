@@ -6,39 +6,65 @@
  * weakening stricter security rules, and computes real-data fleet metrics.
  */
 
-export type EnterpriseRole =
-  | 'platform-admin'
-  | 'migration-admin'
-  | 'repo-owner'
-  | 'app-team'
-  | 'security-reviewer'
-  | 'approver'
-  | 'auditor';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  ACTION_ROLES,
+  assertAuthorized,
+  type ControlPlaneAction,
+  type EnterpriseRole,
+} from './rbac.js';
 
-export type ControlPlaneAction =
-  | 'register-repo'
-  | 'create-campaign'
-  | 'run-campaign'
-  | 'approve-high-risk'
-  | 'open-pr'
-  | 'rollback'
-  | 'read-metrics';
+export { ACTION_ROLES, assertAuthorized, type ControlPlaneAction, type EnterpriseRole };
 
-const ACTION_ROLES: Record<ControlPlaneAction, EnterpriseRole[]> = {
-  'register-repo': ['platform-admin', 'migration-admin', 'repo-owner'],
-  'create-campaign': ['platform-admin', 'migration-admin'],
-  'run-campaign': ['platform-admin', 'migration-admin'],
-  'approve-high-risk': ['platform-admin', 'security-reviewer', 'approver'],
-  'open-pr': ['platform-admin', 'migration-admin', 'repo-owner'],
-  'rollback': ['platform-admin', 'migration-admin', 'repo-owner'],
-  'read-metrics': ['platform-admin', 'migration-admin', 'repo-owner', 'app-team', 'security-reviewer', 'approver', 'auditor'],
-};
+export interface SignedRoleTokenPayload {
+  sub: string;
+  role: EnterpriseRole;
+  exp: number;
+}
 
-export function assertAuthorized(role: EnterpriseRole, action: ControlPlaneAction): void {
-  const allowed = ACTION_ROLES[action];
-  if (!allowed.includes(role)) {
-    throw new Error(`Unauthorized role "${role}" for action "${action}". Allowed: ${allowed.join(', ')}.`);
+/** Issue an HMAC-SHA256 signed role token for control-plane authentication. */
+export function issueAuthToken(sub: string, role: EnterpriseRole, secret: string, ttlSeconds = 3600): string {
+  if (!secret || secret.length < 16) {
+    throw new Error('Auth token signing requires a secret of at least 16 characters.');
   }
+  const payload: SignedRoleTokenPayload = {
+    sub,
+    role,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = createHmac('sha256', secret).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+/** Verify an HMAC-SHA256 signed role token and return its payload. */
+export function verifyAuthToken(token: string, secret: string): SignedRoleTokenPayload {
+  const parts = token.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    throw new Error('Malformed auth token.');
+  }
+  const [encoded, sig] = parts;
+  const expected = createHmac('sha256', secret).update(encoded).digest('base64url');
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    throw new Error('Invalid auth token signature.');
+  }
+  const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SignedRoleTokenPayload;
+  if (typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) {
+    throw new Error('Auth token expired.');
+  }
+  if (!ACTION_ROLES['read-metrics'].includes(payload.role)) {
+    throw new Error(`Unknown role in auth token: ${String(payload.role)}`);
+  }
+  return payload;
+}
+
+/** Authenticate a signed token and authorize the requested control-plane action. */
+export function assertTokenAuthorized(token: string, secret: string, action: ControlPlaneAction): SignedRoleTokenPayload {
+  const payload = verifyAuthToken(token, secret);
+  assertAuthorized(payload.role, action);
+  return payload;
 }
 
 export interface EnterprisePolicy {

@@ -37,6 +37,8 @@ import { generateMigrationPreview } from '../core/preview.js';
 import { auditBankingSecurity } from '../enterprise/banking-security.js';
 import { generateCiCdTemplate, type CiCdProvider } from '../enterprise/cicd.js';
 import { MultiAgentCoordinator } from '../ai/agents.js';
+import { createAiProvider, type AiProviderKind } from '../ai/provider.js';
+import { startNexusServer } from '../api/server.js';
 import { makeCliContext } from './context.js';
 import { registerExplain } from './register-explain.js';
 import { registerInit } from './register-init.js';
@@ -274,15 +276,18 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--runtime <version>', 'the Node version the code runs on today (for example 20 or 20.11.1); overrides what is read from the project')
     .option('--require-baseline <evidenceDir>', 'refuse (exit 2, BASELINE_NOT_READY) unless "nexus baseline check" is READY for this evidence folder. Applies to a dry run too.')
     .option('--type-aware', 'load tsconfig.json when available for type-aware context')
+    .option('--include-config', 'include config file recipes when auto-selecting via --from', false)
     .option('--format <kind>', 'json (default) or pretty: human-readable file-by-file view', 'json')
-    .action(async (projectDir: string, opts: { recipe?: string[]; from?: string; to?: string; write?: boolean; force?: boolean; branch?: string; commit?: boolean; diff?: boolean; patchOut?: string; check?: boolean; planOut?: string; pin?: string; stage?: string; runtime?: string; requireBaseline?: string; typeAware?: boolean; format?: string }) => {
+    .action(async (projectDir: string, opts: { recipe?: string[]; from?: string; to?: string; write?: boolean; force?: boolean; branch?: string; commit?: boolean; diff?: boolean; patchOut?: string; check?: boolean; planOut?: string; pin?: string; stage?: string; runtime?: string; requireBaseline?: string; typeAware?: boolean; includeConfig?: boolean; format?: string }) => {
       assertProjectDir(projectDir);
       if (opts.format && opts.format !== 'json' && opts.format !== 'pretty') throw new Error('--format must be json or pretty');
       if (opts.requireBaseline !== undefined) assertBaselineReady(projectDir, opts.requireBaseline);
       let recipeIds = opts.recipe ?? [];
       if (recipeIds.length === 0) {
         if (opts.from === undefined) throw new Error('run needs --recipe <ids...> or --from <major>');
-        recipeIds = selectRecipesForTransition(Number(opts.from), Number(opts.to ?? TARGET_MAJOR)).map((r) => r.id);
+        recipeIds = selectRecipesForTransition(Number(opts.from), Number(opts.to ?? TARGET_MAJOR), {
+          includeConfig: opts.includeConfig === true,
+        }).map((r) => r.id);
       }
       const report = await runRecipes(projectDir, recipeIds, {
         write: opts.write === true,
@@ -589,11 +594,11 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       if (opts.strict && report.requiresSecurityReview) process.exitCode = 1;
     });
 
-  withAudit(program.command('cicd <provider>').description('Generate CI/CD pipeline templates (github-actions, jenkins, gitlab-ci, azure-devops, generic).'))
+  withAudit(program.command('cicd <provider>').description('Generate CI/CD pipeline templates (github-actions, jenkins, gitlab-ci, azure-devops, bitbucket-pipelines, generic).'))
     .option('--to <major>', 'target Node.js major', String(TARGET_MAJOR))
     .option('--out <file>', 'write template to file instead of stdout')
     .action((provider: string, opts: { to: string; out?: string }) => {
-      const validProviders: CiCdProvider[] = ['github-actions', 'jenkins', 'gitlab-ci', 'azure-devops', 'generic'];
+      const validProviders: CiCdProvider[] = ['github-actions', 'jenkins', 'gitlab-ci', 'azure-devops', 'bitbucket-pipelines', 'generic'];
       if (!validProviders.includes(provider as CiCdProvider)) {
         throw new Error(`Unsupported CI/CD provider "${provider}". Expected one of: ${validProviders.join(', ')}`);
       }
@@ -609,14 +614,59 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   withAudit(program.command('ai-diagnose <projectDir>').description('Run the 8-agent MultiAgentCoordinator diagnostic workflow (zero-egress deterministic mode by default).'))
     .option('--from <major>', 'current Node.js major', '18')
     .option('--to <major>', 'target Node.js major', String(TARGET_MAJOR))
-    .action(async (projectDir: string, opts: { from: string; to: string }) => {
+    .option('--ai-provider <kind>', 'AI provider (none, openai, azure-openai, anthropic, local, enterprise-hosted)', 'none')
+    .option('--model <name>', 'AI model name')
+    .option('--endpoint <url>', 'custom AI endpoint URL')
+    .option('--auth-env <var>', 'environment variable holding the AI API key')
+    .action(async (projectDir: string, opts: { from: string; to: string; aiProvider: string; model?: string; endpoint?: string; authEnv?: string }) => {
       assertProjectDir(projectDir);
-      const coordinator = new MultiAgentCoordinator();
+      const provider = createAiProvider({
+        kind: opts.aiProvider as AiProviderKind,
+        ...(opts.model ? { model: opts.model } : {}),
+        ...(opts.endpoint ? { endpoint: opts.endpoint } : {}),
+        ...(opts.authEnv ? { authEnvVar: opts.authEnv } : {}),
+      });
+      const coordinator = new MultiAgentCoordinator(provider);
       const report = await coordinator.run(projectDir, {
         fromMajor: Number(opts.from),
         toMajor: Number(opts.to),
       });
       print(report);
+    });
+
+  program.command('serve').description('Start the local NEXUS HTTP Control-Plane API & Web Dashboard (binds 127.0.0.1 by default).')
+    .option('--port <port>', 'HTTP port to listen on', '4310')
+    .option('--host <host>', 'host interface to bind', '127.0.0.1')
+    .option('--auth-env <var>', 'environment variable holding the HMAC signing secret for Bearer auth')
+    .option('--state-dir <dir>', 'persistent control-plane state directory', '.nexus-control-plane')
+    .option('--campaign-root <dir>', 'control-plane root directory for migration campaigns')
+    .option('--rate-limit <n>', 'per-IP HTTP requests per minute limit', '120')
+    .action(async (opts: { port: string; host: string; authEnv?: string; stateDir?: string; campaignRoot?: string; rateLimit?: string }) => {
+      const authSecret = opts.authEnv ? process.env[opts.authEnv] : undefined;
+      const campaignRoot = opts.campaignRoot ?? opts.stateDir;
+      const rateLimitPerMin = opts.rateLimit ? Number(opts.rateLimit) : undefined;
+      const handle = await startNexusServer({
+        port: Number(opts.port),
+        host: opts.host,
+        ...(opts.stateDir ? { stateDir: opts.stateDir } : {}),
+        ...(campaignRoot ? { campaignRoot } : {}),
+        ...(rateLimitPerMin && Number.isFinite(rateLimitPerMin) ? { rateLimitPerMin } : {}),
+        ...(authSecret ? { authSecret } : {}),
+      });
+      print({ status: 'listening', url: handle.url, port: handle.port, authRequired: Boolean(authSecret), stateDir: opts.stateDir, campaignRoot });
+    });
+
+  program.command('completion <shell>').description('Print shell completion script for bash or zsh.')
+    .action((shell: string) => {
+      if (shell !== 'bash' && shell !== 'zsh') {
+        throw new Error(`Unsupported shell "${shell}". Expected bash or zsh.`);
+      }
+      const cmds = 'scan analyze detect plan preview run apply suggest fix upgrade baseline compare deps frameworks audit-security cicd ai-diagnose serve mcp report rollback doctor';
+      if (shell === 'zsh') {
+        process.stdout.write(`#compdef nexus enbd-nexus\n_nexus() {\n  local -a subcmds\n  subcmds=(${cmds})\n  _describe 'command' subcmds\n}\ncompdef _nexus nexus enbd-nexus\n`);
+      } else {
+        process.stdout.write(`_nexus_complete() {\n  local cur="\${COMP_WORDS[COMP_CWORD]}"\n  COMPREPLY=( $(compgen -W "${cmds}" -- "$cur") )\n}\ncomplete -F _nexus_complete nexus enbd-nexus\n`);
+      }
     });
 
   const ctx = makeCliContext(program, { withAudit, print, note, summary });

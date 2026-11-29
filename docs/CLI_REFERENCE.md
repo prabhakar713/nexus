@@ -18,4 +18,5 @@ Both `nexus` and `enbd-nexus` executables invoke the same CLI (`dist/cli/index.j
 - `report [dir] --from <n> --to <m> --out <dir> [--format full-html|json|md|jsonl|csv]` — Generates evidence outside the project.
 - `rollback` / `quality-gate` / `deploy-check` / `benchmark` — Enterprise recovery and gating.
 - `mcp` — Starts stdio JSON-RPC 2.0 MCP server.
+- `serve [--port 4310] [--host 127.0.0.1] [--auth-env <var>] [--state-dir .nexus-control-plane] [--campaign-root <dir>] [--rate-limit 120]` — Starts the HTTP Control-Plane API & 6-tab Web Dashboard (`http://127.0.0.1:4310/`).
 - `org` / `fleet` / `campaign` / `fleet-metrics` / `migrate-all` — Multi-repo fleet orchestration.

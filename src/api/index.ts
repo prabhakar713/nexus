@@ -49,6 +49,7 @@ export interface EngineMigrateOptions {
   dryRun?: boolean;
   typeAware?: boolean;
   includeConfig?: boolean;
+  includeDeprecated?: boolean;
   force?: boolean;
 }
 
@@ -185,7 +186,10 @@ export function createMigrationEngine(options: MigrationEngineOptions): NexusMig
         const loaded = await resolveConfig();
         const from = options.sourceNodeVersion ?? loaded.config.sourceMajor ?? sourceMajor;
         const to = options.targetNodeVersion ?? loaded.config.targetMajor ?? targetMajor;
-        const selected = selectRecipesForTransition(from, to, { includeConfig: Boolean(opts.includeConfig) }).map((r) => r.id);
+        const selected = selectRecipesForTransition(from, to, {
+          includeConfig: Boolean(opts.includeConfig),
+          includeDeprecated: Boolean(opts.includeDeprecated),
+        }).map((r) => r.id);
         return runRecipes(absPath, selected, {
           write: opts.dryRun === false,
           force: Boolean(opts.force),
@@ -265,8 +269,13 @@ export class MigrationEngine {
   }
 
   /** Analyze compatibility, dependency graph, and detected frameworks. */
-  analyze(projectPath: string): Promise<EngineAnalyzeResult> {
-    return this.engineFor(projectPath).analyze();
+  async analyze(projectPath: string, opts: { signal?: AbortSignal; onProgress?: (stage: string, detail?: string) => void } = {}): Promise<EngineAnalyzeResult> {
+    if (opts.signal?.aborted) throw new Error('Operation cancelled via AbortSignal.');
+    opts.onProgress?.('analyze:start', projectPath);
+    const res = await this.engineFor(projectPath).analyze();
+    if (opts.signal?.aborted) throw new Error('Operation cancelled via AbortSignal.');
+    opts.onProgress?.('analyze:done', projectPath);
+    return res;
   }
 
   /** Build dependency upgrade plan, selected recipes, and conflict report. */
@@ -295,13 +304,21 @@ export class MigrationEngine {
   }
 
   /** Run code migration recipes (dry-run by default unless `dryRun: false`). */
-  migrate(projectPath: string, opts: EngineMigrateOptions = {}): Promise<RunReport> {
-    return this.engineFor(projectPath).migrate({
+  async migrate(
+    projectPath: string,
+    opts: EngineMigrateOptions & { signal?: AbortSignal; onProgress?: (stage: string, detail?: string) => void } = {},
+  ): Promise<RunReport> {
+    if (opts.signal?.aborted) throw new Error('Operation cancelled via AbortSignal.');
+    opts.onProgress?.('migrate:start', projectPath);
+    const res = await this.engineFor(projectPath).migrate({
       dryRun: opts.dryRun ?? true,
       typeAware: opts.typeAware,
       includeConfig: opts.includeConfig,
       force: opts.force,
     });
+    if (opts.signal?.aborted) throw new Error('Operation cancelled via AbortSignal.');
+    opts.onProgress?.('migrate:done', `${res.totalEdits} edits`);
+    return res;
   }
 
   /** Run autonomous diagnostics & risk evaluation. */
@@ -314,3 +331,66 @@ export class MigrationEngine {
     return executeRollback(manifestPath, opts);
   }
 }
+
+export { startNexusServer, type NexusServerOptions, type NexusServerHandle } from './server.js';
+export {
+  resolveVersionTransition,
+  NODE_RELEASE_CATALOG,
+  type VersionTransitionAssessment,
+  type NodeReleaseMetadata,
+} from '../intelligence/version-model.js';
+export {
+  exploreMigrationCoverage,
+  type CoverageExplorerFilters,
+  type MigrationCoverageReport,
+} from '../intelligence/coverage-explorer.js';
+export {
+  runCompatibilityMonitor,
+  type CompatibilityMonitorReport,
+} from '../intelligence/compat-monitor.js';
+export {
+  CompatibilityKnowledgeGraph,
+  createDefaultCompatibilityGraph,
+  type CompatibilityRelation,
+  type ImpactTrace,
+} from '../intelligence/compat-graph.js';
+export {
+  ReleaseIntelligenceCollector,
+  fetchNodeReleaseCatalogSnapshot,
+  type UpstreamReleaseRecord,
+  type StagedKnowledgeRecord,
+} from '../intelligence/release-collector.js';
+export {
+  createAndValidateRecipeProposal,
+  runUniversalRecipeTestFactory,
+  type RecipeProposalSpec,
+  type RecipeTestFactoryReport,
+} from '../intelligence/recipe-factory.js';
+export {
+  assertTenantAccess,
+  assertPortfolioRole,
+  TenantIsolationError,
+  type OrganizationTenant,
+  type PortfolioRole,
+} from '../portfolio/tenant.js';
+export {
+  PortfolioCatalog,
+  type PortfolioRepository,
+  type ApplicationRecord,
+  type ServiceRecord,
+  type PortfolioRelationship,
+} from '../portfolio/catalog.js';
+export {
+  prioritizePortfolio,
+  estimateApplicationEffort,
+  DEFAULT_PRIORITIZATION_WEIGHTS,
+  type PrioritizedApplication,
+  type PortfolioEffortBreakdown,
+} from '../portfolio/prioritizer.js';
+export {
+  PortfolioProgressTracker,
+  exportPortfolioReport,
+  type ProgressLifecycleStage,
+  type AppProgressState,
+} from '../portfolio/progress.js';
+export { FileSystemRecipeGovernanceStore } from '../control-plane/recipe-governance-store.js';

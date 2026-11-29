@@ -8,7 +8,7 @@
 
 import type { MigrationExecutionPlan } from '../intelligence/migration-planner.js';
 
-export type CiCdProvider = 'github-actions' | 'jenkins' | 'gitlab-ci' | 'azure-devops' | 'generic';
+export type CiCdProvider = 'github-actions' | 'jenkins' | 'gitlab-ci' | 'azure-devops' | 'bitbucket-pipelines' | 'generic';
 
 export function generateCiCdTemplate(provider: CiCdProvider, targetMajor = 24): string {
   switch (provider) {
@@ -90,6 +90,19 @@ export function generateCiCdTemplate(provider: CiCdProvider, targetMajor = 24): 
         '    inputs:',
         '      PathtoPublish: $(Build.ArtifactStagingDirectory)',
         '      ArtifactName: nexus-migration-artifacts',
+      ].join('\n') + '\n';
+
+    case 'bitbucket-pipelines':
+      return [
+        `image: node:${targetMajor}-alpine`,
+        'pipelines:',
+        '  pull-requests:',
+        "    '**':",
+        '      - step:',
+        '          name: NEXUS Node.js Migration Check',
+        '          script:',
+        '            - npx enbd-nexus detect . --format json > nexus-detect.json',
+        '            - npx enbd-nexus run . --check --format json > nexus-preview.json',
       ].join('\n') + '\n';
 
     case 'generic':

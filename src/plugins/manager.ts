@@ -135,3 +135,61 @@ export class PluginManager {
     return true;
   }
 }
+
+export {
+  PluginExtensionHost,
+  type DependencyRuleExtension,
+  type ValidationHookExtension,
+  type OrgPolicyExtension,
+} from './extension-host.js';
+
+export {
+  NEXUS_PLUGIN_SDK_VERSION,
+  SdkPluginCategorySchema,
+  SdkPluginPermissionSchema,
+  SdkPluginMetadataSchema,
+  checkSdkCompatibility,
+  defineNexusPlugin,
+  type SdkPluginCategory,
+  type SdkPluginPermission,
+  type SdkPluginMetadata,
+  type ReporterExtension,
+  type AnalyzerExtension,
+  type NexusPluginContext,
+  type NexusPluginDefinition,
+} from './sdk.js';
+
+export {
+  runPluginModuleIsolated,
+  type SandboxExecutionOptions,
+  type SandboxExecutionResult,
+} from './sandbox-runner.js';
+
+export {
+  resolvePluginDependencies,
+  type ResolvablePluginNode,
+  type PluginResolutionConflict,
+  type PluginResolutionResult,
+} from './resolver.js';
+
+export {
+  signPluginPayload,
+  verifyPluginSignature,
+  computePluginSha256,
+  evaluateEnterprisePluginPolicy,
+  certifyPlugin,
+  type PluginTrustState,
+  type PluginCertificationLevel,
+  type PluginTrustRecord,
+  type EnterprisePluginPolicy,
+} from './trust.js';
+
+export {
+  LocalPluginRegistry,
+  type RegistryPluginEntry,
+} from './registry.js';
+
+export {
+  nodeLegacyCleanupPlugin,
+  utilLogRecipe,
+} from './packs/node-legacy-cleanup-plugin.js';

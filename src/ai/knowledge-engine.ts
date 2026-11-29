@@ -6,10 +6,29 @@
  * strictly separating `verified` deterministic knowledge from `ai-suggested` hints.
  */
 
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { loadKbDetails, loadKnowledgeBase, type KbEntry } from '../kb/index.js';
 import { getRecipeCatalog, type CatalogEntry } from '../recipes/catalog.js';
 
-export type KnowledgeProvenance = 'verified' | 'ai-suggested';
+export type KnowledgeProvenance = 'verified' | 'community' | 'ai-suggested';
+export type ContinuousUpdateStage =
+  | 'DISCOVERY'
+  | 'SOURCE_VERIFICATION'
+  | 'KNOWLEDGE_UPDATE'
+  | 'FIXTURE_TESTING'
+  | 'REVIEW'
+  | 'APPROVAL'
+  | 'RELEASE';
+
+export interface KnowledgeUpdateProposal {
+  id: string;
+  stage: ContinuousUpdateStage;
+  record: MigrationKnowledgeRecord;
+  fixturePassed: boolean;
+  reviewedBy?: string;
+  approvedBy?: string;
+}
 
 export interface MigrationKnowledgeRecord {
   id: string;
@@ -114,5 +133,47 @@ export class MigrationKnowledgeEngine {
 
   getAiSuggestionCount(): number {
     return this.aiSuggestions.length;
+  }
+
+  /** Persist AI-suggested & community records outside the repo (never auto-promotes to verified). */
+  saveSuggestions(filePath: string): void {
+    const abs = path.resolve(filePath);
+    mkdirSync(path.dirname(abs), { recursive: true });
+    writeFileSync(abs, JSON.stringify(this.aiSuggestions, null, 2) + '\n', 'utf8');
+  }
+
+  loadSuggestions(filePath: string): number {
+    const abs = path.resolve(filePath);
+    if (!existsSync(abs)) return 0;
+    const loaded = JSON.parse(readFileSync(abs, 'utf8')) as MigrationKnowledgeRecord[];
+    let added = 0;
+    for (const r of loaded) {
+      if (!this.aiSuggestions.some((x) => x.id === r.id)) {
+        this.aiSuggestions.push({ ...r, provenance: r.provenance === 'community' ? 'community' : 'ai-suggested' });
+        added++;
+      }
+    }
+    return added;
+  }
+
+  /** Advance a controlled continuous-intelligence knowledge proposal through verification gates. */
+  advanceKnowledgeProposal(proposal: KnowledgeUpdateProposal, nextStage: ContinuousUpdateStage, actor?: string): KnowledgeUpdateProposal {
+    if (nextStage === 'APPROVAL' && !proposal.fixturePassed) {
+      throw new Error(`Cannot advance proposal ${proposal.id} to APPROVAL before FIXTURE_TESTING passes.`);
+    }
+    if (nextStage === 'RELEASE') {
+      if (!proposal.approvedBy && !actor) {
+        throw new Error(`Cannot release proposal ${proposal.id} without human approval.`);
+      }
+      const approvedBy = proposal.approvedBy ?? actor!;
+      this.records.push({ ...proposal.record, provenance: 'verified' });
+      return { ...proposal, stage: 'RELEASE', approvedBy };
+    }
+    return {
+      ...proposal,
+      stage: nextStage,
+      ...(nextStage === 'REVIEW' && actor ? { reviewedBy: actor } : {}),
+      ...(nextStage === 'APPROVAL' && actor ? { approvedBy: actor } : {}),
+    };
   }
 }

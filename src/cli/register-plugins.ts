@@ -7,10 +7,12 @@
  *   nexus plugins remove <id> [--dir <dir>] [--json]
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { CliContext } from '../core/cmd.js';
 import { PluginManager } from '../plugins/manager.js';
+import { LocalPluginRegistry } from '../plugins/registry.js';
+import { SdkPluginMetadataSchema, checkSdkCompatibility } from '../plugins/sdk.js';
 import { loadProjectConfig } from '../enterprise/project-config.js';
 
 function makeManager(dir?: string): PluginManager {
@@ -72,6 +74,98 @@ export function registerPlugins(ctx: CliContext): void {
       if (!removed) return { exitCode: 2, stderr: [`Plugin "${id}" not found.`] };
       if (opts.json) return { exitCode: 0, stdout: { removed: true, id } };
       return { exitCode: 0, stdoutText: `Removed plugin ${id}.\n` };
+    });
+  });
+
+  ctx.withAudit(
+    cmd
+      .command('init <id>')
+      .description('Scaffold a new NEXUS plugin starter template.')
+      .option('--out <dir>', 'Output directory', '.')
+      .option('--json', 'Output as JSON'),
+  ).action(async (id: string, opts: { out: string; json?: boolean }) => {
+    await ctx.run(() => {
+      const destDir = path.resolve(opts.out, id);
+      mkdirSync(destDir, { recursive: true });
+      const manifest = {
+        id,
+        name: id,
+        version: '1.0.0',
+        author: 'NEXUS Developer',
+        description: `Custom NEXUS plugin ${id}`,
+        category: 'recipe',
+        sdkVersionRange: '^1.0.0',
+        nexusCoreVersionRange: '^1.0.0',
+        permissions: ['ast-transform'],
+        capabilities: ['ast:ts-morph'],
+        dependencies: {},
+      };
+      writeFileSync(path.join(destDir, 'nexus-plugin.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+      writeFileSync(
+        path.join(destDir, 'index.js'),
+        `export function runPlugin(input) {\n  return { handled: true, input };\n}\n`,
+        'utf8',
+      );
+      if (opts.json) return { exitCode: 0, stdout: { dir: destDir, manifest } };
+      return { exitCode: 0, stdoutText: `Scaffolded plugin "${id}" at ${destDir}\n` };
+    });
+  });
+
+  ctx.withAudit(
+    cmd
+      .command('validate <pluginDir>')
+      .description('Validate plugin manifest schema and SDK compatibility.')
+      .option('--json', 'Output as JSON'),
+  ).action(async (pluginDir: string, opts: { json?: boolean }) => {
+    await ctx.run(() => {
+      const abs = path.resolve(pluginDir);
+      const manifestPath = path.join(abs, 'nexus-plugin.json');
+      if (!existsSync(manifestPath)) {
+        return { exitCode: 2, stderr: [`Missing nexus-plugin.json in ${abs}`] };
+      }
+      const raw = JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown;
+      const meta = SdkPluginMetadataSchema.parse(raw);
+      const compat = checkSdkCompatibility(meta.sdkVersionRange);
+      const ok = compat.compatible;
+      if (opts.json) return { exitCode: ok ? 0 : 1, stdout: { ok, meta, compat } };
+      return {
+        exitCode: ok ? 0 : 1,
+        stdoutText: ok
+          ? `Plugin ${meta.id}@${meta.version} is structurally valid and SDK-compatible.\n`
+          : `Incompatible plugin ${meta.id}: ${compat.reason}\n`,
+      };
+    });
+  });
+
+  ctx.withAudit(
+    cmd
+      .command('search [query]')
+      .description('Search a local or enterprise plugin registry.')
+      .option('--registry <dir>', 'Registry directory', '.nexus/registry')
+      .option('--json', 'Output as JSON'),
+  ).action(async (query: string | undefined, opts: { registry: string; json?: boolean }) => {
+    await ctx.run(() => {
+      const reg = new LocalPluginRegistry(opts.registry);
+      const hits = reg.search(query ?? '');
+      if (opts.json) return { exitCode: 0, stdout: { hits } };
+      const lines = hits.map((h) => `${h.meta.id}@${h.meta.version} [${h.meta.category}] — ${h.meta.description}`);
+      return { exitCode: 0, stdoutText: (lines.length ? lines.join('\n') : 'No matching plugins.') + '\n' };
+    });
+  });
+
+  ctx.withAudit(
+    cmd
+      .command('install <pluginId>')
+      .description('Install a verified plugin from a local/enterprise registry.')
+      .option('--registry <dir>', 'Registry directory', '.nexus/registry')
+      .option('--target <dir>', 'Install target directory', '.nexus/installed-plugins')
+      .option('--json', 'Output as JSON'),
+  ).action(async (pluginId: string, opts: { registry: string; target: string; json?: boolean }) => {
+    await ctx.run(() => {
+      const reg = new LocalPluginRegistry(opts.registry);
+      const installed = reg.install(pluginId, opts.target);
+      if (opts.json) return { exitCode: 0, stdout: installed };
+      return { exitCode: 0, stdoutText: `Installed ${installed.meta.id}@${installed.meta.version} into ${opts.target}\n` };
     });
   });
 }

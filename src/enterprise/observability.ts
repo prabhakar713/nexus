@@ -6,6 +6,7 @@
  * and duration in both redacted JSON and human-readable formats.
  */
 
+import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { redactSecrets } from '../core/egress.js';
@@ -13,6 +14,10 @@ import { redactSecrets } from '../core/egress.js';
 export interface MigrationAuditRecord {
   schema: 1;
   migrationId: string;
+  correlationId?: string;
+  actor?: string;
+  prevSha256?: string;
+  entrySha256?: string;
   projectId: string;
   serviceId: string;
   sourceVersion: number;
@@ -30,15 +35,22 @@ export interface MigrationAuditRecord {
 
 export class MigrationAuditLogger {
   private readonly records: MigrationAuditRecord[] = [];
+  private lastHash = '0'.repeat(64);
 
   constructor(private readonly logFilePath?: string) {}
 
   record(entry: MigrationAuditRecord): MigrationAuditRecord {
-    const sanitized: MigrationAuditRecord = {
+    const prevSha256 = this.lastHash;
+    const base: MigrationAuditRecord = {
       ...entry,
+      correlationId: entry.correlationId ?? `corr-${entry.migrationId}`,
+      prevSha256,
       failures: entry.failures.map((f) => redactSecrets(f)),
       recoveryOperations: entry.recoveryOperations.map((r) => redactSecrets(r)),
     };
+    const entrySha256 = createHash('sha256').update(JSON.stringify(base)).digest('hex');
+    const sanitized: MigrationAuditRecord = { ...base, entrySha256 };
+    this.lastHash = entrySha256;
     this.records.push(sanitized);
     if (this.logFilePath) {
       const abs = path.resolve(this.logFilePath);
@@ -46,6 +58,19 @@ export class MigrationAuditLogger {
       appendFileSync(abs, JSON.stringify(sanitized) + '\n', 'utf8');
     }
     return sanitized;
+  }
+
+  verifyHashChain(): { valid: boolean; count: number; brokenIndex?: number } {
+    let expectedPrev = '0'.repeat(64);
+    for (let i = 0; i < this.records.length; i++) {
+      const r = this.records[i]!;
+      if (r.prevSha256 !== expectedPrev) return { valid: false, count: this.records.length, brokenIndex: i };
+      const { entrySha256, ...rest } = r;
+      const computed = createHash('sha256').update(JSON.stringify(rest)).digest('hex');
+      if (computed !== entrySha256) return { valid: false, count: this.records.length, brokenIndex: i };
+      expectedPrev = entrySha256;
+    }
+    return { valid: true, count: this.records.length };
   }
 
   getRecords(): MigrationAuditRecord[] {

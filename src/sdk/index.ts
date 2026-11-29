@@ -122,10 +122,13 @@ export function scaffoldRecipeFiles(id: string): { recipeFile: string; testFile:
 
   const testSource = [
     "import { describe, expect, it } from 'vitest';",
+    `import { rewriteText } from '../core/recipe.js';`,
+    `import recipe from './${safeName}.js';`,
     '',
     `describe(${JSON.stringify(id)}, () => {`,
     "  it('rewrites bound APIs and ignores lookalikes cleanly', () => {",
-    '    expect(true).toBe(true);',
+    "    const out = rewriteText(recipe.analyse, 'sample.js', 'const x = 1;\\n');",
+    '    expect(out.edits).toBe(0);',
     '  });',
     '});',
     '',

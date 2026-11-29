@@ -5,6 +5,15 @@ All notable changes to `enbd-nexus` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-11-29
+
+### Added
+- **Persistent Control-Plane & Knowledge Stores (`--state-dir`)**: Atomic disk persistence (`writeOutputAtomic`) for `ReleaseIntelligenceCollector`, `CompatibilityKnowledgeGraph`, `RecipeGovernanceRegistry` (`FileSystemRecipeGovernanceStore`), `WorkerPool`, `DurableJobQueue`, `PortfolioCatalog`, and `PortfolioProgressTracker`.
+- **6-Tab Control-Plane Web Dashboard (`src/api/dashboard.ts`)**: CSP-locked, zero-dependency, XSS-safe operations console with Overview, Service Analysis, AI Copilot, Portfolio & Campaigns, Workers/Coverage/Plugins, and Raw JSON tabs, dark/light theme, and `sessionStorage` context.
+- **Distributed Worker, Job & Campaign HTTP APIs (`src/api/server.ts`)**: Added `POST /api/jobs/enqueue`, `POST /api/workers/{register,heartbeat,lease,complete,fail}`, `GET|POST /api/campaigns`, `POST /api/campaigns/:id/{pause,resume,cancel,approve}`, `GET|POST /api/portfolio/progress`, `GET /api/metrics/summary`, and `GET /api/events` (SSE), plus real `planDependencyUpgrade()` risk wiring and `AiProvider` wiring on `/api/copilot`.
+- **CLI `nexus serve` Options (`src/cli/index.ts`)**: Added `--state-dir`, `--campaign-root`, and `--rate-limit`.
+- **MV3 Browser Extension (`browser-extension/`)**: Chrome/Edge MV3 extension for Control-Plane health, coverage, tenant-isolated portfolio, and AI Copilot access.
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

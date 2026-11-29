@@ -9,6 +9,7 @@
  * never hides failed validations.
  */
 
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { writeAtomic } from '../core/safe-write.js';
 import { buildMigrationExecutionPlan } from '../intelligence/migration-planner.js';
@@ -106,23 +107,30 @@ export async function runSelfCorrectionLoop(
 
     // Attempt bounded deterministic repair or approved AI proposal
     let actionTaken = `Analyzed ${analysis.category}: ${analysis.recommendedFix}`;
+    const candidateFile = failedStages[0]?.detail.split(':')[0]?.trim();
+    const isCodeFile = Boolean(candidateFile && /\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(candidateFile));
     if (analysis.category === 'parsing-failure' || analysis.category === 'runtime-regression') {
-      const targetFile = failedStages[0]?.detail.split(':')[0];
-      if (targetFile && targetFile.endsWith('.ts')) {
+      if (candidateFile && isCodeFile) {
         const fix = await generateIntelligentFix(
           absDir,
-          { file: targetFile, topic: rawErr, fromMajor, toMajor },
+          { file: candidateFile, topic: rawErr, fromMajor, toMajor },
           provider,
         );
         if (fix.validated && fix.candidateText && (!fix.requiresApproval || opts.approveAiFixes)) {
-          writeAtomic(path.join(absDir, targetFile), Buffer.from(fix.candidateText, 'utf8'));
-          actionTaken = `Applied validated fix (${fix.kind}) to ${targetFile}`;
+          writeAtomic(path.join(absDir, candidateFile), Buffer.from(fix.candidateText, 'utf8'));
+          actionTaken = `Applied validated fix (${fix.kind}) to ${candidateFile}`;
         }
       }
-    } else {
-      // Try duplicate-semicolon safe deterministic cleanup if applicable
-      const dummyCheck = attemptSafeRepair('check.ts', rawErr, 'duplicate-semicolon');
-      if (dummyCheck.repaired) actionTaken = dummyCheck.explanation;
+    } else if (candidateFile && isCodeFile) {
+      const fullPath = path.join(absDir, candidateFile);
+      if (existsSync(fullPath)) {
+        const fileText = readFileSync(fullPath, 'utf8');
+        const repair = attemptSafeRepair(candidateFile, fileText, 'duplicate-semicolon');
+        if (repair.repaired && repair.text) {
+          writeAtomic(fullPath, Buffer.from(repair.text, 'utf8'));
+          actionTaken = repair.explanation;
+        }
+      }
     }
 
     attempts.push({

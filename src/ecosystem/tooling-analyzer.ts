@@ -7,6 +7,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { ts } from 'ts-morph';
 
 export interface ToolingConfigFinding {
   tool: string;
@@ -49,11 +50,17 @@ export function analyzeBuildTooling(dir: string, targetMajor = 24): BuildTooling
       detectedConfigs.push({ tool: spec.tool, file: f });
 
       if (spec.tool === 'typescript') {
-        try {
-          const raw = JSON.parse(readFileSync(abs, 'utf8')) as {
-            compilerOptions?: { target?: string; module?: string; moduleResolution?: string };
-          };
-          const co = raw.compilerOptions ?? {};
+        const parsed = ts.parseConfigFileTextToJson(abs, readFileSync(abs, 'utf8'));
+        if (parsed.error || !parsed.config || typeof parsed.config !== 'object') {
+          findings.push({
+            tool: 'typescript',
+            file: f,
+            status: 'warning',
+            message: 'tsconfig.json has syntax errors and could not be parsed.',
+            recommendedAction: 'Review tsconfig.json compilerOptions manually.',
+          });
+        } else {
+          const co = (parsed.config as { compilerOptions?: { target?: string; module?: string; moduleResolution?: string } }).compilerOptions ?? {};
           if (co.target && /^es(?:3|5|6|2015|2016|2017|2018)$/i.test(co.target)) {
             findings.push({
               tool: 'typescript',
@@ -69,17 +76,9 @@ export function analyzeBuildTooling(dir: string, targetMajor = 24): BuildTooling
               file: f,
               status: 'warning',
               message: 'moduleResolution "node" (classic Node10) does not resolve package.json "exports" maps.',
-              recommendedAction: 'Migrate moduleResolution to "NodeNext" or "Bundler".',
+              recommendedAction: 'Migrate moduleResolution to "NodeNext" or "Bundler" (or run nexus.cfg.tsconfig-nodenext).',
             });
           }
-        } catch {
-          findings.push({
-            tool: 'typescript',
-            file: f,
-            status: 'warning',
-            message: 'tsconfig.json could not be parsed as strict JSON (may contain comments/trailing commas).',
-            recommendedAction: 'Review tsconfig.json compilerOptions manually.',
-          });
         }
       } else if (spec.tool === 'eslint' && f.startsWith('.eslintrc')) {
         findings.push({
@@ -98,6 +97,60 @@ export function analyzeBuildTooling(dir: string, targetMajor = 24): BuildTooling
             status: 'warning',
             message: 'Babel targets pin an older Node.js version.',
             recommendedAction: `Update Babel targets to node: "${targetMajor}".`,
+          });
+        }
+      } else if (spec.tool === 'webpack') {
+        const txt = readFileSync(abs, 'utf8');
+        if (/node\s*:\s*\{[^}]*(?:fs|crypto|buffer)\s*:/i.test(txt) || /CommonsChunkPlugin/.test(txt)) {
+          findings.push({
+            tool: 'webpack',
+            file: f,
+            status: 'warning',
+            message: 'Webpack v4 polyfill/CommonsChunkPlugin patterns detected; may require --openssl-legacy-provider on Node 18+.',
+            recommendedAction: 'Upgrade to Webpack 5+ with resolve.fallback instead of Node core polyfills.',
+          });
+        }
+      } else if (spec.tool === 'vite' || spec.tool === 'rollup' || spec.tool === 'esbuild') {
+        const txt = readFileSync(abs, 'utf8');
+        const m = /target\s*:\s*['"]node(1[0246])['"]/i.exec(txt);
+        if (m) {
+          findings.push({
+            tool: spec.tool,
+            file: f,
+            status: 'warning',
+            message: `${spec.tool} target pins older Node ${m[1]}.`,
+            recommendedAction: `Update target to "node${targetMajor}".`,
+          });
+        }
+      } else if (spec.tool === 'jest' || spec.tool === 'vitest') {
+        const txt = readFileSync(abs, 'utf8');
+        if (/ts-jest/.test(txt) && /globals\s*:\s*\{\s*['"]ts-jest['"]/.test(txt)) {
+          findings.push({
+            tool: spec.tool,
+            file: f,
+            status: 'warning',
+            message: 'Legacy ts-jest v28 globals configuration detected.',
+            recommendedAction: 'Migrate ts-jest options into transform tuple for Jest 29/30.',
+          });
+        }
+        if (/testEnvironment\s*:\s*['"]node['"]/.test(txt) && /--experimental-vm-modules/.test(txt)) {
+          findings.push({
+            tool: spec.tool,
+            file: f,
+            status: 'compatible',
+            message: 'ESM VM modules flag detected.',
+            recommendedAction: `Verify Node ${targetMajor} ESM test execution.`,
+          });
+        }
+      } else if (spec.tool === 'prettier') {
+        const txt = readFileSync(abs, 'utf8');
+        if (/require\s*\(/.test(txt) && f.endsWith('.mjs')) {
+          findings.push({
+            tool: 'prettier',
+            file: f,
+            status: 'incompatible',
+            message: 'CommonJS require() used inside .mjs Prettier config.',
+            recommendedAction: 'Convert require() to ESM import or rename to .cjs.',
           });
         }
       }

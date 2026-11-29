@@ -19,6 +19,7 @@ import { NexusRefusal } from './error-catalogue.js';
 import { buildPlan, sha256, type FilePlan, type Plan, type PlanContext, type PlannedEdit } from './plan.js';
 import { isInside } from './inside.js';
 import { redactSecrets } from './egress.js';
+import type { PluginExtensionHost } from '../plugins/extension-host.js';
 
 export interface FileChange { file: string; edits: number }
 /** One place a recipe looked at. File and line only; never source text. */
@@ -77,6 +78,8 @@ export interface RunOptions {
   recipeImpl?: Recipe[];
   /** Test seam: use these config recipe objects instead of the registry. Never set by the CLI. */
   configRecipeImpl?: ConfigRecipe[];
+  /** Optional isolated plugin extension host contributing policy-approved recipes. */
+  extensionHost?: PluginExtensionHost;
   /** Glob patterns of source files to include (relative to project root). When absent, all source files are included. */
   include?: string[];
   /** Glob patterns of source files to exclude (relative to project root). These are applied after include. */
@@ -356,9 +359,15 @@ export function recipesFor(ids: string[], impl?: Recipe[]): Recipe[] {
  */
 export async function runRecipes(dir: string, recipeIds: string[], opts: RunOptions): Promise<RunReport> {
   const root = path.resolve(dir);
-  const { code: recipes, config: configRecipes } = opts.recipeImpl || opts.configRecipeImpl
+  const pluginRecipes = opts.extensionHost?.getExtensions().recipes ?? [];
+  const pluginById = new Map(pluginRecipes.map((r) => [r.id, r]));
+  const coreIds = recipeIds.filter((id) => !pluginById.has(id));
+  const baseResolved = opts.recipeImpl || opts.configRecipeImpl
     ? { code: opts.recipeImpl ?? [], config: opts.configRecipeImpl ?? [] }
-    : resolveRecipes(recipeIds); // throws on an unknown id before anything runs
+    : resolveRecipes(coreIds); // throws on an unknown id before anything runs
+  const seenIds = new Set(baseResolved.code.map((r) => r.id));
+  const recipes = [...baseResolved.code, ...pluginRecipes.filter((r) => !seenIds.has(r.id))];
+  const configRecipes = baseResolved.config;
   validateContext(opts.context);
   if ((opts.branch || opts.commit) && !opts.write) throw new Error('Refusing: --branch and --commit require --write');
   if (opts.check && opts.write) throw new Error('Refusing: --check is a dry run and cannot be combined with --write');
@@ -434,7 +443,7 @@ function buildTypeOfExpr(root: string): RecipeContext['typeOfExpr'] {
     commitFiles(root, changed.map((c) => c.file), `nexus: ${recipeIds.join(' ')}`);
   }
   const report: RunReport = {
-    dir: root, recipes: recipeIds, mode: opts.write ? 'write' : 'dry-run', filesScanned: files.length,
+    dir: root, recipes: [...recipeIds, ...pluginRecipes.map((r) => r.id)], mode: opts.write ? 'write' : 'dry-run', filesScanned: files.length,
     changed, errors, skipped: summary.skipped, totalEdits: changed.reduce((n, c) => n + c.edits, 0),
     sites: summary.sites, confidenceCounts: summary.confidenceCounts, files: summary.files,
     ...(rolledBack ? { rolledBack: true } : {}),

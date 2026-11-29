@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nexus-control-plane
+  labels:
+    app: nexus-control-plane
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nexus-control-plane
+  template:
+    metadata:
+      labels:
+        app: nexus-control-plane
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: nexus
+          image: enbd-nexus:1.0.0
+          ports:
+            - containerPort: 4310
+          env:
+            - name: NEXUS_ENV
+              value: production
+            - name: NEXUS_HOST
+              value: 0.0.0.0
+            - name: NEXUS_PORT
+              value: "4310"
+            - name: NEXUS_AUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: nexus-secrets
+                  key: auth-secret
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 4310
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 4310
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /health/startup
+              port: 4310
+            failureThreshold: 10
+            periodSeconds: 3
+          volumeMounts:
+            - name: nexus-state
+              mountPath: /var/lib/nexus
+      volumes:
+        - name: nexus-state
+          persistentVolumeClaim:
+            claimName: nexus-state-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nexus-control-plane
+spec:
+  selector:
+    app: nexus-control-plane
+  ports:
+    - port: 4310
+      targetPort: 4310

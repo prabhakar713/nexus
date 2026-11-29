@@ -1,0 +1,21 @@
+services:
+  nexus-control-plane:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "127.0.0.1:4310:4310"
+    environment:
+      NEXUS_ENV: production
+      NEXUS_HOST: 0.0.0.0
+      NEXUS_PORT: "4310"
+      NEXUS_AUTH_SECRET: "${NEXUS_AUTH_SECRET:?NEXUS_AUTH_SECRET must be set}"
+      NEXUS_STATE_DIR: /var/lib/nexus
+    volumes:
+      - nexus_state:/var/lib/nexus
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+volumes:
+  nexus_state:

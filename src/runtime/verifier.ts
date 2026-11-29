@@ -7,7 +7,8 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { scriptEnv } from '../commands/validate.js';
@@ -126,6 +127,31 @@ export async function verifyRuntimeExecution(opts: RuntimeVerifyOptions): Promis
 
   const started = performance.now();
   const env = scriptEnv(nodeBin);
+  const probeDir = mkdtempSync(path.join(os.tmpdir(), 'nexus-rt-probe-'));
+  const probeFile = path.join(probeDir, 'probe.cjs');
+  const metricsFile = path.join(probeDir, 'metrics.json');
+  writeFileSync(
+    probeFile,
+    [
+      "const fs = require('node:fs');",
+      "const { monitorEventLoopDelay } = require('node:perf_hooks');",
+      'const h = monitorEventLoopDelay({ resolution: 10 });',
+      'h.enable();',
+      'function flush() {',
+      '  try {',
+      '    const m = process.memoryUsage();',
+      '    const p99Ms = Number((h.percentile(99) / 1e6).toFixed(2));',
+      '    fs.writeFileSync(process.env.NEXUS_METRICS_OUT, JSON.stringify({ rss: m.rss, heapUsed: m.heapUsed, eventLoopDelayMs: Number.isFinite(p99Ms) ? p99Ms : 0 }));',
+      '  } catch {}',
+      '}',
+      "process.once('beforeExit', flush);",
+      "process.once('exit', flush);",
+    ].join('\n'),
+    'utf8',
+  );
+  env.NEXUS_METRICS_OUT = metricsFile;
+  env.NODE_OPTIONS = `${env.NODE_OPTIONS ? env.NODE_OPTIONS + ' ' : ''}--require ${probeFile}`;
+
   const child = spawn(nodeBin, [absEntry], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
 
   let stderr = '';
@@ -196,7 +222,30 @@ export async function verifyRuntimeExecution(opts: RuntimeVerifyOptions): Promis
     failureCategory ? 'failed'
     : 'passed';
 
-  const mem = process.memoryUsage();
+  let childRss = 0;
+  let childHeapUsed = 0;
+  let childEld = 0;
+  try {
+    if (existsSync(metricsFile)) {
+      const parsed = JSON.parse(readFileSync(metricsFile, 'utf8')) as {
+        rss?: number;
+        heapUsed?: number;
+        eventLoopDelayMs?: number;
+      };
+      childRss = typeof parsed.rss === 'number' ? parsed.rss : 0;
+      childHeapUsed = typeof parsed.heapUsed === 'number' ? parsed.heapUsed : 0;
+      childEld = typeof parsed.eventLoopDelayMs === 'number' ? parsed.eventLoopDelayMs : 0;
+    }
+  } catch {
+    // Child exited or was killed before flushing probe metrics
+  } finally {
+    try {
+      rmSync(probeDir, { recursive: true, force: true });
+    } catch {
+      // Best-effort cleanup
+    }
+  }
+
   return {
     schema: 1,
     entryFile: absEntry,
@@ -209,9 +258,9 @@ export async function verifyRuntimeExecution(opts: RuntimeVerifyOptions): Promis
     stderrExcerpt: redactedStderr,
     metrics: {
       startupMs,
-      rssMb: Math.round((mem.rss / (1024 * 1024)) * 100) / 100,
-      heapUsedMb: Math.round((mem.heapUsed / (1024 * 1024)) * 100) / 100,
-      eventLoopDelayMs: 0,
+      rssMb: Math.round((childRss / (1024 * 1024)) * 100) / 100,
+      heapUsedMb: Math.round((childHeapUsed / (1024 * 1024)) * 100) / 100,
+      eventLoopDelayMs: childEld,
       errorCount: failureCategory ? 1 : 0,
       sampleCount: 1,
       nodeVersion: resolveTargetNodeVersion(nodeBin),

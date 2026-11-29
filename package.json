@@ -1,6 +1,6 @@
 {
   "name": "enbd-nexus",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "NEXUS: governed Node.js migration engine (scanner, knowledge base, detect rules, tested recipes)",
   "repository": {
     "type": "git",
@@ -17,6 +17,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.test.json",
     "verify": "node scripts/verify.mjs",
+    "verify:docs": "node scripts/verify-docs.mjs",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "bundle": "node scripts/make-portable.mjs",
     "package:vscode": "npm run build && node scripts/package-extension.mjs",
@@ -35,7 +36,7 @@
     "enterprise",
     "cli"
   ],
-  "author": "",
+  "author": "ENBD Engineering",
   "license": "ISC",
   "type": "module",
   "main": "./dist/api/index.js",

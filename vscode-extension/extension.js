@@ -305,14 +305,14 @@ function runNexus(rootDir, args, log) {
       const stdout = Buffer.concat(outChunks).toString('utf8');
       const stderr = Buffer.concat(errChunks).toString('utf8');
       if (log && stderr) log.appendLine(`stderr: ${stderr}`);
-      if (code !== 0 && code !== 1) {
+      if (code !== 0 && code !== 1 && code !== 2) {
         reject(new Error(stderr || `NEXUS exited with code ${code}`));
         return;
       }
       try {
         resolve(JSON.parse(stdout));
       } catch {
-        reject(new Error(stderr || stdout || 'NEXUS returned non-JSON output'));
+        reject(new Error(stderr || stdout || `NEXUS exited with code ${code} and returned non-JSON output`));
       }
     });
   });
@@ -740,13 +740,13 @@ function activate(context) {
         if (typeof vscode.window.createWebviewPanel === 'function') {
           let previewReport = null;
           try {
-            previewReport = await runNexus(root, ['preview', root, '--to', String(targetMajor())], log);
+            previewReport = await runNexus(root, ['preview', root, '--to', String(getTargetMajor())], log);
           } catch {
             previewReport = {
-              fromMajor: 18,
-              toMajor: targetMajor(),
+              fromMajor: Number(detectSourceMajor(root)) || 18,
+              toMajor: Number(getTargetMajor()) || 24,
               totalEdits: res.totalEdits ?? 0,
-              filesThatWillChange: (res.changed || []).map((f) => ({ file: f, risk: 'low', editCount: 1, diffs: [] })),
+              filesThatWillChange: (res.changed || []).map((f) => ({ file: f.file || f, editsCount: f.edits || 1, changes: [] })),
             };
           }
           const panel = vscode.window.createWebviewPanel(
@@ -877,6 +877,21 @@ function activate(context) {
         vscode.window.showErrorMessage(`NEXUS runtime-verify failed: ${e.message}`);
       }
     }),
+    vscode.commands.registerCommand('nexus.coverage', async () => {
+      const root = getRoot();
+      if (!root) return;
+      try {
+        const res = await runNexus(root, ['coverage', '--from', '18', '--to', String(getTargetMajor()), '--json'], log);
+        const autoCount = Array.isArray(res.automatedRecipes) ? res.automatedRecipes.length : 0;
+        const manualCount = Array.isArray(res.manualOrPartialEcosystem) ? res.manualOrPartialEcosystem.length : 0;
+        vscode.window.showInformationMessage(
+          `NEXUS Coverage (18 -> ${getTargetMajor()}): ${autoCount} automated recipes, ${manualCount} manual/partial ecosystem items.`,
+        );
+      } catch (e) {
+        log.appendLine(`Coverage error: ${e.message}`);
+        vscode.window.showErrorMessage(`NEXUS coverage failed: ${e.message}`);
+      }
+    }),
     vscode.commands.registerCommand('nexus.askAgent', async (finding, filePath) => {
       const root = getRoot();
       if (!root) return;
@@ -952,26 +967,30 @@ function escapeHtml(value) {
 
 function renderPreviewDiffHtml(report, root) {
   const files = Array.isArray(report?.filesThatWillChange) ? report.filesThatWillChange : [];
-  const totalEdits = typeof report?.totalEdits === 'number' ? report.totalEdits : 0;
+  const computedEdits = files.reduce((sum, f) => sum + (typeof f.editsCount === 'number' ? f.editsCount : (Array.isArray(f.changes) ? f.changes.length : (Array.isArray(f.diffs) ? f.diffs.length : 0))), 0);
+  const totalEdits = typeof report?.totalEdits === 'number' ? report.totalEdits : computedEdits;
   const fromMajor = report?.fromMajor ?? '?';
   const toMajor = report?.toMajor ?? '?';
+  const defaultRisk = report?.risk?.level || report?.risk?.riskLevel || 'low';
   const fileCards = files.length === 0
     ? '<p class="empty">No changes needed for this target Node.js version.</p>'
     : files.map((file) => {
-        const diffs = Array.isArray(file.diffs) ? file.diffs : [];
+        const diffs = Array.isArray(file.changes) ? file.changes : (Array.isArray(file.diffs) ? file.diffs : []);
+        const editCount = file.editsCount ?? file.editCount ?? diffs.length;
+        const fileRisk = file.risk || diffs[0]?.risk || defaultRisk;
         const diffHtml = diffs.map((d) => `
           <div class="diff-block">
-            <div class="diff-meta">Line ${escapeHtml(d.line)} &middot; <code>${escapeHtml(d.recipe)}</code></div>
+            <div class="diff-meta">Line ${escapeHtml(d.startLine ?? d.line ?? '?')} &middot; <code>${escapeHtml(d.recipe)}</code></div>
             <div class="diff-grid">
-              <pre class="before"><code>- ${escapeHtml(d.before)}</code></pre>
-              <pre class="after"><code>+ ${escapeHtml(d.after)}</code></pre>
+              <pre class="before"><code>- ${escapeHtml(d.beforeSnippet ?? d.before ?? '')}</code></pre>
+              <pre class="after"><code>+ ${escapeHtml(d.afterSnippet ?? d.after ?? '')}</code></pre>
             </div>
           </div>`).join('\n');
         return `
           <section class="file-card">
             <header>
               <strong>${escapeHtml(file.file)}</strong>
-              <span class="badge risk-${escapeHtml(file.risk)}">${escapeHtml(file.risk)} &middot; ${escapeHtml(file.editCount)} edit(s)</span>
+              <span class="badge risk-${escapeHtml(fileRisk)}">${escapeHtml(fileRisk)} &middot; ${escapeHtml(editCount)} edit(s)</span>
             </header>
             ${diffHtml}
           </section>`;

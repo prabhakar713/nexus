@@ -20,6 +20,8 @@ export type SecurityFindingCategory =
   | 'tls-bypass'
   | 'weak-crypto'
   | 'hardcoded-secret'
+  | 'unsafe-child-process'
+  | 'unsafe-eval'
   | 'jwt-auth'
   | 'security-header-or-session'
   | 'banking-integration';
@@ -104,6 +106,10 @@ export async function auditBankingSecurity(dir: string): Promise<BankingSecurity
       // 2. Weak crypto: crypto.createHash('md5'|'sha1') / createCipheriv('des'|'rc4')
       for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
         const callee = call.getExpression();
+        if (Node.isIdentifier(callee) && callee.getText() === 'eval') {
+          add('unsafe-eval', 'HIGH', rel, call.getStartLineNumber(), 'Dynamic eval() execution detected; replace with safe static logic.');
+          continue;
+        }
         if (!Node.isPropertyAccessExpression(callee)) continue;
         const m = callee.getName();
         if (m === 'createHash' || m === 'createCipheriv' || m === 'createCipher') {
@@ -114,6 +120,27 @@ export async function auditBankingSecurity(dir: string): Promise<BankingSecurity
               add('weak-crypto', 'HIGH', rel, call.getStartLineNumber(), `Weak cryptographic algorithm "${alg}" used in ${m}().`);
             }
           }
+        } else if (m === 'exec' || m === 'execSync') {
+          const arg0 = call.getArguments()[0];
+          if (arg0 && !Node.isStringLiteral(arg0)) {
+            add('unsafe-child-process', 'HIGH', rel, call.getStartLineNumber(), `Dynamic shell command passed to ${m}(); prefer execFile/spawn with argument arrays.`);
+          }
+        }
+      }
+
+      // 2b. Check new Function(...) and process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0' in source code
+      for (const ne of sf.getDescendantsOfKind(SyntaxKind.NewExpression)) {
+        if (ne.getExpression().getText() === 'Function') {
+          add('unsafe-eval', 'HIGH', rel, ne.getStartLineNumber(), 'Dynamic new Function() execution detected.');
+        }
+      }
+      for (const bin of sf.getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
+        if (
+          bin.getOperatorToken().getText() === '=' &&
+          bin.getLeft().getText().endsWith('NODE_TLS_REJECT_UNAUTHORIZED') &&
+          /['"]0['"]/.test(bin.getRight().getText())
+        ) {
+          add('tls-bypass', 'CRITICAL', rel, bin.getStartLineNumber(), 'Source code sets NODE_TLS_REJECT_UNAUTHORIZED = "0", disabling TLS verification.');
         }
       }
 

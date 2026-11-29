@@ -91,6 +91,11 @@
         "command": "nexus.askAgent",
         "title": "NEXUS: Ask AI Agent to Fix",
         "icon": "$(sparkle)"
+      },
+      {
+        "command": "nexus.coverage",
+        "title": "NEXUS: Inspect Migration Coverage",
+        "icon": "$(checklist)"
       }
     ],
     "keybindings": [

@@ -64,6 +64,7 @@ export interface MultiAgentWorkflowReport {
     securityFindings: number;
     validationPassed: boolean;
   };
+  aiSummary?: string;
 }
 
 export class MultiAgentCoordinator {
@@ -120,6 +121,18 @@ export class MultiAgentCoordinator {
       securityFindings: securityReview.criticalCount + securityReview.highCount,
       validationPassed: validation.overallPassed,
     };
+    let aiSummary: string | undefined;
+    if (this.provider.available) {
+      try {
+        const res = await this.provider.complete(
+          'Summarize the Node.js migration readiness report concisely using only the provided counts.',
+          JSON.stringify({ fromMajor, toMajor, frameworks: frameworks.detected.map((f) => f.displayName), summaryReport }),
+        );
+        if (res?.text) aiSummary = res.text;
+      } catch {
+        // Never fail deterministic diagnostics if optional AI provider fails
+      }
+    }
     agentsExecuted.push('MigrationReportingAgent');
 
     return {
@@ -137,6 +150,7 @@ export class MultiAgentCoordinator {
       securityReview,
       validation,
       summaryReport,
+      ...(aiSummary ? { aiSummary } : {}),
     };
   }
 }

@@ -1,0 +1,703 @@
+/**
+ * Local / Enterprise HTTP Control-Plane API & Web Dashboard (GAP-07).
+ *
+ * Binds to 127.0.0.1 by default, supports optional HMAC-SHA256 bearer token
+ * authentication (`assertTokenAuthorized`), and exposes read-only / dry-run
+ * diagnostic endpoints plus a CSP-locked HTML dashboard.
+ */
+
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import path from 'node:path';
+import { NEXUS_VERSION } from '../core/version.js';
+import { detectInDir } from '../detect/index.js';
+import { generateMigrationPreview } from '../core/preview.js';
+import { auditBankingSecurity } from '../enterprise/banking-security.js';
+import {
+  assertTokenAuthorized,
+  type ControlPlaneAction,
+  type EnterpriseRole,
+  type SignedRoleTokenPayload,
+} from '../control-plane/governance.js';
+import { DEFAULT_ENTERPRISE_POLICY_RULES, evaluateMigrationPolicies } from '../enterprise/policy-engine.js';
+import { evaluateFactorizedMigrationRisk } from '../enterprise/risk-gates.js';
+import { planDependencyUpgrade } from '../deps/planner.js';
+import { askMigrationCopilot } from '../ai/copilot.js';
+import { createAiProvider, type AiProviderConfig, type AiProviderKind } from '../ai/provider.js';
+import {
+  approveCampaignJob,
+  cancelCampaign,
+  computeFleetMetrics,
+  createCampaign,
+  listCampaigns,
+  pauseCampaign,
+  resumeCampaign,
+  type CampaignRepoSpec,
+} from '../control-plane/campaigns.js';
+import { DurableJobQueue } from '../control-plane/job-queue.js';
+import { WorkerPool } from '../control-plane/worker-pool.js';
+import { exploreMigrationCoverage } from '../intelligence/coverage-explorer.js';
+import { createDefaultCompatibilityGraph } from '../intelligence/compat-graph.js';
+import { runCompatibilityMonitor } from '../intelligence/compat-monitor.js';
+import { ReleaseIntelligenceCollector } from '../intelligence/release-collector.js';
+import { PluginManager } from '../plugins/manager.js';
+import { PortfolioCatalog } from '../portfolio/catalog.js';
+import { prioritizePortfolio } from '../portfolio/prioritizer.js';
+import { exportPortfolioReport, PortfolioProgressTracker, type ProgressLifecycleStage } from '../portfolio/progress.js';
+import { renderDashboardHtml } from './dashboard.js';
+
+export interface NexusServerOptions {
+  port?: number;
+  host?: string;
+  /** Optional HMAC secret enabling Bearer token authentication on /api/* routes. */
+  authSecret?: string;
+  /** Optional per-IP rate limit per minute (defaults to 120). */
+  rateLimitPerMin?: number;
+  /** Optional control-plane root directory for /api/campaigns. */
+  campaignRoot?: string;
+  /** Optional shared queue & worker pool for /api/workers. */
+  jobQueue?: DurableJobQueue;
+  workerPool?: WorkerPool;
+  /** Optional PortfolioCatalog for tenant-isolated /api/portfolio/* endpoints. */
+  portfolioCatalog?: PortfolioCatalog;
+  /** Optional PortfolioProgressTracker for /api/portfolio/progress endpoints. */
+  progressTracker?: PortfolioProgressTracker;
+  /** Optional AI provider configuration for /api/copilot (defaults to deterministic 'none'). */
+  aiProvider?: AiProviderConfig;
+  /** Optional persistent state directory wiring jobQueue, workerPool, portfolioCatalog, and releaseCollector. */
+  stateDir?: string;
+}
+
+export interface NexusServerHandle {
+  url: string;
+  port: number;
+  close(): Promise<void>;
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Nexus-Api-Version': '1.0',
+  });
+  res.end(payload);
+}
+
+function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > 1024 * 1024) {
+        reject(new Error('Request body exceeds 1 MiB limit'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) return resolve({});
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          return reject(new Error('Request body must be a JSON object'));
+        }
+        resolve(parsed as Record<string, unknown>);
+      } catch {
+        reject(new Error('Invalid JSON request body'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function authorizeIfConfigured(
+  req: IncomingMessage,
+  authSecret: string | undefined,
+  action: ControlPlaneAction,
+  queryToken?: string | null,
+): SignedRoleTokenPayload | undefined {
+  if (!authSecret) return undefined;
+  const header = req.headers.authorization ?? '';
+  const match = /^Bearer\s+(.+)$/i.exec(header);
+  const token = match?.[1] ?? (queryToken || undefined);
+  if (!token) {
+    throw new Error('Missing Bearer authorization token.');
+  }
+  return assertTokenAuthorized(token, authSecret, action);
+}
+
+function resolveAiProviderConfig(explicit?: AiProviderConfig): AiProviderConfig {
+  if (explicit) return explicit;
+  const envKind = process.env.NEXUS_AI_PROVIDER as AiProviderKind | undefined;
+  if (!envKind || envKind === 'none') return { kind: 'none' };
+  return {
+    kind: envKind,
+    model: process.env.NEXUS_AI_MODEL,
+    endpoint: process.env.NEXUS_AI_ENDPOINT,
+    authEnvVar: process.env.NEXUS_AI_AUTH_ENV,
+  };
+}
+
+export async function startNexusServer(opts: NexusServerOptions = {}): Promise<NexusServerHandle> {
+  const host = opts.host ?? '127.0.0.1';
+  const requestedPort = opts.port ?? 4310;
+  const maxReqs = opts.rateLimitPerMin ?? 120;
+  const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+  let totalRequests = 0;
+  let draining = false;
+  const startedAt = Date.now();
+  const sseClients = new Set<ServerResponse>();
+
+  const emitEvent = (type: string, payload: unknown): void => {
+    const chunk = `event: nexus\ndata: ${JSON.stringify({ type, ts: new Date().toISOString(), payload })}\n\n`;
+    for (const client of sseClients) {
+      try {
+        client.write(chunk);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  };
+
+  const resolvedCampaignRoot = opts.campaignRoot ?? opts.stateDir ?? process.cwd();
+  const resolvedQueue = opts.jobQueue ?? new DurableJobQueue(opts.stateDir ? path.join(opts.stateDir, 'job-queue.json') : undefined);
+  const resolvedPool = opts.workerPool ?? new WorkerPool(30_000, opts.stateDir ? path.join(opts.stateDir, 'workers.json') : undefined);
+  const resolvedPortfolio = opts.portfolioCatalog ?? (opts.stateDir ? new PortfolioCatalog(path.join(opts.stateDir, 'portfolio.json')) : new PortfolioCatalog());
+  const resolvedProgress = opts.progressTracker ?? new PortfolioProgressTracker(opts.stateDir ? path.join(opts.stateDir, 'portfolio-progress.json') : undefined);
+  const resolvedCollector = opts.stateDir ? new ReleaseIntelligenceCollector(path.join(opts.stateDir, 'release-collector.json')) : undefined;
+  const resolvedAiConfig = resolveAiProviderConfig(opts.aiProvider);
+
+  const server = http.createServer(async (req, res) => {
+    totalRequests++;
+    const reqUrl = new URL(req.url ?? '/', `http://${host}`);
+    const corrId = String(req.headers['x-correlation-id'] ?? `nx-${Date.now().toString(36)}`);
+    res.setHeader('X-Correlation-Id', corrId);
+
+    const ip = req.socket.remoteAddress ?? 'local';
+    const now = Date.now();
+    const bucket = rateBuckets.get(ip);
+    if (!bucket || bucket.resetAt <= now) {
+      rateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+    } else {
+      bucket.count++;
+      if (bucket.count > maxReqs) {
+        sendJson(res, 429, { error: 'Rate limit exceeded.' });
+        return;
+      }
+    }
+
+    try {
+      if (req.method === 'GET' && reqUrl.pathname === '/') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(renderDashboardHtml());
+        return;
+      }
+
+      if (req.method === 'GET' && (reqUrl.pathname === '/health' || reqUrl.pathname === '/health/live')) {
+        sendJson(res, 200, {
+          ok: true,
+          status: 'live',
+          version: NEXUS_VERSION,
+          apiVersion: '1.0',
+          authRequired: Boolean(opts.authSecret),
+          uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/health/startup') {
+        sendJson(res, 200, { ok: true, status: 'started', version: NEXUS_VERSION });
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/health/ready') {
+        const ready = !draining;
+        sendJson(res, ready ? 200 : 503, {
+          ok: ready,
+          status: ready ? 'ready' : 'draining',
+          authConfigured: Boolean(opts.authSecret),
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/metrics') {
+        const qMetrics = resolvedQueue?.getMetrics();
+        const wUtil = resolvedPool?.getUtilization();
+        const rss = process.memoryUsage().rss;
+        const lines = [
+          '# HELP nexus_http_requests_total Total HTTP requests handled',
+          '# TYPE nexus_http_requests_total counter',
+          `nexus_http_requests_total ${totalRequests}`,
+          '# HELP nexus_process_rss_bytes Resident set size in bytes',
+          '# TYPE nexus_process_rss_bytes gauge',
+          `nexus_process_rss_bytes ${rss}`,
+          '# HELP nexus_queue_jobs_queued Queued migration jobs',
+          '# TYPE nexus_queue_jobs_queued gauge',
+          `nexus_queue_jobs_queued ${qMetrics?.queued ?? 0}`,
+          '# HELP nexus_workers_healthy Healthy registered workers',
+          '# TYPE nexus_workers_healthy gauge',
+          `nexus_workers_healthy ${wUtil?.healthyWorkers ?? 0}`,
+        ];
+        res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
+        res.end(lines.join('\n') + '\n');
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/openapi.json') {
+        sendJson(res, 200, {
+          openapi: '3.1.0',
+          info: { title: 'NEXUS Control-Plane API', version: NEXUS_VERSION },
+          paths: {
+            '/health': { get: { summary: 'Health check' } },
+            '/api/events': { get: { summary: 'Real-time SSE event stream for control-plane updates' } },
+            '/api/metrics/summary': { get: { summary: 'Structured JSON control-plane metrics summary for Web Dashboard' } },
+            '/api/detect': { post: { summary: 'Scan and detect Node.js compatibility findings' } },
+            '/api/preview': { post: { summary: 'Generate non-mutating migration diff preview' } },
+            '/api/audit-security': { post: { summary: 'Run banking-grade security audit' } },
+            '/api/risk': { post: { summary: 'Evaluate factorized migration risk' } },
+            '/api/policy': { post: { summary: 'Evaluate enterprise migration policies' } },
+            '/api/copilot': { post: { summary: 'Ask evidence-grounded AI Migration Copilot' } },
+            '/api/coverage': { get: { summary: 'Explore automated, partial, manual, and unsupported migration coverage' } },
+            '/api/monitor/check': { post: { summary: 'Evaluate upstream release snapshot against compatibility knowledge graph' } },
+            '/api/campaigns': { get: { summary: 'List migration campaigns and fleet metrics' }, post: { summary: 'Create a new migration campaign' } },
+            '/api/jobs/enqueue': { post: { summary: 'Enqueue a migration job into the durable job queue' } },
+            '/api/workers': { get: { summary: 'Inspect worker pool and durable job queue utilization' } },
+            '/api/workers/register': { post: { summary: 'Register a distributed migration worker' } },
+            '/api/workers/heartbeat': { post: { summary: 'Send worker heartbeat' } },
+            '/api/workers/lease': { post: { summary: 'Lease next eligible job for a worker' } },
+            '/api/workers/complete': { post: { summary: 'Mark leased job completed' } },
+            '/api/workers/fail': { post: { summary: 'Mark leased job failed' } },
+            '/api/plugins': { get: { summary: 'List registered plugins and metadata' } },
+            '/api/portfolio/summary': { get: { summary: 'Tenant-isolated enterprise portfolio technology summary' } },
+            '/api/portfolio/priorities': { get: { summary: 'Tenant-isolated application modernization priorities' } },
+            '/api/portfolio/progress': { get: { summary: 'Tenant-isolated portfolio modernization progress summary' }, post: { summary: 'Record application modernization progress stage' } },
+            '/api/portfolio/export': { get: { summary: 'Redacted tenant-isolated CSV/JSON portfolio export' } },
+          },
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/events') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics', reqUrl.searchParams.get('token'));
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        });
+        res.write(`event: nexus\ndata: ${JSON.stringify({ type: 'connected', ts: new Date().toISOString() })}\n\n`);
+        sseClients.add(res);
+        req.on('close', () => sseClients.delete(res));
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/plugins') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const dir = reqUrl.searchParams.get('dir') ?? '.';
+        const mgr = new PluginManager(dir);
+        sendJson(res, 200, { schema: 1, plugins: mgr.list() });
+        return;
+      }
+
+      if ((req.method === 'GET' || req.method === 'POST') && reqUrl.pathname.startsWith('/api/portfolio/')) {
+        const actor = authorizeIfConfigured(
+          req,
+          opts.authSecret,
+          req.method === 'POST' ? 'register-repo' : 'read-metrics',
+        );
+        const headerOrg = typeof req.headers['x-nexus-org'] === 'string' ? req.headers['x-nexus-org'] : undefined;
+        const queryOrg = reqUrl.searchParams.get('orgId') ?? undefined;
+        if (!headerOrg || (queryOrg && queryOrg !== headerOrg)) {
+          sendJson(res, 403, { error: 'Missing or mismatched x-nexus-org tenant header.' });
+          return;
+        }
+        const catalog = resolvedPortfolio;
+        if (req.method === 'GET' && reqUrl.pathname === '/api/portfolio/summary') {
+          sendJson(res, 200, catalog.summarizeTechnologyInventory(headerOrg));
+          return;
+        }
+        if (req.method === 'GET' && reqUrl.pathname === '/api/portfolio/priorities') {
+          sendJson(res, 200, { orgId: headerOrg, priorities: prioritizePortfolio(catalog, headerOrg) });
+          return;
+        }
+        if (req.method === 'GET' && reqUrl.pathname === '/api/portfolio/progress') {
+          const repos = catalog.listRepositories(headerOrg);
+          sendJson(res, 200, resolvedProgress.summarize(headerOrg, repos.length));
+          return;
+        }
+        if (req.method === 'POST' && reqUrl.pathname === '/api/portfolio/progress') {
+          const body = await readJsonBody(req);
+          if (typeof body.appId !== 'string' || !body.appId || typeof body.stage !== 'string' || !body.stage) {
+            sendJson(res, 400, { error: 'Missing required "appId" and "stage" strings.' });
+            return;
+          }
+          const state = {
+            appId: body.appId,
+            orgId: headerOrg,
+            stage: body.stage as ProgressLifecycleStage,
+            blocked: body.blocked === true,
+            failed: body.failed === true,
+            updatedAt: new Date().toISOString(),
+          };
+          resolvedProgress.record(state);
+          emitEvent('portfolio.progress', { orgId: headerOrg, appId: state.appId, stage: state.stage, actor: actor?.sub });
+          sendJson(res, 200, { ok: true, state });
+          return;
+        }
+        if (req.method === 'GET' && reqUrl.pathname === '/api/portfolio/export') {
+          const fmt = reqUrl.searchParams.get('format') === 'csv' ? 'csv' : 'json';
+          const out = exportPortfolioReport(catalog, headerOrg, fmt);
+          if (fmt === 'csv') {
+            res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8' });
+            res.end(out);
+          } else {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(out);
+          }
+          return;
+        }
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/coverage') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const from = Number(reqUrl.searchParams.get('from') ?? '18');
+        const to = Number(reqUrl.searchParams.get('to') ?? '24');
+        const framework = reqUrl.searchParams.get('framework') ?? undefined;
+        const packageManager = reqUrl.searchParams.get('pm') ?? undefined;
+        const risk = reqUrl.searchParams.get('risk') as 'low' | 'medium' | 'high' | null;
+        sendJson(res, 200, exploreMigrationCoverage({
+          fromMajor: Number.isFinite(from) ? from : 18,
+          toMajor: Number.isFinite(to) ? to : 24,
+          framework,
+          packageManager,
+          risk: risk ?? undefined,
+        }));
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/monitor/check') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const body = await readJsonBody(req);
+        const records = Array.isArray(body.records) ? body.records : [];
+        const report = runCompatibilityMonitor(records, createDefaultCompatibilityGraph(), resolvedCollector);
+        sendJson(res, 200, report);
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/detect') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const body = await readJsonBody(req);
+        if (typeof body.dir !== 'string' || !body.dir) {
+          sendJson(res, 400, { error: 'Missing required "dir" string.' });
+          return;
+        }
+        const report = await detectInDir(body.dir);
+        sendJson(res, 200, report);
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/preview') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const body = await readJsonBody(req);
+        if (typeof body.dir !== 'string' || !body.dir) {
+          sendJson(res, 400, { error: 'Missing required "dir" string.' });
+          return;
+        }
+        const report = await generateMigrationPreview(body.dir, {
+          fromMajor: typeof body.fromMajor === 'number' ? body.fromMajor : 18,
+          toMajor: typeof body.toMajor === 'number' ? body.toMajor : 24,
+          includeConfig: body.includeConfig === true,
+        });
+        sendJson(res, 200, report);
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/audit-security') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const body = await readJsonBody(req);
+        if (typeof body.dir !== 'string' || !body.dir) {
+          sendJson(res, 400, { error: 'Missing required "dir" string.' });
+          return;
+        }
+        const report = await auditBankingSecurity(body.dir);
+        sendJson(res, 200, report);
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/risk') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const body = await readJsonBody(req);
+        if (typeof body.dir !== 'string' || !body.dir) {
+          sendJson(res, 400, { error: 'Missing required "dir" string.' });
+          return;
+        }
+        const fromMajor = typeof body.fromMajor === 'number' ? body.fromMajor : 18;
+        const toMajor = typeof body.toMajor === 'number' ? body.toMajor : 24;
+        const det = await detectInDir(body.dir);
+        const sec = await auditBankingSecurity(body.dir);
+        let incompatibleDepsCount = 0;
+        let nativeAddonsCount = 0;
+        try {
+          const depsPlan = await planDependencyUpgrade(body.dir, { fromMajor, toMajor });
+          nativeAddonsCount = depsPlan.nativeModules.modules.length;
+          incompatibleDepsCount = depsPlan.recommendations.filter(
+            (r) => r.action === 'upgrade' || r.action === 'replace' || r.action === 'manual-review',
+          ).length;
+        } catch {
+          // Directory may lack package.json; keep 0 fallback
+        }
+        const risk = evaluateFactorizedMigrationRisk({
+          fromMajor,
+          toMajor,
+          breakingApiCount: det.findings.filter((f) => f.severity === 'must-fix').length,
+          deprecatedApiCount: det.findings.filter((f) => f.severity !== 'must-fix').length,
+          incompatibleDepsCount,
+          nativeAddonsCount,
+          securityFindingsCount: sec.criticalCount + sec.highCount,
+          hasAuthOrDbIntegration: sec.bankingProfile.domainsDetected.length > 0,
+          hasTests: true,
+          affectedModules: [...new Set(det.findings.map((f) => f.file))],
+        });
+        sendJson(res, 200, risk);
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/policy') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const body = await readJsonBody(req);
+        const policyReport = evaluateMigrationPolicies(DEFAULT_ENTERPRISE_POLICY_RULES, {
+          environment: body.environment === 'production' || body.environment === 'staging' ? body.environment : 'development',
+          targetNodeMajor: typeof body.toMajor === 'number' ? body.toMajor : 24,
+          isBankingService: body.isBankingService === true,
+          riskScore: typeof body.riskScore === 'number' ? body.riskScore : 20,
+          highRiskChangesCount: typeof body.highRiskChangesCount === 'number' ? body.highRiskChangesCount : 0,
+          testsPassed: body.testsPassed !== false,
+          manualApprovalGranted: body.manualApprovalGranted === true,
+          productionDeployAuthorized: body.productionDeployAuthorized === true,
+          autoDeployRequested: body.autoDeployRequested === true,
+        });
+        sendJson(res, 200, policyReport);
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/copilot') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const body = await readJsonBody(req);
+        if (typeof body.dir !== 'string' || !body.dir) {
+          sendJson(res, 400, { error: 'Missing required "dir" string.' });
+          return;
+        }
+        const q = typeof body.question === 'string' && body.question.trim() ? body.question : 'Summarize migration risks and next steps.';
+        const ans = await askMigrationCopilot(body.dir, q, {
+          fromMajor: typeof body.fromMajor === 'number' ? body.fromMajor : 18,
+          toMajor: typeof body.toMajor === 'number' ? body.toMajor : 24,
+          provider: createAiProvider(resolvedAiConfig),
+        });
+        sendJson(res, 200, ans);
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/campaigns') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        sendJson(res, 200, {
+          metrics: computeFleetMetrics(resolvedCampaignRoot),
+          campaigns: listCampaigns(resolvedCampaignRoot),
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/campaigns') {
+        const actor = authorizeIfConfigured(req, opts.authSecret, 'create-campaign');
+        const body = await readJsonBody(req);
+        if (typeof body.id !== 'string' || typeof body.name !== 'string' || !Array.isArray(body.repos)) {
+          sendJson(res, 400, { error: 'Missing required "id", "name", and "repos" fields.' });
+          return;
+        }
+        const campaign = createCampaign(resolvedCampaignRoot, {
+          id: body.id,
+          name: body.name,
+          fromMajor: typeof body.fromMajor === 'number' ? body.fromMajor : 18,
+          toMajor: typeof body.toMajor === 'number' ? body.toMajor : 24,
+          repos: body.repos as CampaignRepoSpec[],
+          actorRole: (actor?.role ?? 'migration-admin') as EnterpriseRole,
+        });
+        emitEvent('campaign.created', { id: campaign.id, status: campaign.status });
+        sendJson(res, 201, campaign);
+        return;
+      }
+
+      const campMatch = /^\/api\/campaigns\/([^/]+)\/(pause|resume|cancel|approve)$/.exec(reqUrl.pathname);
+      if (req.method === 'POST' && campMatch) {
+        const campId = decodeURIComponent(campMatch[1]!);
+        const op = campMatch[2]!;
+        const actor = authorizeIfConfigured(
+          req,
+          opts.authSecret,
+          op === 'approve' ? 'approve-high-risk' : 'run-campaign',
+        );
+        const role = (actor?.role ?? (op === 'approve' ? 'approver' : 'migration-admin')) as EnterpriseRole;
+        let updated;
+        if (op === 'pause') updated = pauseCampaign(resolvedCampaignRoot, campId, role);
+        else if (op === 'resume') updated = resumeCampaign(resolvedCampaignRoot, campId, role);
+        else if (op === 'cancel') updated = cancelCampaign(resolvedCampaignRoot, campId, role);
+        else {
+          const body = await readJsonBody(req);
+          if (typeof body.repoId !== 'string' || !body.repoId) {
+            sendJson(res, 400, { error: 'Missing required "repoId" string.' });
+            return;
+          }
+          updated = approveCampaignJob(resolvedCampaignRoot, campId, body.repoId, role);
+        }
+        emitEvent(`campaign.${op}`, { id: updated.id, status: updated.status });
+        sendJson(res, 200, updated);
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/metrics/summary') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        const campaigns = listCampaigns(resolvedCampaignRoot);
+        sendJson(res, 200, {
+          totalRequests,
+          uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+          rssBytes: process.memoryUsage().rss,
+          queue: resolvedQueue.getMetrics(),
+          workers: resolvedPool.getUtilization(),
+          campaignsCount: campaigns.length,
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/workers') {
+        authorizeIfConfigured(req, opts.authSecret, 'read-metrics');
+        sendJson(res, 200, {
+          queue: resolvedQueue.getMetrics(),
+          utilization: resolvedPool.getUtilization(),
+          workers: resolvedPool.listWorkers(),
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/jobs/enqueue') {
+        authorizeIfConfigured(req, opts.authSecret, 'register-repo');
+        const body = await readJsonBody(req);
+        if (typeof body.id !== 'string' || typeof body.dedupeKey !== 'string' || typeof body.campaignId !== 'string' || typeof body.serviceId !== 'string' || typeof body.repoPath !== 'string') {
+          sendJson(res, 400, { error: 'Missing required job fields (id, dedupeKey, campaignId, serviceId, repoPath).' });
+          return;
+        }
+        const enqueued = resolvedQueue.enqueue({
+          id: body.id,
+          dedupeKey: body.dedupeKey,
+          campaignId: body.campaignId,
+          serviceId: body.serviceId,
+          repoPath: body.repoPath,
+          priority: typeof body.priority === 'number' ? body.priority : undefined,
+          dependsOn: Array.isArray(body.dependsOn) ? body.dependsOn.map(String) : undefined,
+          maxAttempts: typeof body.maxAttempts === 'number' ? body.maxAttempts : undefined,
+          ttlMs: typeof body.ttlMs === 'number' ? body.ttlMs : undefined,
+        });
+        emitEvent('job.enqueued', { id: enqueued.job.id, campaignId: enqueued.job.campaignId, status: enqueued.job.status });
+        sendJson(res, 201, enqueued);
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/workers/register') {
+        authorizeIfConfigured(req, opts.authSecret, 'register-repo');
+        const body = await readJsonBody(req);
+        if (typeof body.workerId !== 'string' || !body.workerId) {
+          sendJson(res, 400, { error: 'Missing required "workerId" string.' });
+          return;
+        }
+        const reg = resolvedPool.registerWorker(
+          body.workerId,
+          Array.isArray(body.capabilities) ? body.capabilities.map(String) : ['node24', 'ast'],
+          typeof body.maxConcurrency === 'number' ? body.maxConcurrency : 2,
+        );
+        emitEvent('worker.registered', { workerId: reg.workerId, status: reg.status });
+        sendJson(res, 200, reg);
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/workers/heartbeat') {
+        authorizeIfConfigured(req, opts.authSecret, 'register-repo');
+        const body = await readJsonBody(req);
+        if (typeof body.workerId !== 'string' || !body.workerId) {
+          sendJson(res, 400, { error: 'Missing required "workerId" string.' });
+          return;
+        }
+        const reg = resolvedPool.heartbeat(body.workerId);
+        sendJson(res, 200, reg);
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/workers/lease') {
+        authorizeIfConfigured(req, opts.authSecret, 'register-repo');
+        const body = await readJsonBody(req);
+        if (typeof body.workerId !== 'string' || !body.workerId) {
+          sendJson(res, 400, { error: 'Missing required "workerId" string.' });
+          return;
+        }
+        const leaseMs = typeof body.leaseMs === 'number' ? body.leaseMs : 30_000;
+        const job = resolvedPool.assignNext(resolvedQueue, body.workerId, leaseMs);
+        if (job) emitEvent('job.leased', { id: job.id, workerId: body.workerId });
+        sendJson(res, 200, { job });
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/workers/complete') {
+        authorizeIfConfigured(req, opts.authSecret, 'register-repo');
+        const body = await readJsonBody(req);
+        if (typeof body.workerId !== 'string' || typeof body.jobId !== 'string') {
+          sendJson(res, 400, { error: 'Missing required "workerId" and "jobId" strings.' });
+          return;
+        }
+        resolvedPool.completeJob(resolvedQueue, body.workerId, body.jobId);
+        emitEvent('job.completed', { id: body.jobId, workerId: body.workerId });
+        sendJson(res, 200, { ok: true, jobId: body.jobId });
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/workers/fail') {
+        authorizeIfConfigured(req, opts.authSecret, 'register-repo');
+        const body = await readJsonBody(req);
+        if (typeof body.workerId !== 'string' || typeof body.jobId !== 'string') {
+          sendJson(res, 400, { error: 'Missing required "workerId" and "jobId" strings.' });
+          return;
+        }
+        resolvedPool.failJob(resolvedQueue, body.workerId, body.jobId, typeof body.error === 'string' ? body.error : 'Worker job failure');
+        emitEvent('job.failed', { id: body.jobId, workerId: body.workerId });
+        sendJson(res, 200, { ok: true, jobId: body.jobId });
+        return;
+      }
+
+      sendJson(res, 404, { error: `Not found: ${req.method} ${reqUrl.pathname}` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const status = /Unauthorized role/i.test(msg) ? 403 : /token|Unauthorized/i.test(msg) ? 401 : 400;
+      sendJson(res, status, { error: msg });
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(requestedPort, host, () => {
+      server.removeListener('error', reject);
+      resolve();
+    });
+  });
+
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : requestedPort;
+  return {
+    url: `http://${host}:${port}`,
+    port,
+    close: () => {
+      draining = true;
+      for (const client of sseClients) {
+        try { client.end(); } catch {}
+      }
+      sseClients.clear();
+      return new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    },
+  };
+}

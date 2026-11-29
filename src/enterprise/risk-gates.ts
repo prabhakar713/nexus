@@ -192,3 +192,107 @@ export function classifyEnterpriseChangeRisk(
     safetyDisclaimer: 'Estimated risk is advisory based on static/dependency analysis and is not a guarantee of runtime safety.',
   };
 }
+
+export interface FactorizedRiskInput {
+  fromMajor: number;
+  toMajor: number;
+  breakingApiCount: number;
+  deprecatedApiCount: number;
+  incompatibleDepsCount: number;
+  nativeAddonsCount: number;
+  securityFindingsCount: number;
+  hasAuthOrDbIntegration: boolean;
+  hasTests: boolean;
+  historicalFailureCount?: number;
+  affectedModules: string[];
+}
+
+export interface RiskFactorBreakdown {
+  factor: string;
+  points: number;
+  maxPoints: number;
+  explanation: string;
+}
+
+export interface FactorizedRiskReport {
+  schema: 1;
+  overallScore: number;
+  riskCategory: MigrationRiskLevel;
+  factors: RiskFactorBreakdown[];
+  affectedModules: string[];
+  criticalOperations: string[];
+  recommendedSafeguards: string[];
+  requiredApprovals: string[];
+  manualInterventionRequired: boolean;
+}
+
+/**
+ * Transparent, explainable factorized migration risk assessment (Phase 4).
+ */
+export function evaluateFactorizedMigrationRisk(input: FactorizedRiskInput): FactorizedRiskReport {
+  const hopSpan = Math.max(1, Math.floor((input.toMajor - input.fromMajor) / 2));
+  const factors: RiskFactorBreakdown[] = [
+    {
+      factor: 'node-hop-span',
+      points: Math.min(15, hopSpan * 5),
+      maxPoints: 15,
+      explanation: `Upgrade spans ${input.toMajor - input.fromMajor} Node.js majors (${input.fromMajor} -> ${input.toMajor}).`,
+    },
+    {
+      factor: 'breaking-and-deprecated-apis',
+      points: Math.min(25, input.breakingApiCount * 8 + input.deprecatedApiCount * 2),
+      maxPoints: 25,
+      explanation: `${input.breakingApiCount} breaking and ${input.deprecatedApiCount} deprecated Node.js API site(s).`,
+    },
+    {
+      factor: 'dependencies-and-native-abi',
+      points: Math.min(25, input.incompatibleDepsCount * 6 + input.nativeAddonsCount * 8),
+      maxPoints: 25,
+      explanation: `${input.incompatibleDepsCount} incompatible dependency(ies) and ${input.nativeAddonsCount} native addon(s).`,
+    },
+    {
+      factor: 'security-and-critical-integrations',
+      points: Math.min(20, input.securityFindingsCount * 10 + (input.hasAuthOrDbIntegration ? 8 : 0)),
+      maxPoints: 20,
+      explanation: `${input.securityFindingsCount} security finding(s); auth/database integration=${input.hasAuthOrDbIntegration}.`,
+    },
+    {
+      factor: 'test-coverage-and-history',
+      points: Math.min(15, (input.hasTests ? 0 : 10) + (input.historicalFailureCount ?? 0) * 5),
+      maxPoints: 15,
+      explanation: `hasTests=${input.hasTests}, historicalFailures=${input.historicalFailureCount ?? 0}.`,
+    },
+  ];
+
+  const overallScore = Math.min(100, factors.reduce((sum, f) => sum + f.points, 0));
+  const riskCategory: MigrationRiskLevel =
+    overallScore >= 75 ? 'Critical'
+    : overallScore >= 50 ? 'High'
+    : overallScore >= 25 ? 'Moderate'
+    : 'Low';
+
+  const criticalOperations: string[] = [];
+  if (input.breakingApiCount > 0) criticalOperations.push('Replace removed/breaking Node.js core APIs');
+  if (input.nativeAddonsCount > 0) criticalOperations.push('Rebuild and ABI-verify native C++/V8 addons');
+  if (input.securityFindingsCount > 0) criticalOperations.push('Remediate weak crypto / TLS bypass findings');
+
+  const recommendedSafeguards = ['Run nexus preview before write', 'Capture SHA-256 rollback manifest'];
+  if (!input.hasTests) recommendedSafeguards.push('Generate characterization tests via nexus test-gen');
+  if (input.hasAuthOrDbIntegration) recommendedSafeguards.push('Verify baseline vs Node 24 behavior via nexus baseline check');
+
+  const requiredApprovals: string[] = [];
+  if (riskCategory === 'High' || riskCategory === 'Critical') requiredApprovals.push('approver');
+  if (input.securityFindingsCount > 0) requiredApprovals.push('security-reviewer');
+
+  return {
+    schema: 1,
+    overallScore,
+    riskCategory,
+    factors,
+    affectedModules: input.affectedModules,
+    criticalOperations,
+    recommendedSafeguards,
+    requiredApprovals,
+    manualInterventionRequired: riskCategory === 'High' || riskCategory === 'Critical' || input.breakingApiCount > 0,
+  };
+}

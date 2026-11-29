@@ -14,15 +14,23 @@ export function analyseNestJsUpgrade(sf: SourceFile): Site[] {
   const b = new SiteBuilder(sf.getFullText());
 
   // 1. Rewrite standalone `import { CacheModule } from '@nestjs/common'` -> `'@nestjs/cache-manager'`
+  //    and standalone `import { HttpModule } from '@nestjs/common'` -> `'@nestjs/axios'`
   for (const imp of sf.getImportDeclarations()) {
     if (imp.getModuleSpecifierValue() !== '@nestjs/common') continue;
     const named = imp.getNamedImports();
-    if (named.length === 1 && named[0]!.getName() === 'CacheModule' && !imp.getDefaultImport() && !imp.getNamespaceImport()) {
+    if (named.length === 1 && !imp.getDefaultImport() && !imp.getNamespaceImport()) {
+      const importedName = named[0]!.getName();
       const spec = imp.getModuleSpecifier();
       const quote = spec.getText()[0] === '"' ? '"' : "'";
-      b.safe('nestjs-cache-module-import', [
-        { start: spec.getStart(), end: spec.getEnd(), text: `${quote}@nestjs/cache-manager${quote}` },
-      ]);
+      if (importedName === 'CacheModule') {
+        b.safe('nestjs-cache-module-import', [
+          { start: spec.getStart(), end: spec.getEnd(), text: `${quote}@nestjs/cache-manager${quote}` },
+        ]);
+      } else if (importedName === 'HttpModule') {
+        b.safe('nestjs-http-module-import', [
+          { start: spec.getStart(), end: spec.getEnd(), text: `${quote}@nestjs/axios${quote}` },
+        ]);
+      }
     }
   }
 

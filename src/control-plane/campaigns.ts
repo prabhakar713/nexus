@@ -244,3 +244,37 @@ export function computeFleetMetrics(root: string): FleetMetricsSummary {
     prsOpened: allJobs.filter((j) => Boolean(j.prUrl)).length,
   };
 }
+
+export const AUTONOMOUS_WORKFLOW_STEPS = [
+  'DISCOVER',
+  'ANALYZE',
+  'ASSESS_RISK',
+  'CREATE_PLAN',
+  'EVALUATE_POLICY',
+  'REQUEST_APPROVAL',
+  'CREATE_ISOLATED_WORKSPACE',
+  'APPLY_RECIPES',
+  'VALIDATE',
+  'GENERATE_REPORT',
+  'REQUEST_FINAL_APPROVAL',
+  'CREATE_PULL_REQUEST',
+] as const;
+
+export type AutonomousWorkflowStep = (typeof AUTONOMOUS_WORKFLOW_STEPS)[number];
+
+export type OperationControlTier =
+  | 'auto-low-risk'
+  | 'approval-required'
+  | 'manual-intervention'
+  | 'prohibited';
+
+export function classifyAutonomousOperation(input: {
+  prohibitedByPolicy?: boolean;
+  hasManualOnlySites?: boolean;
+  requiresApproval?: boolean;
+}): OperationControlTier {
+  if (input.prohibitedByPolicy) return 'prohibited';
+  if (input.hasManualOnlySites) return 'manual-intervention';
+  if (input.requiresApproval) return 'approval-required';
+  return 'auto-low-risk';
+}

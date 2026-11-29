@@ -15,6 +15,7 @@ import { compareMigrationPaths, type PathComparisonReport } from './path-planner
 import { orderRecipesByDependency, selectRecipesForTransition, resolveRecipes } from '../recipes/all.js';
 import { evaluateMigrationRisk, type MigrationRiskReport } from '../enterprise/risk-gates.js';
 import type { UpgradeStrategy } from '../deps/planner.js';
+import { resolveVersionTransition, type VersionTransitionAssessment } from './version-model.js';
 
 export type MigrationComplexity = 'low' | 'moderate' | 'high' | 'very-high';
 
@@ -47,6 +48,12 @@ export interface MigrationExecutionPlan {
   semanticSummary: SemanticAnalysisReport['counts'];
   pathComparison: PathComparisonReport;
   dependencyIntelligence: DependencyIntelligenceReport;
+  versionAssessment?: VersionTransitionAssessment;
+  recipeSelections?: Array<{
+    id: string;
+    classification: 'cumulative' | 'superseded' | 'version-specific' | 'already-addressed' | 'manual-required';
+    reason: string;
+  }>;
 }
 
 export async function buildMigrationExecutionPlan(
@@ -199,5 +206,30 @@ export async function buildMigrationExecutionPlan(
     semanticSummary: semantic.counts,
     pathComparison: pathCmp,
     dependencyIntelligence: depIntel,
+    versionAssessment: resolveVersionTransition(fromMajor, toMajor),
+    recipeSelections: [
+      ...rawSelected.map((r) => {
+        const totalSemanticFindings = Object.values(semantic.counts).reduce((a, b) => a + b, 0);
+        const alreadyAddressed = totalSemanticFindings === 0 && r.kind === 'code';
+        return {
+          id: r.id,
+          classification: (
+            alreadyAddressed
+              ? 'already-addressed'
+              : r.appliesTo === toMajor
+                ? 'version-specific'
+                : 'cumulative'
+          ) as 'cumulative' | 'superseded' | 'version-specific' | 'already-addressed' | 'manual-required',
+          reason: alreadyAddressed
+            ? `${r.reason} (no active semantic findings detected; likely already addressed)`
+            : r.reason,
+        };
+      }),
+      ...manualInterventions.map((m, i) => ({
+        id: `manual-${i + 1}`,
+        classification: 'manual-required' as const,
+        reason: m,
+      })),
+    ],
   };
 }

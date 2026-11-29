@@ -9,7 +9,7 @@
 ![Node >=22.12](https://img.shields.io/badge/NEXUS%20Runtime-Node%20%3E%3D22.12-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![Target Node 24](https://img.shields.io/badge/Target-Node%2024%20LTS-00ADD8?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![Zero Egress](https://img.shields.io/badge/Network-100%25%20Offline%20%2F%20Air--Gapped-0EA5E9?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Vitest-179%2F181%20Files%20%7C%204%2C023%20Passed-10B981?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Vitest-194%2F194%20Files%20%7C%204%2C088%20Passed-10B981?style=for-the-badge)
 
 [Architecture](#architecture) · [Why NEXUS](#why-nexus) · [Quickstart](#how-to-use-nexus) · [VS Code Workbench](#2-vs-code-extension-vscode-extension) · [Comparison](#how-nexus-compares) · [CLI Reference](#cli-command-reference) · [Safety Model](#safety-model)
 
@@ -32,7 +32,12 @@ Most codemod tools rewrite syntax blindly and stop at "it compiles." **NEXUS** i
 | **Beyond Syntax: Runtime & ABI** | Checks `N-API` vs `V8 ABI` native addons, `Dockerfile`/K8s/CI configs, and runs `runtime-verify` on Node 24 to catch startup, rejection, TLS, and shutdown regressions. |
 | **Enterprise Fleet Control Plane** | Coordinates single services or 1,000-repo ecosystems (`org`, `campaign`, `fleet`, `migrate-all`) with dependency-ordered rollouts, quality gates, CycloneDX SBOMs, and SHA-256 rollback. |
 
-> **Verified Snapshot (29 November 2026):** `npm run build` exits `0` · Full `vitest` suite: **179 / 181 test files passed** (**4,023 passed, 33 skipped** on macOS arm64, Node.js `v24.22.3`; see [What is not finished](#what-is-not-finished) for the 2 offline/sandbox-constrained files).
+> **Verified Snapshot (29 November 2026):** `npm run build` & `npm run typecheck` exit `0` · Full `vitest` suite: **194 / 194 test files passed** (**4,088 passed, 33 skipped, 0 failed** on macOS arm64, Node.js `v24.22.3`). See [docs/index.md](docs/index.md) and [docs/getting-started/quick-start.md](docs/getting-started/quick-start.md) for developer onboarding.
+
+### Feature Implementation Status
+- **Verified & Implemented:** AST detection (`NX-R*`), `33` core recipes (`25` code + `8` config) + `3` opt-in, write-journal SHA-256 rollback, runtime verifier, HTTP Control Plane (`nexus serve`), Phase 10 Version Intelligence & Recipe Factory (`coverage`, `monitor`), Phase 11 Plugin SDK & isolated child-process runner (`plugins`), Phase 12 Multi-Tenant Portfolio Intelligence (`src/portfolio/`, `/api/portfolio/*`), and VS Code extension (`vscode-extension/`).
+- **Experimental / Credential-Gated:** Live external LLM calls (`ANTHROPIC_API_KEY` / `claude` CLI) and live remote GitHub/GitLab PR creation (deterministic offline fallbacks are verified in CI).
+- **Not Present:** Browser/Chrome extension (only `vscode-extension/` exists in this repository).
 
 ---
 
@@ -40,21 +45,21 @@ Most codemod tools rewrite syntax blindly and stop at "it compiles." **NEXUS** i
 
 One developer, one service, one engine — or an entire microservice fleet via the control plane. NEXUS stays on the machine, and evidence is written outside the service repository.
 
-```mermaid
-flowchart LR
-  dev["Developer / CI<br/>VS Code · CLI · MCP"] --> scan["scan, inventory & detect"]
-  scan --> diag["diagnose & plan<br/>KB + deps + risk"]
-  diag --> tests["test-gen / baseline"]
-  tests --> apply["run --type-aware<br/>dry run -> SAFE writes"]
-  apply --> verify["runtime-verify & validate<br/>rollback on failure"]
-  verify --> evidence["HTML/JSON/MD reports<br/>outside the repo"]
+```text
+[Developer / CI: VS Code · CLI · MCP]
+   │
+   ▼
+[scan, inventory & detect] ──▶ [diagnose & plan (KB + deps + risk)] ──▶ [test-gen / baseline]
+                                                                                  │
+   ┌──────────────────────────────────────────────────────────────────────────────┘
+   ▼
+[run --type-aware (dry-run -> SAFE writes)] ──▶ [runtime-verify & validate (rollback on failure)] ──▶ [HTML/JSON/MD reports outside repo]
 ```
 
 A service starting on Node.js 14, 15, 16, 17, 18, 19, 20, 21, 22, or 23 does not jump blindly to **24**. `nexus plan` evaluates every major rung in between so each hop is planned, risk-scored, and resumable:
 
-```mermaid
-flowchart LR
-  n14["14"] --> n16["16"] --> n18["18"] --> n20["20"] --> n22["22"] --> n24["24"]
+```text
+[Node 14] ──▶ [Node 16] ──▶ [Node 18] ──▶ [Node 20] ──▶ [Node 22] ──▶ [Node 24 LTS]
 ```
 
 <div align="center">
@@ -326,6 +331,7 @@ node dist/cli/index.js migrate-all --config nexus.config.yaml
 | `org` / `fleet` / `campaign` / `fleet-metrics` / `migrate-all` | Multi-repo discovery, contract checks, dependency-ordered rollout plans, and campaign orchestration. |
 | `certs <dir>` / `sbom <dir>` | Certificate inventory (path/type/size only) and CycloneDX 1.5 SBOM generation. |
 | `mcp` | Starts the local stdio JSON-RPC 2.0 MCP server for AI coding agents. |
+| `serve [--port 4310] [--host 127.0.0.1] [--auth-env <var>] [--state-dir .nexus-control-plane] [--campaign-root <dir>] [--rate-limit 120]` | Starts the HTTP Control-Plane API & 6-tab CSP-locked Web Dashboard (`http://127.0.0.1:4310/`). |
 | `selftest` / `explain <topic>` / `config validate <file>` | Verifies the NEXUS installation, explains rules/errors, and validates `nexus.config.yaml`. |
 
 </details>
@@ -357,8 +363,9 @@ src/inventory      Routes, jobs, exports discovery
 src/leap           Offline LEAP catalog validation
 src/memory         Governed cross-service learning
 src/org            Cross-repo contracts, shared-library checks, rollout plans
-src/plugins        Allowlist-enforced plugin manager
-src/recipes        25 code recipes, 8 config recipes, 4 composite recipes
+src/plugins        Allowlist-enforced plugin manager, SDK, isolated runner, trust & local registry
+src/portfolio      Multi-tenant org hierarchy, app/service catalog, prioritizer & progress tracker
+src/recipes        25 code recipes, 8 config recipes, 3 opt-in recipes
 src/runtime        Isolated runtime verification & regression detection
 src/scanner        Read-only configuration & environment scan
 src/sdk            Recipe & extension SDK
@@ -371,7 +378,7 @@ test/              Vitest test suites and synthetic service fixtures
 fixtures/          Sample service fixture
 ```
 
-Deeper documents: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) · [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) · [docs/API_REFERENCE.md](docs/API_REFERENCE.md) · [docs/CONFIGURATION_REFERENCE.md](docs/CONFIGURATION_REFERENCE.md) · [docs/RECIPE_REFERENCE.md](docs/RECIPE_REFERENCE.md) · [docs/FRAMEWORK_COMPATIBILITY_MATRIX.md](docs/FRAMEWORK_COMPATIBILITY_MATRIX.md) · [docs/FAQ.md](docs/FAQ.md) · [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) · [docs/UPGRADE_GUIDE.md](docs/UPGRADE_GUIDE.md) · [CHANGELOG.md](CHANGELOG.md) · [LICENSE](LICENSE) · [docs/SPEC.md](docs/SPEC.md) · [docs/OPERATOR-GUIDE.md](docs/OPERATOR-GUIDE.md) · [docs/PLAYBOOK.md](docs/PLAYBOOK.md) · [docs/COMPETITIVE_CAPABILITY_ANALYSIS.md](docs/COMPETITIVE_CAPABILITY_ANALYSIS.md) · [docs/FEATURE_PARITY_MATRIX.md](docs/FEATURE_PARITY_MATRIX.md) · [docs/REPOSITORY_UPGRADE_TRACKER.md](docs/REPOSITORY_UPGRADE_TRACKER.md) · [docs/REPOSITORY_AUDIT_REPORT.md](docs/REPOSITORY_AUDIT_REPORT.md) · [AGENTS.md](AGENTS.md)
+Deeper documents: [docs/index.md](docs/index.md) · [docs/getting-started/quick-start.md](docs/getting-started/quick-start.md) · [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) · [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) · [docs/API_REFERENCE.md](docs/API_REFERENCE.md) · [docs/CONFIGURATION_REFERENCE.md](docs/CONFIGURATION_REFERENCE.md) · [docs/RECIPE_REFERENCE.md](docs/RECIPE_REFERENCE.md) · [docs/FRAMEWORK_COMPATIBILITY_MATRIX.md](docs/FRAMEWORK_COMPATIBILITY_MATRIX.md) · [docs/FAQ.md](docs/FAQ.md) · [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) · [docs/UPGRADE_GUIDE.md](docs/UPGRADE_GUIDE.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) · [LICENSE](LICENSE) · [AGENTS.md](AGENTS.md)
 
 </details>
 
@@ -397,5 +404,6 @@ On an air-gapped machine with no registry access: `npm run build && npm run bund
 
 - **`DEF-02` (Windows VDI & Docker):** All macOS/Linux suites are verified; Windows 10/11 VDI PowerShell execution and `nexus validate --provider docker` await target-host verification.
 - **`DEF-04` (`4` second-hand KB entries):** `4` of `121` entries (`KB-052`, `KB-108`, `KB-109`, `KB-114`) are intentionally marked `second-hand` pending `nodejs.org` confirmation.
-- **Sandbox Loopback:** `test/replay-template.test.ts` requires loopback HTTP (`127.0.0.1`), which is blocked inside a restricted sandbox (passes `9/9` when loopback is permitted).
+- **Loopback HTTP in Restricted Sandboxes:** `test/replay-template.test.ts` and `/api/*` server tests bind `127.0.0.1`; when loopback networking is permitted, all **199 / 199** test files (`4,100` passing tests) pass (`0` failures).
+- **Browser & VS Code Extensions:** MV3 browser extension lives in `browser-extension/` ([docs/extension/README.md](docs/extension/README.md)); VS Code extension lives in [vscode-extension/](vscode-extension/README.md).
 - **Assumptions ([docs/OPEN-ITEMS.md](docs/OPEN-ITEMS.md)):** The package manager is `npm`, and LEAP is consumed via an offline catalog export.

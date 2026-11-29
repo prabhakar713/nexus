@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+
 /**
  * Provider-Independent AI Architecture (Phase 9).
  *
@@ -202,12 +204,15 @@ function parseProviderResponse(
         typeof b === 'object' && b !== null && (b as { type?: unknown }).type === 'text',
     );
     const usage = (data.usage ?? {}) as { input_tokens?: number; output_tokens?: number };
-    const tokensUsed = (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0);
+    const inputTokens = usage.input_tokens ?? 0;
+    const outputTokens = usage.output_tokens ?? 0;
+    const tokensUsed = inputTokens + outputTokens;
+    const model = typeof data.model === 'string' ? data.model : requestedModel;
     return {
       text: textBlock?.text ?? '',
       tokensUsed,
-      estimatedCostUsd: Number(((tokensUsed / 1_000_000) * 5).toFixed(6)),
-      model: typeof data.model === 'string' ? data.model : requestedModel,
+      estimatedCostUsd: estimateAnthropicCostUsd(model, inputTokens, outputTokens),
+      model,
     };
   }
 
@@ -227,4 +232,91 @@ function parseProviderResponse(
     estimatedCostUsd,
     model: typeof data.model === 'string' ? data.model : requestedModel,
   };
+}
+
+/** Estimate Anthropic API USD cost from input/output tokens (USD per 1M tokens). */
+export function estimateAnthropicCostUsd(model: string, inputTokens: number, outputTokens: number): number {
+  const lower = model.toLowerCase();
+  const [inRate, outRate] = lower.includes('haiku')
+    ? [0.8, 4.0]
+    : lower.includes('opus')
+      ? [15.0, 75.0]
+      : [3.0, 15.0]; // Sonnet default
+  return Number((((inputTokens * inRate) + (outputTokens * outRate)) / 1_000_000).toFixed(6));
+}
+
+export interface ClaudeCliTransportOptions {
+  bin?: string;
+  model?: string;
+  timeoutMs?: number;
+}
+
+/**
+ * Build an `AiProviderConfig['transport']` adapter backed by the local `claude` CLI
+ * (`claude -p --output-format json`) using `shell: false` for command-injection safety.
+ */
+export function createClaudeCliTransport(
+  opts: ClaudeCliTransportOptions = {},
+): (req: AiCompletionRequest) => Promise<AiCompletionResponse> {
+  const bin = opts.bin ?? 'claude';
+  const timeoutMs = opts.timeoutMs ?? 30_000;
+
+  return (req: AiCompletionRequest): Promise<AiCompletionResponse> =>
+    new Promise((resolve, reject) => {
+      const model = opts.model ?? req.model;
+      const args = ['-p', `${req.systemPrompt}\n\n${req.userPrompt}`, '--output-format', 'json'];
+      if (model && model !== 'enterprise-default') {
+        args.push('--model', model);
+      }
+
+      let child;
+      try {
+        child = spawn(bin, args, { shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+      } catch (err) {
+        reject(new Error(`Claude CLI (${bin}) failed to start: ${err instanceof Error ? err.message : String(err)}`));
+        return;
+      }
+      let stdout = '';
+      let stderr = '';
+      const timer = setTimeout(() => {
+        child.kill('SIGTERM');
+        reject(new Error(`Claude CLI timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+
+      child.stdout.on('data', (chunk) => { stdout += String(chunk); });
+      child.stderr.on('data', (chunk) => { stderr += String(chunk); });
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        reject(new Error(`Claude CLI (${bin}) failed to start: ${err.message}`));
+      });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (code !== 0) {
+          reject(new Error(`Claude CLI exited with code ${code}: ${stderr.trim() || stdout.trim()}`));
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout) as {
+            result?: string;
+            total_cost_usd?: number;
+            usage?: { input_tokens?: number; output_tokens?: number };
+          };
+          const inTok = parsed.usage?.input_tokens ?? 0;
+          const outTok = parsed.usage?.output_tokens ?? 0;
+          resolve({
+            text: parsed.result ?? stdout.trim(),
+            tokensUsed: inTok + outTok,
+            estimatedCostUsd: parsed.total_cost_usd ?? estimateAnthropicCostUsd(model, inTok, outTok),
+            model,
+          });
+        } catch {
+          resolve({
+            text: stdout.trim(),
+            tokensUsed: 0,
+            estimatedCostUsd: 0,
+            model,
+          });
+        }
+      });
+    });
 }

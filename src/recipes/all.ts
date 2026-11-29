@@ -94,7 +94,7 @@ export interface SelectedRecipe {
 export function selectRecipesForTransition(
   from: number,
   to: number,
-  opts: { includeConfig?: boolean } = {},
+  opts: { includeConfig?: boolean; includeDeprecated?: boolean } = {},
 ): SelectedRecipe[] {
   if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from) {
     throw new Error('from and to must be integers with to greater than from');
@@ -105,6 +105,8 @@ export function selectRecipesForTransition(
       selected.push({ id: r.id, kind: 'code', appliesTo: r.appliesTo, reason: `Applies at Node ${r.appliesTo} (within ${from} -> ${to})` });
     } else if (r.affects?.includes(from)) {
       selected.push({ id: r.id, kind: 'code', appliesTo: r.appliesTo, reason: `Affects Node ${from} services upgrading to ${to}` });
+    } else if (opts.includeDeprecated && r.appliesTo <= to) {
+      selected.push({ id: r.id, kind: 'code', appliesTo: r.appliesTo, reason: `Deprecated-API sweep for Node <= ${to} (from ${from} -> ${to})` });
     }
   }
   if (opts.includeConfig) {

@@ -26,8 +26,13 @@ export function analyseKoaNextUpgrade(sf: SourceFile): Site[] {
   const b = new SiteBuilder(sf.getFullText());
 
   for (const imp of sf.getImportDeclarations()) {
-    if (imp.getModuleSpecifierValue() === 'next/legacy/image') {
+    const spec = imp.getModuleSpecifierValue();
+    if (spec === 'next/legacy/image') {
       b.left('REVIEW', 'nextjs-legacy-image: next/legacy/image is deprecated; migrate to next/image.', imp);
+    } else if (spec === 'next/router') {
+      b.left('REVIEW', 'nextjs-router-app-migration: next/router is Pages Router only; use next/navigation in App Router.', imp);
+    } else if (spec === 'next/head') {
+      b.left('REVIEW', 'nextjs-head-metadata: next/head is Pages Router only; use Metadata API in App Router.', imp);
     }
   }
 
