@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { handleMcpRequest } from '../src/commands/mcp.js';
 
@@ -45,7 +46,7 @@ describe('nexus mcp server', () => {
         jsonrpc: '2.0',
         id: 5,
         method: 'tools/call',
-        params: { name: 'nexus_scan', arguments: { projectDir: '/tmp' } },
+        params: { name: 'nexus_scan', arguments: { projectDir: tmpdir() } },
       },
       { allowedRoot: path.resolve('fixtures') },
     );
