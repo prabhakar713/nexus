@@ -39,7 +39,7 @@ export function makeDir(files: Record<string, string>): string {
 export function ensureCommitIdentity(): void {
   if (process.env.GIT_CONFIG_GLOBAL) return;
   const file = path.join(tmpdir(), `nexus-test-gitconfig-${process.pid}`);
-  if (!existsSync(file)) writeFileSync(file, '[user]\n\tname = Nexus Test\n\temail = nexus@example.test\n');
+  if (!existsSync(file)) writeFileSync(file, '[user]\n\tname = Nexus Test\n\temail = nexus@example.test\n[core]\n\tautocrlf = false\n');
   process.env.GIT_CONFIG_GLOBAL = file;
 }
 

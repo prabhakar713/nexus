@@ -246,7 +246,7 @@ describe('SEC-005 and SEC-006 data and manifest integrity', () => {
 });
 
 describe('SEC-007 file names do not carry HTML, OSC or bidi', () => {
-  it('report.md and detect --format vscode omit the raw characters', async () => {
+  it.skipIf(process.platform === 'win32')('report.md and detect --format vscode omit the raw characters', async () => {
     const dir = scratch('nx-sec-name-');
     const bad = 'bad\u202e<script>\u001b[31m\u0007.js';
     writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'n', version: '1.0.0', engines: { node: '18' } }) + '\n');

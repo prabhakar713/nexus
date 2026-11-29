@@ -54,7 +54,8 @@ const NOW = '2026-11-28T09:15:00Z';
 
 function withEnv<T>(env: Record<string, string | undefined>, fn: () => Promise<T>): Promise<T> {
   const saved: Record<string, string | undefined> = {};
-  for (const [k, v] of Object.entries(env)) { saved[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  for (const k of Object.keys(env)) saved[k] = process.env[k];
+  for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   return fn().finally(() => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
 }
 
@@ -63,7 +64,7 @@ afterEach(() => { started.length = 0; netCalls.length = 0; });
 describe('F6-A06 NEGATIVE: git missing, with the real spawn (T46)', () => {
   it('PATH pointing at an empty folder: spawnGit reports "not started" and the selftest gives ST-14 and ST-15 warn GIT_MISSING, PASS_WITH_WARNINGS', async () => {
     const empty = tempDir('nx-st-emptypath-');
-    await withEnv({ PATH: empty, Path: undefined }, async () => {
+    await withEnv(process.platform === 'win32' ? { Path: empty } : { PATH: empty }, async () => {
       expect(await spawnGit(['--version'])).toEqual({ started: false, status: null });
       const r = await runSelftestCommand({ now: NOW });
       const doc = r.stdout as SelftestDocument;

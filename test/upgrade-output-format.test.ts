@@ -10,8 +10,10 @@ const docker = fakeProvider({ 18: 'docker', 20: 'docker', 22: 'docker', 24: 'doc
 const full = { apply: true, execute: true, commit: true, yes: true } as const;
 const ESC = String.fromCharCode(27);
 const T = os.tmpdir().replace(/\\/g, '/');
+const T_RAW = os.tmpdir();
+const T_ESC = T_RAW.replace(/\\/g, '\\\\');
 /** A line that holds a scratch path cannot be cut: a path is never split. Everything else must fit. */
-const wide = (text: string): string[] => text.split('\n').filter((l) => l.length > 80 && !l.includes(T) && !l.includes('/var/') && !l.includes('/tmp/'));
+const wide = (text: string): string[] => text.split('\n').filter((l) => l.length > 80 && !l.includes(T) && !l.includes(T_RAW) && !l.includes(T_ESC) && !l.includes('/var/') && !l.includes('/tmp/'));
 
 async function screens(): Promise<Array<[string, string]>> {
   const out: Array<[string, string]> = [];

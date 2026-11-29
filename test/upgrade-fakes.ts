@@ -124,7 +124,11 @@ export function recordingGit(): GitPort & { calls: string[] } {
 /** Keep the screen comparable between runs: scratch paths, hashes and run ids become fixed words. */
 export function normalise(text: string, dirs: Record<string, string> = {}): string {
   let t = text;
-  for (const [name, d] of Object.entries(dirs)) t = t.split(d).join(`<${name}>`);
+  for (const [name, d] of Object.entries(dirs)) {
+    t = t.split(d).join(`<${name}>`);
+    const posix = d.replace(/\\/g, '/');
+    if (posix !== d) t = t.split(posix).join(`<${name}>`);
+  }
   return t
     .replace(/\b[0-9a-f]{7}\b/g, '<sha>')
     .replace(/\d{8}T\d{6}Z-[0-9a-f]{4}/g, '<run-id>')
