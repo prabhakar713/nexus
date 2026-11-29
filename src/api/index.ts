@@ -124,3 +124,77 @@ export function createMigrationEngine(options: MigrationEngineOptions): NexusMig
     },
   };
 }
+
+/**
+ * Options for instantiating the object-oriented {@link MigrationEngine} API.
+ */
+export interface MigrationEngineConfig {
+  /** Source Node.js major version (e.g. `'18'` or `18`). */
+  from?: number | string;
+  /** Target Node.js major version (e.g. `'24'` or `24`). Defaults to `24`. */
+  to?: number | string;
+  /** Dependency upgrade strategy (`'minimal' | 'recommended' | 'comprehensive' | 'security'`). */
+  strategy?: UpgradeStrategy;
+  /** Enable banking-profile compliance gates. */
+  bankingProfile?: boolean;
+}
+
+/**
+ * Class-based programmatic API for `enbd-nexus`.
+ *
+ * @example
+ * ```ts
+ * import { MigrationEngine } from 'enbd-nexus';
+ *
+ * const engine = new MigrationEngine({ from: '18', to: '24' });
+ * const result = await engine.migrate('./my-project', { dryRun: true });
+ * ```
+ */
+export class MigrationEngine {
+  readonly from: number;
+  readonly to: number;
+  readonly strategy?: UpgradeStrategy;
+  readonly bankingProfile?: boolean;
+
+  constructor(config: MigrationEngineConfig = {}) {
+    this.from = Number(config.from ?? 18);
+    this.to = Number(config.to ?? 24);
+    this.strategy = config.strategy;
+    this.bankingProfile = config.bankingProfile;
+  }
+
+  private engineFor(projectPath: string): NexusMigrationEngine {
+    return createMigrationEngine({
+      projectPath,
+      sourceNodeVersion: this.from,
+      targetNodeVersion: this.to,
+      strategy: this.strategy,
+      bankingProfile: this.bankingProfile,
+    });
+  }
+
+  /** Analyze compatibility, dependency graph, and detected frameworks. */
+  analyze(projectPath: string): Promise<EngineAnalyzeResult> {
+    return this.engineFor(projectPath).analyze();
+  }
+
+  /** Build dependency upgrade plan, selected recipes, and conflict report. */
+  plan(projectPath: string): Promise<EnginePlanResult> {
+    return this.engineFor(projectPath).plan();
+  }
+
+  /** Run code migration recipes (dry-run by default unless `dryRun: false`). */
+  migrate(projectPath: string, opts: EngineMigrateOptions = {}): Promise<RunReport> {
+    return this.engineFor(projectPath).migrate({ dryRun: opts.dryRun ?? true, typeAware: opts.typeAware });
+  }
+
+  /** Run autonomous diagnostics & risk evaluation. */
+  diagnose(projectPath: string): Promise<DiagnosticsReport> {
+    return this.engineFor(projectPath).diagnose();
+  }
+
+  /** Roll back files using a persisted SHA-256 rollback manifest. */
+  rollback(manifestPath: string, opts?: { files?: string[]; dryRun?: boolean; force?: boolean }): RollbackResult {
+    return executeRollback(manifestPath, opts);
+  }
+}

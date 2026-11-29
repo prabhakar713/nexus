@@ -7,6 +7,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 
 export const ProjectConfigSchema = z
@@ -37,9 +38,22 @@ export interface LoadedProjectConfig {
   config: ProjectConfig;
 }
 
+const JSON_CONFIG_NAMES = ['.nexusrc.json', 'nexus.config.json', 'node-migration.config.json'];
+const ALL_CONFIG_NAMES = [
+  '.nexusrc.json',
+  'nexus.config.json',
+  'nexus.config.mjs',
+  'nexus.config.cjs',
+  'nexus.config.js',
+  'node-migration.config.json',
+  'node-migration.config.mjs',
+  'node-migration.config.cjs',
+  'node-migration.config.js',
+];
+
 export function loadProjectConfig(dir: string): LoadedProjectConfig {
   const absDir = path.resolve(dir);
-  for (const name of ['.nexusrc.json', 'nexus.config.json']) {
+  for (const name of JSON_CONFIG_NAMES) {
     const candidate = path.join(absDir, name);
     if (!existsSync(candidate)) continue;
     const raw = JSON.parse(readFileSync(candidate, 'utf8')) as unknown;
@@ -50,4 +64,29 @@ export function loadProjectConfig(dir: string): LoadedProjectConfig {
     file: null,
     config: ProjectConfigSchema.parse({}),
   };
+}
+
+/**
+ * Loads project configuration from JSON, MJS, CJS, or JS config files, or an explicit `--config` path.
+ */
+export async function loadProjectConfigAsync(dir: string, explicitConfigPath?: string): Promise<LoadedProjectConfig> {
+  const absDir = path.resolve(dir);
+  const candidates = explicitConfigPath
+    ? [path.resolve(absDir, explicitConfigPath)]
+    : ALL_CONFIG_NAMES.map((n) => path.join(absDir, n));
+
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    if (candidate.endsWith('.json')) {
+      const raw = JSON.parse(readFileSync(candidate, 'utf8')) as unknown;
+      return { file: candidate, config: ProjectConfigSchema.parse(raw) };
+    }
+    const mod = (await import(pathToFileURL(candidate).href)) as { default?: unknown };
+    const raw = mod.default ?? mod;
+    return { file: candidate, config: ProjectConfigSchema.parse(raw) };
+  }
+  if (explicitConfigPath) {
+    throw new Error(`Configuration file not found: ${path.resolve(absDir, explicitConfigPath)}`);
+  }
+  return { file: null, config: ProjectConfigSchema.parse({}) };
 }

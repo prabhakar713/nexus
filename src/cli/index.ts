@@ -152,6 +152,56 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       if (report.fileStatus.some((f) => f.status === 'error')) process.exitCode = 2;
     });
 
+  withAudit(program.command('analyze <projectDir>').description('Analyze a project (scan + detect) for Node.js compatibility. Read-only.'))
+    .option('--from <major>', 'source Node.js major', '18')
+    .option('--to <major>', 'target Node.js major', '24')
+    .option('--type-aware', 'load tsconfig.json if available to refine type-dependent rules')
+    .option('--json', 'output JSON report')
+    .action(async (projectDir: string, opts: { from: string; to: string; typeAware?: boolean; json?: boolean }) => {
+      assertProjectDir(projectDir);
+      const scan = await scanProject(projectDir);
+      const rawDetect = await detectInDir(projectDir);
+      assertDetectReadSomething(rawDetect);
+      const detect = opts.typeAware ? applyTypeAwarePass(projectDir, rawDetect) : rawDetect;
+      summary.filesScanned = detect.filesScanned;
+      summary.findingsBySeverity = detect.countsBySeverity;
+      print({
+        schema: 1,
+        dir: path.resolve(projectDir),
+        fromMajor: Number(opts.from),
+        toMajor: Number(opts.to),
+        scan,
+        detect,
+      });
+      if (detect.errors.length > 0) process.exitCode = 2;
+    });
+
+  withAudit(program.command('migrate <projectDir>').description('Run migration recipes for a Node.js upgrade (--dry-run by default; pass --write to apply).'))
+    .option('--from <major>', 'source Node.js major')
+    .option('--to <major>', 'target Node.js major')
+    .option('--dry-run', 'preview edits without writing to disk (default)')
+    .option('--write', 'write SAFE edits to disk (requires clean git tree unless --force)')
+    .option('--force', 'skip clean-git check when writing')
+    .option('--type-aware', 'enable TypeScript TypeChecker resolution')
+    .option('--config <file>', 'path to nexus.config.{json,mjs,cjs,js} or node-migration.config.*')
+    .option('--json', 'output JSON report')
+    .action(async (projectDir: string, opts: { from?: string; to?: string; dryRun?: boolean; write?: boolean; force?: boolean; typeAware?: boolean; config?: string; json?: boolean }) => {
+      assertProjectDir(projectDir);
+      const { loadProjectConfigAsync } = await import('../enterprise/project-config.js');
+      const loaded = await loadProjectConfigAsync(projectDir, opts.config);
+      const fromMajor = Number(opts.from ?? loaded.config.sourceMajor ?? 18);
+      const toMajor = Number(opts.to ?? loaded.config.targetMajor ?? 24);
+      const write = Boolean(opts.write) && !opts.dryRun;
+      const selected = selectRecipesForTransition(fromMajor, toMajor, { includeConfig: false }).map((r) => r.id);
+      const rep = await runRecipes(projectDir, selected, {
+        write,
+        force: Boolean(opts.force),
+        typeAware: opts.typeAware ?? loaded.config.typeAware,
+      });
+      summary.filesScanned = rep.filesScanned;
+      print(rep);
+    });
+
   withAudit(program.command('detect <projectDir>').description('Find uses of removed or deprecated Node.js APIs (read-only). Reports file and line only, never code.'))
     .option('--fail-on <severity>', 'exit with code 1 if any finding at or above this severity exists (must-fix, requires-testing, verify, recommended)')
     .option('--fail-on-inconclusive', 'exit with code 1 when the verdict is INCONCLUSIVE (a site could not be resolved, or a file was skipped)')

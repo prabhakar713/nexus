@@ -1,10 +1,14 @@
 {
   "name": "enbd-nexus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "NEXUS: governed Node.js migration engine (scanner, knowledge base, detect rules, tested recipes)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/prabhakar713/nexus.git"
+  },
+  "homepage": "https://github.com/prabhakar713/nexus#readme",
+  "bugs": {
+    "url": "https://github.com/prabhakar713/nexus/issues"
   },
   "scripts": {
     "test": "vitest run",
@@ -18,7 +22,17 @@
     "package:vscode": "npm run build && node scripts/package-extension.mjs",
     "prepublishOnly": "npm run build"
   },
-  "keywords": [],
+  "keywords": [
+    "nodejs",
+    "migration",
+    "codemod",
+    "ast",
+    "ts-morph",
+    "upgrade",
+    "node24",
+    "enterprise",
+    "cli"
+  ],
   "author": "",
   "license": "ISC",
   "type": "module",
@@ -68,6 +82,8 @@
     "dist",
     "data",
     "ops",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
   ]
 }

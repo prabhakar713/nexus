@@ -100,6 +100,17 @@ From [docs/FEATURE_PARITY_MATRIX.md](docs/FEATURE_PARITY_MATRIX.md) and [docs/CO
 
 ## How to Use NEXUS
 
+### 0. Install (`npm`)
+
+```bash
+# Install globally
+npm install -g enbd-nexus
+nexus --help
+
+# Or run directly with npx
+npx enbd-nexus doctor
+```
+
 ### 1. Single-Service Migration Workflow (CLI)
 
 NEXUS itself requires **Node.js >= 22.12** (tested on `v24.22.3`). Migrated services can target any Node version from 14 to 24.
@@ -168,7 +179,17 @@ node dist/cli/index.js mcp
 
 ---
 
-### 4. Multi-Repo Fleet & Enterprise Control Plane
+### 5. Programmatic API & Configuration
+
+```ts
+import { MigrationEngine } from 'enbd-nexus';
+
+const engine = new MigrationEngine({ from: '18', to: '24' });
+const analysis = await engine.analyze('./my-project');
+const dryRun = await engine.migrate('./my-project', { dryRun: true });
+```
+
+Supports `.nexusrc.json`, `nexus.config.{json,mjs,cjs,js}`, and `node-migration.config.{json,mjs,cjs,js}`. See [docs/API_REFERENCE.md](docs/API_REFERENCE.md) and [docs/CONFIGURATION_REFERENCE.md](docs/CONFIGURATION_REFERENCE.md).
 
 Coordinate migrations across dozens or hundreds of microservices in dependency order:
 
@@ -278,7 +299,7 @@ test/              Vitest test suites and synthetic service fixtures
 fixtures/          Sample service fixture
 ```
 
-Deeper documents: [docs/SPEC.md](docs/SPEC.md) · [docs/OPERATOR-GUIDE.md](docs/OPERATOR-GUIDE.md) · [docs/PLAYBOOK.md](docs/PLAYBOOK.md) · [docs/COMPETITIVE_CAPABILITY_ANALYSIS.md](docs/COMPETITIVE_CAPABILITY_ANALYSIS.md) · [docs/FEATURE_PARITY_MATRIX.md](docs/FEATURE_PARITY_MATRIX.md) · [docs/REPOSITORY_UPGRADE_TRACKER.md](docs/REPOSITORY_UPGRADE_TRACKER.md) · [docs/REPOSITORY_AUDIT_REPORT.md](docs/REPOSITORY_AUDIT_REPORT.md) · [AGENTS.md](AGENTS.md)
+Deeper documents: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) · [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) · [docs/API_REFERENCE.md](docs/API_REFERENCE.md) · [docs/CONFIGURATION_REFERENCE.md](docs/CONFIGURATION_REFERENCE.md) · [docs/RECIPE_REFERENCE.md](docs/RECIPE_REFERENCE.md) · [docs/FRAMEWORK_COMPATIBILITY_MATRIX.md](docs/FRAMEWORK_COMPATIBILITY_MATRIX.md) · [docs/FAQ.md](docs/FAQ.md) · [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) · [docs/UPGRADE_GUIDE.md](docs/UPGRADE_GUIDE.md) · [CHANGELOG.md](CHANGELOG.md) · [LICENSE](LICENSE) · [docs/SPEC.md](docs/SPEC.md) · [docs/OPERATOR-GUIDE.md](docs/OPERATOR-GUIDE.md) · [docs/PLAYBOOK.md](docs/PLAYBOOK.md) · [docs/COMPETITIVE_CAPABILITY_ANALYSIS.md](docs/COMPETITIVE_CAPABILITY_ANALYSIS.md) · [docs/FEATURE_PARITY_MATRIX.md](docs/FEATURE_PARITY_MATRIX.md) · [docs/REPOSITORY_UPGRADE_TRACKER.md](docs/REPOSITORY_UPGRADE_TRACKER.md) · [docs/REPOSITORY_AUDIT_REPORT.md](docs/REPOSITORY_AUDIT_REPORT.md) · [AGENTS.md](AGENTS.md)
 
 </details>
 
