@@ -1,6 +1,6 @@
 {
   "name": "enbd-nexus",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "NEXUS: governed Node.js migration engine (scanner, knowledge base, detect rules, tested recipes)",
   "repository": {
     "type": "git",
@@ -82,6 +82,7 @@
     "dist",
     "data",
     "ops",
+    "docs/images",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"

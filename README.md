@@ -40,28 +40,20 @@ Most codemod tools rewrite syntax blindly and stop at "it compiles." **NEXUS** i
 
 One developer, one service, one engine — or an entire microservice fleet via the control plane. NEXUS stays on the machine, and evidence is written outside the service repository.
 
-```mermaid
-flowchart LR
-  dev["Developer / CI<br/>VS Code · CLI · MCP"] --> scan["scan, inventory & detect"]
-  scan --> diag["diagnose & plan<br/>(KB + deps + risk)"]
-  diag --> tests["test-gen / baseline"]
-  tests --> apply["run --type-aware<br/>(dry run -> SAFE writes)"]
-  apply --> verify["runtime-verify & validate<br/>(rollback on failure)"]
-  verify --> evidence["HTML/JSON/MD reports<br/>outside the repo"]
-```
+1. **Developer / CI (`VS Code · CLI · MCP`)** → `scan`, `inventory`, `detect` *(read-only)*
+2. **Diagnose & Plan** → `diagnose` + `plan` *(121-entry KB + dependency graph + risk score)*
+3. **Baseline & Tests** → `test-gen` / `baseline` *(characterization tests outside the repo)*
+4. **Apply Rewrites** → `run --type-aware` / `migrate` *(dry-run by default; `SAFE` writes on clean git tree)*
+5. **Verify & Guard** → `runtime-verify` + `validate` *(automatic SHA-256 rollback on failure)*
+6. **Evidence** → Offline `HTML` / `JSON` / `Markdown` / `SBOM` reports outside the repo
 
-A service starting on Node.js 14, 15, 16, 17, 18, 19, 20, 21, 22, or 23 does not jump blindly to **24**. `nexus plan` evaluates every major rung in between so each hop is planned, risk-scored, and resumable.
+A service starting on Node.js 14, 15, 16, 17, 18, 19, 20, 21, 22, or 23 does not jump blindly to **24**. `nexus plan` evaluates every major rung in between (`14 → 16 → 18 → 20 → 22 → 24`) so each hop is planned, risk-scored, and resumable.
 
 <div align="center">
 
 ![The version path lighting up from Node 14 to Node 24, one major at a time](docs/images/version-path.gif)
 
 </div>
-
-```mermaid
-flowchart LR
-  n14["14"] --> n16["16"] --> n18["18"] --> n20["20"] --> n22["22"] --> n24["24"]
-```
 
 ---
 

@@ -5,6 +5,12 @@ All notable changes to `enbd-nexus` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-11-29
+
+### Fixed
+- Replaced raw Mermaid blocks in `README.md` with clean Markdown steps so `npmjs.com` and GitHub render identically without unrendered diagram code.
+- Included `docs/images` in `package.json` `files` so architecture and pipeline images render on `npmjs.com`.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added
