@@ -9,7 +9,7 @@
 ![Node >=22.12](https://img.shields.io/badge/NEXUS%20Runtime-Node%20%3E%3D22.12-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![Target Node 24](https://img.shields.io/badge/Target-Node%2024%20LTS-00ADD8?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![Zero Egress](https://img.shields.io/badge/Network-100%25%20Offline%20%2F%20Air--Gapped-0EA5E9?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Vitest-194%2F194%20Files%20%7C%204%2C088%20Passed-10B981?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Vitest-199%2F199%20Files%20%7C%204%2C100%20Passed-10B981?style=for-the-badge)
 
 [Architecture](#architecture) · [Why NEXUS](#why-nexus) · [Quickstart](#how-to-use-nexus) · [VS Code Workbench](#2-vs-code-extension-vscode-extension) · [Comparison](#how-nexus-compares) · [CLI Reference](#cli-command-reference) · [Safety Model](#safety-model)
 
@@ -32,12 +32,11 @@ Most codemod tools rewrite syntax blindly and stop at "it compiles." **NEXUS** i
 | **Beyond Syntax: Runtime & ABI** | Checks `N-API` vs `V8 ABI` native addons, `Dockerfile`/K8s/CI configs, and runs `runtime-verify` on Node 24 to catch startup, rejection, TLS, and shutdown regressions. |
 | **Enterprise Fleet Control Plane** | Coordinates single services or 1,000-repo ecosystems (`org`, `campaign`, `fleet`, `migrate-all`) with dependency-ordered rollouts, quality gates, CycloneDX SBOMs, and SHA-256 rollback. |
 
-> **Verified Snapshot (29 November 2026):** `npm run build` & `npm run typecheck` exit `0` · Full `vitest` suite: **194 / 194 test files passed** (**4,088 passed, 33 skipped, 0 failed** on macOS arm64, Node.js `v24.22.3`). See [docs/index.md](docs/index.md) and [docs/getting-started/quick-start.md](docs/getting-started/quick-start.md) for developer onboarding.
+> **Verified Snapshot (29 November 2026):** `npm run build` & `npm run typecheck` exit `0` · Full `vitest` suite: **199 / 199 test files passed** (**4,100 passed, 33 skipped, 0 failed** on macOS arm64, Node.js `v24.22.1`). See [docs/index.md](docs/index.md) ([browse on GitHub](https://github.com/prabhakar713/nexus/tree/main/docs)) and [docs/getting-started/quick-start.md](docs/getting-started/quick-start.md) for developer onboarding.
 
 ### Feature Implementation Status
-- **Verified & Implemented:** AST detection (`NX-R*`), `33` core recipes (`25` code + `8` config) + `3` opt-in, write-journal SHA-256 rollback, runtime verifier, HTTP Control Plane (`nexus serve`), Phase 10 Version Intelligence & Recipe Factory (`coverage`, `monitor`), Phase 11 Plugin SDK & isolated child-process runner (`plugins`), Phase 12 Multi-Tenant Portfolio Intelligence (`src/portfolio/`, `/api/portfolio/*`), and VS Code extension (`vscode-extension/`).
-- **Experimental / Credential-Gated:** Live external LLM calls (`ANTHROPIC_API_KEY` / `claude` CLI) and live remote GitHub/GitLab PR creation (deterministic offline fallbacks are verified in CI).
-- **Not Present:** Browser/Chrome extension (only `vscode-extension/` exists in this repository).
+- **Verified & Implemented:** AST detection (`NX-R*`), `33` core recipes (`25` code + `8` config) + `3` opt-in, write-journal SHA-256 rollback, runtime verifier, HTTP Control Plane & 6-tab Web Dashboard (`nexus serve`, `--state-dir`, SSE `/api/events`), Phase 10 Version Intelligence & Recipe Factory (`coverage`, `monitor`), Phase 11 Plugin SDK & isolated child-process runner (`plugins`), Phase 12 Multi-Tenant Portfolio Intelligence (`src/portfolio/`, `/api/portfolio/*`), VS Code extension (`vscode-extension/`), and MV3 Browser Extension (`browser-extension/`).
+- **Credential-Gated / Opt-In:** Live external LLM calls (`openai`, `azure-openai`, `anthropic`, `local`, `enterprise-hosted` via `NEXUS_AI_PROVIDER`) and live remote GitHub PR creation (`GitHubPrProvider` via `GITHUB_TOKEN`; deterministic offline fallbacks are verified in CI).
 
 ---
 
@@ -104,53 +103,64 @@ From [docs/FEATURE_PARITY_MATRIX.md](docs/FEATURE_PARITY_MATRIX.md) and [docs/CO
 
 ## How to Use NEXUS
 
-### 0. Install (`npm`)
+### 0. 30-Second Quick Start (`npm`)
 
 ```bash
-# Install globally
+# 1. Install globally (requires Node.js >= 22.12)
 npm install -g enbd-nexus
-nexus --help
 
-# Or run directly with npx
-npx enbd-nexus doctor
+# 2. Check environment & scan any Node.js project (read-only)
+nexus doctor --project ./my-service
+nexus scan ./my-service
+nexus detect ./my-service
+
+# 3. Preview safe AST fixes (dry-run), then apply with TypeChecker
+nexus preview ./my-service --from 18 --to 24
+nexus run ./my-service --from 18 --to 24 --type-aware --write
+
+# 4. Launch the 6-tab Web Dashboard & Control-Plane API
+nexus serve --state-dir .nexus-control-plane
+# Open http://127.0.0.1:4310/ in your browser
 ```
 
-### 1. Single-Service Migration Workflow (CLI)
+> Or run without installing via `npx enbd-nexus <command>` (or `node dist/cli/index.js <command>` when running from a source checkout).
 
-NEXUS itself requires **Node.js >= 22.12** (tested on `v24.22.3`). Migrated services can target any Node version from 14 to 24.
+### 1. Full Single-Service Migration Workflow (CLI)
+
+NEXUS itself requires **Node.js >= 22.12**. Migrated services can target any Node version from 14 to 24.
 
 ```bash
 # 1. Check local toolchain & service readiness
-node dist/cli/index.js doctor --project <serviceDir>
+nexus doctor --project <serviceDir>
 
 # 2. Read-only scan, API detection, and autonomous diagnostics
-node dist/cli/index.js scan <serviceDir>
-node dist/cli/index.js detect <serviceDir>
-node dist/cli/index.js diagnose <serviceDir> --from 16 --to 24
+nexus scan <serviceDir>
+nexus detect <serviceDir>
+nexus diagnose <serviceDir> --from 16 --to 24
 
 # 3. Inspect upgrade rungs & dependency/framework plan
-node dist/cli/index.js plan --project <serviceDir>
-node dist/cli/index.js deps-plan <serviceDir> --from 16 --to 24
+nexus plan --project <serviceDir>
+nexus deps-plan <serviceDir> --from 16 --to 24
 
 # 4. Generate characterization tests outside the repo before editing
-node dist/cli/index.js test-gen <serviceDir> --out /tmp/nexus-testgen
+nexus test-gen <serviceDir> --out /tmp/nexus-testgen
 
 # 5. Dry-run recipes first, then apply SAFE rewrites with TypeChecker (--type-aware)
-node dist/cli/index.js run <serviceDir> --from 16 --to 24 --type-aware
-node dist/cli/index.js run <serviceDir> --from 16 --to 24 --type-aware --write
+nexus run <serviceDir> --from 16 --to 24 --type-aware
+nexus run <serviceDir> --from 16 --to 24 --type-aware --write
 
 # 6. Review manual items explicitly (writes nothing unless --accept <id> is passed)
-node dist/cli/index.js suggest --project <serviceDir>
+nexus suggest --project <serviceDir>
 
 # 7. Verify runtime startup/shutdown & test suite on Node 24
-node dist/cli/index.js runtime-verify <serviceDir>/src/index.js --node $(which node) --json
-node dist/cli/index.js validate <serviceDir>
+nexus runtime-verify <serviceDir>/src/index.js --node $(which node) --json
+nexus validate <serviceDir>
 
 # 8. Generate offline HTML/JSON/Markdown evidence report outside the repo
-node dist/cli/index.js report <serviceDir> --from 16 --to 24 --out /tmp/nexus-report --format full-html
+nexus report <serviceDir> --from 16 --to 24 --out /tmp/nexus-report --format full-html
 ```
 
-> **Guided Hop-by-Hop Alternative:** Run `node dist/cli/index.js upgrade --project <serviceDir>` to walk one Node major hop at a time in dry-run mode, or add `--apply --execute --commit` when ready to write, test, and commit locally (never pushes).
+> **Guided Hop-by-Hop Alternative:** Run `nexus upgrade --project <serviceDir>` to walk one Node major hop at a time in dry-run mode, or add `--apply --execute --commit` when ready to write, test, and commit locally (never pushes).
 
 ---
 
@@ -160,14 +170,12 @@ Open the **NEXUS Migration** Activity Bar view to run the guided **7-step Migrat
 
 1. **Scan & Detect** — Populates **Application Code**, **Config & Infra**, and **Tests** findings with inline diagnostics and hover Knowledge Base cards.
 2. **Diagnose & Risk** — Auto-detects the source Node major from `package.json` (`engines.node`), `.nvmrc`, or `.node-version`, runs `nexus diagnose`, and populates the **Diagnostics & Risk** tree section (risk score, frameworks, dependency updates, conflicts, approval gates).
-3. **Generate Char. Tests** — Runs `nexus test-gen` into a temp directory.
-4. **Apply SAFE Rewrites** — Runs `nexus run --type-aware --write` across all 25 code recipes.
-5. **Generate Characterization Tests** — Runs `nexus test-gen` to scaffold API & export regression tests.
-6. **Apply SAFE Rewrites** — Executes `nexus run --type-aware --write` for deterministic `SAFE` sites.
-7. **Run Tests on Target Node** — Opens a terminal configured with the target Node binary (`nexus.targetMajor`, default `24`) and runs `npm test`.
-8. **Verify Runtime** — Runs `nexus runtime-verify` against the service entry point and reports startup time and RSS memory.
-9. **Open HTML Report** — Generates and opens `full-report.html`.
-10. **Rollback Manifest** — Restores files from a SHA-256 rollback manifest (`nexus rollback`).
+3. **Generate Characterization Tests** — Runs `nexus test-gen` into a temp directory to scaffold API & export regression tests.
+4. **Apply SAFE Rewrites** — Runs `nexus run --type-aware --write` across all 25 code recipes for deterministic `SAFE` sites.
+5. **Run Tests on Target Node** — Opens a terminal configured with the target Node binary (`nexus.targetMajor`, default `24`) and runs `npm test`.
+6. **Verify Runtime** — Runs `nexus runtime-verify` against the service entry point and reports startup time and RSS memory.
+7. **Open HTML Report** — Generates and opens `full-report.html`.
+8. **Rollback Manifest** — Restores files from a SHA-256 rollback manifest (`nexus rollback`).
 
 Also includes **Build Upgrade Plan** (`nexus.plan`) and **Preview Dry-Run** (`nexus.previewDryRun`, opening a CSP-locked Webview before/after diff panel) in the Sidebar Workflow and Command Palette.
 
