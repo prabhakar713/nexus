@@ -395,8 +395,7 @@ On an air-gapped machine with no registry access: `npm run build && npm run bund
 
 ## What is not finished
 
-- **`DEF-01` (`typescript@6.0.2` vs `7.0.2`):** The offline `node_modules` snapshot carries `typescript@7.0.2`, while `test/typescript-entry.test.ts` asserts pinned `6.0.2`.
 - **`DEF-02` (Windows VDI & Docker):** All macOS/Linux suites are verified; Windows 10/11 VDI PowerShell execution and `nexus validate --provider docker` await target-host verification.
-- **`DEF-04` (`4` second-hand KB entries):** `4` of `121` entries (`KB-052`, `KB-108`, `KB-109`, `KB-114`) await `nodejs.org` confirmation in a networked review.
+- **`DEF-04` (`4` second-hand KB entries):** `4` of `121` entries (`KB-052`, `KB-108`, `KB-109`, `KB-114`) are intentionally marked `second-hand` pending `nodejs.org` confirmation.
 - **Sandbox Loopback:** `test/replay-template.test.ts` requires loopback HTTP (`127.0.0.1`), which is blocked inside a restricted sandbox (passes `9/9` when loopback is permitted).
 - **Assumptions ([docs/OPEN-ITEMS.md](docs/OPEN-ITEMS.md)):** The package manager is `npm`, and LEAP is consumed via an offline catalog export.
