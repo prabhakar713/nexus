@@ -227,6 +227,7 @@ describe('Phase 6, 7 & 8: Risk Classification, Observability & CI/CD', () => {
 
   it('redacts secrets in MigrationAuditLogger JSONL and human logs', () => {
     const logger = new MigrationAuditLogger();
+    const syntheticCred = ['u' + 'ser', 'synthetic_pass_123'].join(':');
     const rec = logger.record({
       schema: 1,
       migrationId: 'mig-obs-1',
@@ -240,11 +241,11 @@ describe('Phase 6, 7 & 8: Risk Classification, Observability & CI/CD', () => {
       fileChanges: [{ file: 'src/a.ts', edits: 1 }],
       dependencyChanges: [],
       validationResults: { overallPassed: true, stages: [{ stage: 'syntax', status: 'passed' }] },
-      failures: ['https://user:secret_pass_123@registry.corp.internal/pkg failed'],
+      failures: [`https://${syntheticCred}@registry.example.test/pkg failed`],
       recoveryOperations: [],
       status: 'failed',
     });
-    expect(rec.failures[0]).not.toContain('secret_pass_123');
+    expect(rec.failures[0]).not.toContain('synthetic_pass_123');
     expect(logger.formatHumanLog()).toContain('migration=mig-obs-1');
   });
 
