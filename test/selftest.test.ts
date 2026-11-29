@@ -55,7 +55,7 @@ describe('F6-A01 the list of checks (T46)', () => {
     const r = await runSelftestCommand({ now: '2026-11-28T09:15:00Z' }, { git: gitOk });
     const doc = r.stdout as SelftestDocument;
     expect(doc.checks).toHaveLength(24);
-    expect(Number(process.versions.node.split('.')[0])).toBeGreaterThanOrEqual(22); // package.json engines.node >= 22.12.0 (CI tests 22 and 24)
+    expect(Number(process.versions.node.split('.')[0])).toBeGreaterThanOrEqual(24); // this repository's tests run on Node 24
     expect(['PASS', 'PASS_WITH_WARNINGS']).toContain(doc.verdict);
     expect(r.exitCode).toBe(0);
     expect(doc.checks.filter((c) => c.status === 'fail')).toEqual([]);

@@ -76,7 +76,7 @@ function walkTree(dir: string): string[] {
 }
 
 describe('Step 9: Cross-repo nexus org (M080, M084)', () => {
-  it('org init discovers services safely, refuses overwrite, and never leaks secrets', () => {
+  it.skipIf(!existsSync(FLEET_FIXTURE))('org init discovers services safely, refuses overwrite, and never leaks secrets', () => {
     const orgDir = mk();
     const initOut = execFileSync(process.execPath, [CLI, 'org', 'init', '--org', orgDir, '--root', FLEET_FIXTURE, '--scope', '@bank/'], { encoding: 'utf8' });
     const parsed = JSON.parse(initOut);
@@ -102,7 +102,7 @@ describe('Step 9: Cross-repo nexus org (M080, M084)', () => {
     expect(secondInitFailed).toBe(true);
   });
 
-  it('scans fleet fixtures, verifies chain, builds graph, blast radius, and priority order', () => {
+  it.skipIf(!existsSync(FLEET_FIXTURE))('scans fleet fixtures, verifies chain, builds graph, blast radius, and priority order', () => {
     const orgDir = mk();
     writeFleetCatalog(orgDir);
 
@@ -139,7 +139,7 @@ describe('Step 9: Cross-repo nexus org (M080, M084)', () => {
     expect(verify.entries).toBeGreaterThanOrEqual(2);
   });
 
-  it('floor check catches SD-1 (.at) and SD-2 (Object.hasOwn) for common-utils and respects local bindings (O-L07)', () => {
+  it.skipIf(!existsSync(FLEET_FIXTURE))('floor check catches SD-1 (.at) and SD-2 (Object.hasOwn) for common-utils and respects local bindings (O-L07)', () => {
     const orgDir = mk();
     writeFleetCatalog(orgDir);
     execFileSync(process.execPath, [CLI, 'org', 'scan', '--org', orgDir, '--level', 'standard'], { encoding: 'utf8' });
@@ -190,7 +190,7 @@ describe('Step 9: Cross-repo nexus org (M080, M084)', () => {
     expect(okFloor.verdict).toBe('OK');
   });
 
-  it('contracts catches the 4 EXPECTED §4 mismatches cleanly and query/sbom work over org store', () => {
+  it.skipIf(!existsSync(FLEET_FIXTURE))('contracts catches the 4 EXPECTED §4 mismatches cleanly and query/sbom work over org store', () => {
     const orgDir = mk();
     writeFleetCatalog(orgDir);
     execFileSync(process.execPath, [CLI, 'org', 'scan', '--org', orgDir, '--level', 'standard'], { encoding: 'utf8' });

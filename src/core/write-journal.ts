@@ -44,6 +44,17 @@ function logPath(root: string): string {
   return path.join(path.dirname(journalDir(root)), 'nexus-recovery.log');
 }
 
+function fsyncBestEffort(filePath: string): void {
+  const fd = openSync(filePath, 'r');
+  try {
+    fsyncSync(fd);
+  } catch (e) {
+    if (process.platform !== 'win32' || (e as NodeJS.ErrnoException).code !== 'EPERM') throw e;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** Write the before-image. `open.json` is last, so a kill during this function does not look like a finished record. */
 export function beginJournal(root: string, files: JournalFile[]): void {
   const dir = journalDir(root);
@@ -58,13 +69,11 @@ export function beginJournal(root: string, files: JournalFile[]): void {
     const name = String(i);
     const beforePath = path.join(dir, 'before', name);
     writeFileSync(beforePath, f.before);
-    const fd = openSync(beforePath, 'r');
-    try { fsyncSync(fd); } finally { closeSync(fd); }
+    fsyncBestEffort(beforePath);
     listed.push({ abs, rel: f.rel.replace(/\\/g, '/'), before: name });
   }
   writeFileSync(openPath, JSON.stringify({ schema: 'nexus.recovery/1', root: path.resolve(root), files: listed }));
-  const fd = openSync(openPath, 'r');
-  try { fsyncSync(fd); } finally { closeSync(fd); }
+  fsyncBestEffort(openPath);
 }
 
 /** Remove the record after a finished write or a completed restore. The log line is kept. */

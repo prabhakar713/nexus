@@ -42,7 +42,7 @@ describe('validate', () => {
       node: 24, provider: 'path', nodeBin: '/opt/node24/bin/node', execute: true, out: evidence,
       exec: (bin, args) => { calls.push([bin, ...args]); return { status: 0, stdout: 'ok', stderr: '' }; },
     });
-    expect(calls[0][0]).toBe(path.join('/opt/node24/bin', 'npm'));
+    expect(calls[0][0]).toBe(path.join('/opt/node24/bin', process.platform === 'win32' ? 'npm.cmd' : 'npm'));
     expect(calls[0].slice(1)).toEqual(['ci', '--ignore-scripts']);
     expect(r.stages.find((s) => s.stage === 'lint')).toMatchObject({ status: 'not-run', reason: 'script not defined' });
     expect(r.stages.find((s) => s.stage === 'build')).toMatchObject({ status: 'not-run', reason: 'script not defined' });

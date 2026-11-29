@@ -37,7 +37,10 @@ describe('nexus probe (M046: runtime behaviour probe and diff)', () => {
       nodeMajor: 16,
       cryptoSupport: { ...newer.cryptoSupport, md4: true, bfCbc: true, createCipher: true },
       httpDefaults: { ...newer.httpDefaults, globalAgentKeepAlive: false, serverRequestTimeout: 0 },
-      streams: { readableHighWaterMark: 16384, writableHighWaterMark: 16384 },
+      streams: {
+        readableHighWaterMark: newer.streams.readableHighWaterMark === 16384 ? 8192 : 16384,
+        writableHighWaterMark: newer.streams.writableHighWaterMark === 16384 ? 8192 : 16384,
+      },
       globals: { ...newer.globals, hasFetch: false },
       tls: { createSecurePair: true },
     };
