@@ -131,11 +131,12 @@ step('package smoke test: the packed package installs and runs outside this repo
     if (i1.status !== 0) fail('npm init failed: ' + i1.stderr);
     const i2 = spawnSync('npm', ['install', '--no-audit', '--no-fund', q(tgz)], { cwd: sandbox, encoding: 'utf8', shell: win });
     if (i2.status !== 0) fail('installing the packed package failed: ' + i2.stderr);
-    const bin = path.join(sandbox, 'node_modules', 'nexus', 'dist', 'cli', 'index.js');
+    const pkgName = JSON.parse(readFileSync('package.json', 'utf8')).name;
+    const bin = path.join(sandbox, 'node_modules', pkgName, 'dist', 'cli', 'index.js');
     const r = spawnSync(process.execPath, [bin, 'plan', '--from', '18', '--to', '24'], { encoding: 'utf8' });
     assert(r.status === 0, 'installed CLI runs: ' + r.stderr);
     assert(JSON.parse(r.stdout).majorsEvaluated.length === 6, 'installed CLI plan output');
-    for (const f of ['data/dependency-compat.json', 'ops/README.md', 'ops/claude-setup/hooks/guard-bash.mjs']) assert(existsSync(path.join(sandbox, 'node_modules', 'nexus', f)), 'installed package contains ' + f);
+    for (const f of ['data/dependency-compat.json', 'ops/README.md', 'ops/claude-setup/hooks/guard-bash.mjs']) assert(existsSync(path.join(sandbox, 'node_modules', pkgName, f)), 'installed package contains ' + f);
   } finally {
     rmSync(sandbox, { recursive: true, force: true });
     rmSync(tgz, { force: true });

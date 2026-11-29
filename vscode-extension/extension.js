@@ -105,6 +105,7 @@ function resolveCliPath(rootDir) {
   ];
   for (const r of roots) {
     candidates.push(
+      path.join(r, 'node_modules', 'enbd-nexus', 'dist', 'cli', 'index.js'),
       path.join(r, 'node_modules', 'nexus', 'dist', 'cli', 'index.js'),
       path.join(r, 'dist', 'cli', 'index.js'),
       path.join(r, 'nexus', 'dist', 'cli', 'index.js'),
@@ -116,8 +117,10 @@ function resolveCliPath(rootDir) {
     if (existsSync(c)) return { kind: 'js', path: c };
   }
 
-  // 4. Local or global `nexus` binary on PATH
-  const binNames = process.platform === 'win32' ? ['nexus.cmd', 'nexus.exe', 'nexus'] : ['nexus'];
+  // 4. Local or global `nexus` / `enbd-nexus` binary on PATH
+  const binNames = process.platform === 'win32'
+    ? ['nexus.cmd', 'nexus.exe', 'nexus', 'enbd-nexus.cmd', 'enbd-nexus.exe', 'enbd-nexus']
+    : ['nexus', 'enbd-nexus'];
   for (const r of roots) {
     for (const name of binNames) {
       const localBin = path.join(r, 'node_modules', '.bin', name);

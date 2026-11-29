@@ -1,7 +1,11 @@
 {
-  "name": "nexus",
+  "name": "enbd-nexus",
   "version": "0.1.0",
   "description": "NEXUS: governed Node.js migration engine (scanner, knowledge base, detect rules, tested recipes)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/prabhakar713/nexus.git"
+  },
   "scripts": {
     "test": "vitest run",
     "start": "node dist/cli/index.js",
@@ -11,7 +15,8 @@
     "verify": "node scripts/verify.mjs",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "bundle": "node scripts/make-portable.mjs",
-    "package:vscode": "npm run build && node scripts/package-extension.mjs"
+    "package:vscode": "npm run build && node scripts/package-extension.mjs",
+    "prepublishOnly": "npm run build"
   },
   "keywords": [],
   "author": "",
@@ -53,7 +58,8 @@
     "vitest": "^5.1.2"
   },
   "bin": {
-    "nexus": "dist/cli/index.js"
+    "nexus": "dist/cli/index.js",
+    "enbd-nexus": "dist/cli/index.js"
   },
   "engines": {
     "node": ">=22.12.0"
