@@ -9,7 +9,7 @@
 ![Node >=22.12](https://img.shields.io/badge/NEXUS%20Runtime-Node%20%3E%3D22.12-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![Target Node 24](https://img.shields.io/badge/Target-Node%2024%20LTS-00ADD8?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![Zero Egress](https://img.shields.io/badge/Network-100%25%20Offline%20%2F%20Air--Gapped-0EA5E9?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Vitest-172%2F174%20Files%20%7C%203%2C944%20Passed-10B981?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Vitest-179%2F181%20Files%20%7C%204%2C023%20Passed-10B981?style=for-the-badge)
 
 [Architecture](#architecture) · [Why NEXUS](#why-nexus) · [Quickstart](#how-to-use-nexus) · [VS Code Workbench](#2-vs-code-extension-vscode-extension) · [Comparison](#how-nexus-compares) · [CLI Reference](#cli-command-reference) · [Safety Model](#safety-model)
 
@@ -32,7 +32,7 @@ Most codemod tools rewrite syntax blindly and stop at "it compiles." **NEXUS** i
 | **Beyond Syntax: Runtime & ABI** | Checks `N-API` vs `V8 ABI` native addons, `Dockerfile`/K8s/CI configs, and runs `runtime-verify` on Node 24 to catch startup, rejection, TLS, and shutdown regressions. |
 | **Enterprise Fleet Control Plane** | Coordinates single services or 1,000-repo ecosystems (`org`, `campaign`, `fleet`, `migrate-all`) with dependency-ordered rollouts, quality gates, CycloneDX SBOMs, and SHA-256 rollback. |
 
-> **Verified Snapshot (29 November 2026):** `npm run build` exits `0` · Full `vitest` suite: **172 / 174 test files passed** (**3,944 passed, 33 skipped** on macOS arm64, Node.js `v24.22.3`; see [What is not finished](#what-is-not-finished) for the 2 offline/sandbox-constrained files).
+> **Verified Snapshot (29 November 2026):** `npm run build` exits `0` · Full `vitest` suite: **179 / 181 test files passed** (**4,023 passed, 33 skipped** on macOS arm64, Node.js `v24.22.3`; see [What is not finished](#what-is-not-finished) for the 2 offline/sandbox-constrained files).
 
 ---
 
@@ -157,9 +157,14 @@ Open the **NEXUS Migration** Activity Bar view to run the guided **7-step Migrat
 2. **Diagnose & Risk** — Auto-detects the source Node major from `package.json` (`engines.node`), `.nvmrc`, or `.node-version`, runs `nexus diagnose`, and populates the **Diagnostics & Risk** tree section (risk score, frameworks, dependency updates, conflicts, approval gates).
 3. **Generate Char. Tests** — Runs `nexus test-gen` into a temp directory.
 4. **Apply SAFE Rewrites** — Runs `nexus run --type-aware --write` across all 25 code recipes.
-5. **Run Tests on Node 24** — Opens a terminal configured with the Node 24 binary and runs `npm test`.
-6. **Verify Runtime** — Runs `nexus runtime-verify` against the service entry point and reports startup time and RSS memory.
-7. **Open HTML Report** — Generates and opens `full-report.html`.
+5. **Generate Characterization Tests** — Runs `nexus test-gen` to scaffold API & export regression tests.
+6. **Apply SAFE Rewrites** — Executes `nexus run --type-aware --write` for deterministic `SAFE` sites.
+7. **Run Tests on Target Node** — Opens a terminal configured with the target Node binary (`nexus.targetMajor`, default `24`) and runs `npm test`.
+8. **Verify Runtime** — Runs `nexus runtime-verify` against the service entry point and reports startup time and RSS memory.
+9. **Open HTML Report** — Generates and opens `full-report.html`.
+10. **Rollback Manifest** — Restores files from a SHA-256 rollback manifest (`nexus rollback`).
+
+Also includes **Build Upgrade Plan** (`nexus.plan`) and **Preview Dry-Run** (`nexus.previewDryRun`) in the Sidebar Workflow and Command Palette.
 
 **Editor Shortcuts:**
 - **`Cmd+.` (Quick Fix):** Deterministic inline fixes (`new Buffer()`, `util.isError()`, `fs.rmdir()`, `fs.exists()`, `bytesRead`, `!module.parent` → `require.main === module`, plus recipe fallback actions).
@@ -178,14 +183,72 @@ node dist/cli/index.js mcp
 
 ---
 
-### 4. Programmatic API & Configuration
+### 4. Programmatic API, AI Intelligence, Enterprise Safety & Ecosystem Usage
+
+#### A. Migration Engine & Dry-Run Preview
 
 ```ts
 import { MigrationEngine } from 'enbd-nexus';
 
 const engine = new MigrationEngine({ from: '18', to: '24' });
 const analysis = await engine.analyze('./my-project');
+const plan = await engine.buildExecutionPlan('./my-project');
+const preview = await engine.preview('./my-project'); // Non-mutating before/after snippets + dep delta
 const dryRun = await engine.migrate('./my-project', { dryRun: true });
+const validation = await engine.validateMigration('./my-project', { executeScripts: false });
+```
+
+#### B. AI-Powered Migration Intelligence (`src/ai/`)
+
+Deterministic recipes always run first. AI integration defaults to `'none'` (100% offline/deterministic) and can be wired to `'openai' | 'azure-openai' | 'anthropic' | 'local' | 'enterprise-hosted'` with prompt-injection sanitization, secret redaction, strict Zod output validation, and `validateTransformation()` checks:
+
+```ts
+import { createAiProvider } from 'enbd-nexus/dist/ai/provider.js';
+import { understandProject } from 'enbd-nexus/dist/ai/project-understanding.js';
+import { generateIntelligentFix } from 'enbd-nexus/dist/ai/fix-generator.js';
+import { MultiAgentCoordinator } from 'enbd-nexus/dist/ai/agents.js';
+import { runSelfCorrectionLoop } from 'enbd-nexus/dist/ai/correction-loop.js';
+
+const provider = createAiProvider({ kind: 'none' }); // or configure enterprise transport
+const understanding = await understandProject('./my-project'); // entry points, routes, middleware, DB/auth
+const fix = await generateIntelligentFix(
+  './my-project',
+  { file: 'src/url.ts', topic: 'url.parse', preferredRecipeIds: ['nexus.url-parse'] },
+  provider,
+);
+const agentsReport = await new MultiAgentCoordinator(provider).run('./my-project', { fromMajor: 18, toMajor: 24 });
+const loopResult = await runSelfCorrectionLoop('./my-project', { fromMajor: 18, toMajor: 24, maxRetries: 2 });
+```
+
+#### C. Enterprise Autonomous Orchestration, Banking Security & Multi-Service
+
+```ts
+import { AutonomousMigrationOrchestrator } from 'enbd-nexus/dist/enterprise/autonomous.js';
+import { migrateMultiService } from 'enbd-nexus/dist/enterprise/multi-service.js';
+import { auditBankingSecurity } from 'enbd-nexus/dist/enterprise/banking-security.js';
+import { generateCiCdTemplate } from 'enbd-nexus/dist/enterprise/cicd.js';
+
+const orch = new AutonomousMigrationOrchestrator();
+const decision = await orch.prepareDecision('./my-service', { fromMajor: 18, toMajor: 24, bankingProfile: true });
+// Risky/banking writes require explicit authorization:
+const execResult = await orch.execute(decision, { dryRun: false, authorizeRisky: true, authorizeBanking: true });
+
+// Monorepo / multi-microservice wave migration with isolated per-service rollback:
+const fleetResult = await migrateMultiService('./my-monorepo', { fromMajor: 18, toMajor: 24, dryRun: true, maxConcurrency: 2 });
+const securityAudit = await auditBankingSecurity('./my-service'); // TLS, weak crypto, Vault, Kafka, PG, Redis
+const ghWorkflow = generateCiCdTemplate('github-actions', 24);
+```
+
+#### D. Universal Ecosystem Discovery & Compatibility Matrix
+
+```ts
+import { discoverUniversalProject } from 'enbd-nexus/dist/ecosystem/universal-discovery.js';
+import { analyzeBuildTooling } from 'enbd-nexus/dist/ecosystem/tooling-analyzer.js';
+import { buildCompatibilityMatrix } from 'enbd-nexus/dist/ecosystem/compatibility-matrix.js';
+
+const profile = await discoverUniversalProject('./my-project'); // npm/yarn/pnpm, ESM/CJS/mixed, monorepo/single
+const tooling = analyzeBuildTooling('./my-project', 24); // tsconfig, babel, webpack, eslint, jest, vitest
+const matrix = buildCompatibilityMatrix();
 ```
 
 Supports `.nexusrc.json`, `nexus.config.{json,mjs,cjs,js}`, and `node-migration.config.{json,mjs,cjs,js}`. See [docs/API_REFERENCE.md](docs/API_REFERENCE.md) and [docs/CONFIGURATION_REFERENCE.md](docs/CONFIGURATION_REFERENCE.md).
@@ -271,16 +334,18 @@ node dist/cli/index.js migrate-all --config nexus.config.yaml
 <summary><strong>Click to expand full directory structure & deeper docs</strong></summary>
 
 ```text
+src/ai             AI safety, provider abstraction, project understanding, KB, retrieval, agents & benchmark
 src/api            Public programmatic API
 src/baseline       Behavioral baseline capture & comparison
 src/cli            CLI command registrations (index.ts + register-*.ts)
 src/commands       Report, deps, certs, validate, sbom, test-gen
-src/compat         121-entry Compatibility KB facade & risk scoring
+src/compat         121-entry Compatibility KB facade, semantic analysis & risk scoring
 src/control-plane  Multi-repo campaigns, waves, jobs, fleet metrics
-src/core           Runner, plan/apply, git safety, write journal, conflicts
-src/deps           Dependency graph, N-API/V8 ABI, banking profile, frameworks
+src/core           Runner, orchestrator, preview, ast-transforms, git safety, write journal, conflicts
+src/deps           Dependency graph, intelligence, N-API/V8 ABI, banking profile, frameworks
 src/detect         Removed/deprecated/behavior-change API rules (NX-R001..R065)
-src/enterprise     SHA-256 rollback, quality gates, deployment checks, benchmarks
+src/ecosystem      Universal discovery, framework adapters, tooling analyzer, package catalog, matrix
+src/enterprise     Transactions, autonomous orchestrator, multi-service, banking security, CI/CD, rollback
 src/fleet          Sequential fleet ledger
 src/healing        Autonomous diagnostics & failure classification
 src/intelligence   CJS/ESM module graph & upgrade path planning

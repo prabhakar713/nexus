@@ -5,6 +5,21 @@ All notable changes to `enbd-nexus` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.6] - 2026-11-29
+
+### Fixed
+- **npm README rendering** (`scripts/npm-readme.mjs`, `package.json`): Added `prepack`/`postpack` hooks so npmjs.com renders clean ASCII flow diagrams instead of raw Mermaid code while keeping native Mermaid diagrams in GitHub `README.md`.
+- **CI cross-platform & timeout fixes** (`test/mcp.test.ts`, `vitest.config.ts`): Used `os.tmpdir()` in `mcp.test.ts` for Windows compatibility and raised `testTimeout` to `60000ms`.
+
+## [0.2.5] - 2026-11-29
+
+### Added
+- **AI-Powered Migration Intelligence (`src/ai/`)**: Prompt-injection sanitization (`safety.ts`), provider-independent `createAiProvider()` (`none` default + OpenAI/Azure/Anthropic/local/enterprise), `understandProject()`, `MigrationKnowledgeEngine`, scoped `retrieveMigrationContext()`, deterministic-first `generateIntelligentFix()`, 8-agent `MultiAgentCoordinator`, `runSelfCorrectionLoop()`, and `runIntelligenceBenchmark()`.
+- **Enterprise Autonomous & Safety Suite (`src/enterprise/`)**: `MigrationTransaction` (exclusive lock, optimistic concurrency, checkpoints, history), `AutonomousMigrationOrchestrator`, `migrateMultiService()` wave coordinator, `auditBankingSecurity()`, `classifyEnterpriseChangeRisk()`, `MigrationAuditLogger`, and CI/CD template/PR generators (`cicd.ts`).
+- **Advanced Migration Engine**: Standardized `Recipe` contract (`dependsOn`, `conflictsWith`, `priority`, `preconditions`, `postconditions`, `fixTier`), `ast-transforms.ts`, opt-in `nexus.node-protocol` recipe, `analyzeSemanticCompatibility()`, `analyzeDependencyIntelligence()`, `buildMigrationExecutionPlan()`, `orchestrateMigration()`, `generateMigrationPreview()`, and 8-stage `runValidationPipeline()`.
+- **Universal Ecosystem Coverage (`src/ecosystem/`, `src/plugins/extension-host.ts`)**: `discoverUniversalProject()`, `FrameworkAdapterRegistry`, `analyzeBuildTooling()`, `PACKAGE_COMPAT_CATALOG`, `PluginExtensionHost`, and `buildCompatibilityMatrix()`.
+- **VS Code Extension (`0.2.1`)**: Added `nexus.previewDryRun`, `nexus.plan`, `nexus.rollback`, `nexus.targetMajor`, workspace-first CLI resolution, and host-architecture-probed `resolveNodeBin()` fixing macOS `errno -86`.
+
 ## [0.2.4] - 2026-11-29
 
 ### Added
