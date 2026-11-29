@@ -12,6 +12,7 @@ import type { CliContext } from '../core/cmd.js';
 import {
   cancelCampaign,
   computeFleetMetrics,
+  listCampaigns,
   loadCampaign,
   pauseCampaign,
   resumeCampaign,
@@ -19,6 +20,19 @@ import {
 
 export function registerControlPlane(ctx: CliContext): void {
   const cmd = ctx.program.command('campaign').description('Manage multi-repository migration campaigns and waves.');
+
+  ctx.withAudit(
+    cmd.command('list').description('List saved migration campaigns.').option('--store <dir>', 'Control plane store root', '.').option('--json', 'Output as JSON'),
+  ).action(async (opts: { store: string; json?: boolean }) => {
+    await ctx.run(() => {
+      const list = listCampaigns(path.resolve(opts.store));
+      if (opts.json) return { exitCode: 0, stdout: list };
+      const lines = list.length === 0
+        ? ['No campaigns found.']
+        : list.map((c) => `${c.id} (${c.name}) — ${c.status} (${c.jobs.length} jobs)`);
+      return { exitCode: 0, stdoutText: lines.join('\n') + '\n' };
+    });
+  });
 
   ctx.withAudit(
     cmd.command('status <campaignId>').description('Show campaign wave & job status.').option('--store <dir>', 'Control plane store root', '.').option('--json', 'Output as JSON'),

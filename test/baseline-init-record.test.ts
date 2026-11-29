@@ -5,6 +5,7 @@ import { canonicalSha256 } from '../src/core/canonical.js';
 import { parseJunit } from '../src/baseline/junit.js';
 import { loadInterviewTemplate } from '../src/baseline/interview.js';
 import { unambiguousMajor } from '../src/baseline/io.js';
+import { NEXUS_VERSION } from '../src/core/version.js';
 import { FAKE_SECRET_DO_NOT_LEAK_9F3A7C1E, makeServiceCopy, seedsIn, snapshotTree, tempDir, treeChangesSince, walkFiles } from './phase3-helpers.js';
 import { COVERAGE, INTERVIEW, MANIFEST, SCEN, SIG, TR, baselineCli, check, expressService, jsonOf, mutateJson, newEvidenceDir, readJson, readyEvidence, writeJson } from './baseline-support.js';
 
@@ -46,7 +47,7 @@ describe('baseline init', () => {
     expect(out.created).toEqual(['baseline', 'baseline/baseline.json', 'baseline/characterization', 'baseline/interview-notes.md', 'baseline/scenarios.json', 'baseline/test-results']);
     expect(walkFiles(ev).sort()).toEqual(['baseline/baseline.json', 'baseline/interview-notes.md', 'baseline/scenarios.json']);
     const manifest = readJson(MANIFEST(ev));
-    expect(manifest).toEqual({ schema: 1, kind: 'nexus-baseline', service: 'synthetic-express-service', fromMajor: 18, toMajor: 24, createdAt: NOW, createdBy: 'synthetic.engineer1', ticket: 'CHG-SYN-0012', nexusVersion: '0.1.0', thresholds: { weakCoveragePct: 60, minScenarios: 3, minCriticalScenarios: 1, minCharacterizationTests: 5 } });
+    expect(manifest).toEqual({ schema: 1, kind: 'nexus-baseline', service: 'synthetic-express-service', fromMajor: 18, toMajor: 24, createdAt: NOW, createdBy: 'synthetic.engineer1', ticket: 'CHG-SYN-0012', nexusVersion: NEXUS_VERSION, thresholds: { weakCoveragePct: 60, minScenarios: 3, minCriticalScenarios: 1, minCharacterizationTests: 5 } });
     expect(readJson(SCEN(ev))).toEqual({ schema: 1, kind: 'nexus-scenarios', service: 'synthetic-express-service', scenarios: [] });
     const notes = readFileSync(INTERVIEW(ev), 'utf8');
     expect(notes).toBe(loadInterviewTemplate());

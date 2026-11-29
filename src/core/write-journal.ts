@@ -7,7 +7,7 @@
 import { appendFileSync, closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
-import { isInside } from './inside.js';
+import { isInsideReal } from './inside.js';
 import { NexusRefusal } from './error-catalogue.js';
 import { writeAtomic } from './safe-write.js';
 
@@ -65,7 +65,7 @@ export function beginJournal(root: string, files: JournalFile[]): void {
   for (let i = 0; i < files.length; i++) {
     const f = files[i]!;
     const abs = path.resolve(f.abs);
-    if (!isInside(root, abs) || abs === path.resolve(root)) throw new NexusRefusal('NX-E606');
+    if (!isInsideReal(root, abs) || abs === path.resolve(root)) throw new NexusRefusal('NX-E606');
     const name = String(i);
     const beforePath = path.join(dir, 'before', name);
     writeFileSync(beforePath, f.before);
@@ -97,7 +97,7 @@ function restoreBytes(abs: string, bytes: Buffer): void {
 function sweepTemps(root: string, absPaths: string[]): { tempsRemoved: string[]; left: string[] } {
   const tempsRemoved: string[] = [];
   const left: string[] = [];
-  const dirs = [...new Set(absPaths.map((p) => path.dirname(p)))].filter((d) => isInside(root, d));
+  const dirs = [...new Set(absPaths.map((p) => path.dirname(p)))].filter((d) => isInsideReal(root, d));
   for (const dir of dirs) {
     let names: string[];
     try { names = readdirSync(dir); } catch { continue; }
@@ -145,7 +145,7 @@ export function recoverJournal(root: string): Recovery | null {
     for (const f of files) {
       if (typeof f.abs !== 'string' || typeof f.rel !== 'string' || typeof f.before !== 'string' || !/^\d+$/.test(f.before)) throw new NexusRefusal('NX-E606');
       const abs = path.resolve(f.abs);
-      if (!isInside(root, abs) || abs === path.resolve(root)) throw new NexusRefusal('NX-E606');
+      if (!isInsideReal(root, abs) || abs === path.resolve(root)) throw new NexusRefusal('NX-E606');
       const before = readFileSync(path.join(dir, 'before', f.before));
       restoreBytes(abs, before);
       restored.push(f.rel);

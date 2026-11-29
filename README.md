@@ -28,7 +28,7 @@ Most codemod tools rewrite syntax blindly and stop at "it compiles." **NEXUS** i
 | Pillar | What NEXUS Guarantees |
 |---|---|
 | **100% Air-Gapped & Zero-Egress** | Runs locally on developer machines and CI. Reads offline LEAP catalogs & `package-lock.json` — never uploads source, never queries public registries, never reads `.npmrc`. |
-| **Confidence-Gated AST Engine** | Uses `ts-morph` + `--type-aware` `TypeChecker` across **64 detect rules** and **25 code + 8 config + 4 composite recipes**. Only `SAFE` bindings are rewritten; `REVIEW` and `UNPROVEN` sites never mutate silently. |
+| **Confidence-Gated AST Engine** | Uses `ts-morph` + `--type-aware` `TypeChecker` across **65 detect rules** and **25 code + 8 config + 4 composite recipes**. Only `SAFE` bindings are rewritten; `REVIEW` and `UNPROVEN` sites never mutate silently. |
 | **Beyond Syntax: Runtime & ABI** | Checks `N-API` vs `V8 ABI` native addons, `Dockerfile`/K8s/CI configs, and runs `runtime-verify` on Node 24 to catch startup, rejection, TLS, and shutdown regressions. |
 | **Enterprise Fleet Control Plane** | Coordinates single services or 1,000-repo ecosystems (`org`, `campaign`, `fleet`, `migrate-all`) with dependency-ordered rollouts, quality gates, CycloneDX SBOMs, and SHA-256 rollback. |
 
@@ -40,21 +40,28 @@ Most codemod tools rewrite syntax blindly and stop at "it compiles." **NEXUS** i
 
 One developer, one service, one engine — or an entire microservice fleet via the control plane. NEXUS stays on the machine, and evidence is written outside the service repository.
 
-1. **Developer / CI (`VS Code · CLI · MCP`)** → `scan`, `inventory`, `detect` *(read-only)*
-2. **Diagnose & Plan** → `diagnose` + `plan` *(121-entry KB + dependency graph + risk score)*
-3. **Baseline & Tests** → `test-gen` / `baseline` *(characterization tests outside the repo)*
-4. **Apply Rewrites** → `run --type-aware` / `migrate` *(dry-run by default; `SAFE` writes on clean git tree)*
-5. **Verify & Guard** → `runtime-verify` + `validate` *(automatic SHA-256 rollback on failure)*
-6. **Evidence** → Offline `HTML` / `JSON` / `Markdown` / `SBOM` reports outside the repo
+```mermaid
+flowchart LR
+  dev["Developer / CI<br/>VS Code · CLI · MCP"] --> scan["scan, inventory & detect"]
+  scan --> diag["diagnose & plan<br/>KB + deps + risk"]
+  diag --> tests["test-gen / baseline"]
+  tests --> apply["run --type-aware<br/>dry run -> SAFE writes"]
+  apply --> verify["runtime-verify & validate<br/>rollback on failure"]
+  verify --> evidence["HTML/JSON/MD reports<br/>outside the repo"]
+```
 
-A service starting on Node.js 14, 15, 16, 17, 18, 19, 20, 21, 22, or 23 does not jump blindly to **24**. `nexus plan` evaluates every major rung in between (`14 → 16 → 18 → 20 → 22 → 24`) so each hop is planned, risk-scored, and resumable.
+A service starting on Node.js 14, 15, 16, 17, 18, 19, 20, 21, 22, or 23 does not jump blindly to **24**. `nexus plan` evaluates every major rung in between so each hop is planned, risk-scored, and resumable:
+
+```mermaid
+flowchart LR
+  n14["14"] --> n16["16"] --> n18["18"] --> n20["20"] --> n22["22"] --> n24["24"]
+```
 
 <div align="center">
 
 ![The version path lighting up from Node 14 to Node 24, one major at a time](docs/images/version-path.gif)
 
 </div>
-
 ---
 
 ## Confidence-Gated Verification Pipeline
@@ -81,7 +88,7 @@ From [docs/FEATURE_PARITY_MATRIX.md](docs/FEATURE_PARITY_MATRIX.md) and [docs/CO
 | Capability | NEXUS | OpenRewrite / Moderne | `jscodeshift` |
 |---|---|---|---|
 | **Parsing & Types** | `ts-morph` + `--type-aware` `TypeChecker` | `JS.*` / `J.*` Lossless Semantic Tree | `recast` syntax-only |
-| **Node.js Upgrade Coverage** | **Node 14–24** (`121` KB entries, `64` rules) | Node 18–26 focus | Ad-hoc scripts |
+| **Node.js Upgrade Coverage** | **Node 14–24** (`121` KB entries, `65` rules) | Node 18–26 focus | Ad-hoc scripts |
 | **Framework Codemods** | Express 5, Fastify 5 (+ `@fastify/*`), NestJS, Koa, Next.js, Jest | Express 5, Fastify 5, NestJS, Jest + broader commercial packs | Community scripts |
 | **Dependencies & Native ABI** | Dep graph, `napi` vs `v8-abi`, offline LEAP, OSV, SBOM | `package.json` & `engines.node` | None |
 | **Infra & Config Migration** | `Dockerfile`, Compose, K8s, PM2, systemd, Jenkins, GitHub, `.nvmrc` | `engines.node`, `.nvmrc`, GitHub `setup-node` | None |
@@ -226,7 +233,7 @@ node dist/cli/index.js migrate-all --config nexus.config.yaml
 | `doctor` | Checks Node, git, npm, temp folder, and parser; with `--project`, checks one service. |
 | `scan <dir>` | Reads `engines`, `.nvmrc`, Dockerfiles, CI files, and Node version pins (read-only). |
 | `inventory <dir>` | Lists HTTP routes, jobs, messaging entry points, and library exports (file and line only). |
-| `detect <dir>` | Scans for removed, deprecated, and behavior-changed Node APIs (`NX-R001`–`NX-R064`). |
+| `detect <dir>` | Scans for removed, deprecated, and behavior-changed Node APIs (`NX-R001`–`NX-R065`). |
 | `diagnose <dir>` | Autonomous diagnostics combining scan, compat rules, deps/framework analysis, conflicts, and risk score. |
 | `classify-failure` | Classifies a migration error message into a root-cause category with remediation. |
 | `plan --project <dir>` | Evaluates every Node major rung up to 24 with Knowledge Base entries and rules. |
@@ -272,7 +279,7 @@ src/compat         121-entry Compatibility KB facade & risk scoring
 src/control-plane  Multi-repo campaigns, waves, jobs, fleet metrics
 src/core           Runner, plan/apply, git safety, write journal, conflicts
 src/deps           Dependency graph, N-API/V8 ABI, banking profile, frameworks
-src/detect         Removed/deprecated/behavior-change API rules (NX-R001..R064)
+src/detect         Removed/deprecated/behavior-change API rules (NX-R001..R065)
 src/enterprise     SHA-256 rollback, quality gates, deployment checks, benchmarks
 src/fleet          Sequential fleet ledger
 src/healing        Autonomous diagnostics & failure classification

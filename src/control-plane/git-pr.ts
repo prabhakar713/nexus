@@ -27,6 +27,11 @@ export function formatMigrationBranch(fromMajor: number, toMajor: number, campai
   return `nexus/node-${fromMajor}-to-${toMajor}/${campaignId}`;
 }
 
+/**
+ * Offline / air-gapped in-memory GitProvider used for dry-runs, local governance
+ * simulation, and unit tests. Real remote PR creation requires supplying a custom
+ * GitProvider implementation (NEXUS itself performs zero network egress).
+ */
 export class MockGitProvider implements GitProvider {
   readonly branches: Array<{ repoPath: string; branch: string }> = [];
   readonly pullRequests: PullRequestInput[] = [];

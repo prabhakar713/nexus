@@ -234,9 +234,18 @@ export async function scanProject(rootDir: string): Promise<ScanReport> {
   if (deps['express']) frameworks.push('Express');
   if (deps['@nestjs/core']) frameworks.push('NestJS');
   if (deps['fastify']) frameworks.push('Fastify');
+  if (deps['koa']) frameworks.push('Koa');
+  if (deps['next']) frameworks.push('Next.js');
+  if (deps['@hapi/hapi']) frameworks.push('Hapi');
+  if (deps['jest']) frameworks.push('Jest');
 
-  const lock: Array<[string, string]> = [['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['package-lock.json', 'npm']];
-  const packageManager = lock.find(([f]) => {
+  const lock: Array<[string, string]> = [
+    ['pnpm-lock.yaml', 'pnpm'],
+    ['yarn.lock', 'yarn'],
+    ['package-lock.json', 'npm'],
+    ['npm-shrinkwrap.json', 'npm'],
+  ];
+  const lockPm = lock.find(([f]) => {
     const kind = configKind(path.join(rootDir, f));
     if (kind === 'symlink') {
       fileStatus.push({ file: f, status: 'skipped', reason: 'symbolic link' });
@@ -244,6 +253,10 @@ export async function scanProject(rootDir: string): Promise<ScanReport> {
     }
     return kind === 'file';
   })?.[1] ?? null;
+  const declaredPm = typeof pkg?.packageManager === 'string'
+    ? pkg.packageManager.split('@')[0] ?? null
+    : null;
+  const packageManager = lockPm ?? (declaredPm && ['npm', 'yarn', 'pnpm', 'bun'].includes(declaredPm) ? declaredPm : null);
 
   // CI references
   const ci: CiReference[] = [];

@@ -81,8 +81,13 @@ export async function planDependencyUpgrade(dir: string, opts: DepsPlanOptions):
   const frameworks = await detectFrameworksAndTooling(absDir, opts.fromMajor, opts.toMajor, graph);
   const bankingProfile = opts.bankingProfile ? evaluateBankingProfile(graph) : null;
 
+  const hasLockfile =
+    existsSync(path.join(absDir, 'package-lock.json')) ||
+    existsSync(path.join(absDir, 'yarn.lock')) ||
+    existsSync(path.join(absDir, 'pnpm-lock.yaml'));
+
   let lockReport: DepsReport | null = null;
-  if (existsSync(path.join(absDir, 'package-lock.json'))) {
+  if (hasLockfile) {
     try {
       lockReport = analyseLockfile(absDir, opts.toMajor, opts.compatFile ? { compatFile: opts.compatFile } : {});
     } catch {
@@ -91,7 +96,7 @@ export async function planDependencyUpgrade(dir: string, opts: DepsPlanOptions):
   }
 
   let advisories: AdvisoriesReport | null = null;
-  if (opts.advisoryDb && existsSync(path.join(absDir, 'package-lock.json'))) {
+  if (opts.advisoryDb && hasLockfile) {
     try {
       advisories = checkAdvisories(absDir, opts.advisoryDb);
     } catch {
@@ -122,12 +127,17 @@ export async function planDependencyUpgrade(dir: string, opts: DepsPlanOptions):
       const requiresApproval = f.verdict === 'replace' || f.verdict === 'blocker' || strategy === 'minimal';
       if (requiresApproval) approvalGates.push(`Approve ${f.verdict} decision for ${f.package}`);
 
+      const targetVersion = f.verdict === 'upgrade' ? (f.action ?? null) : null;
+      if (targetVersion && /^[\^~>=<]*\d+\.\d+\.\d+/.test(targetVersion) && !proposedDependencies[f.package]) {
+        proposedDependencies[f.package] = targetVersion;
+      }
+
       recommendations.push({
         packageName: f.package,
         currentVersion: f.version,
         declaredRange: node?.declaredRange ?? null,
         action,
-        recommendedTarget: f.verdict === 'upgrade' ? (f.action ?? null) : null,
+        recommendedTarget: targetVersion,
         replacement: f.verdict === 'replace' ? (f.action ?? null) : null,
         reason: f.reason,
         transitiveImpact: impactOf(graph, f.package),

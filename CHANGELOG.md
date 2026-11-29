@@ -5,6 +5,30 @@ All notable changes to `enbd-nexus` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-11-29
+
+### Added
+- **Architecture Mermaid diagrams** in root `README.md`: the 6-step pipeline flowchart and the Node 14→24 hop-path flowchart now render on GitHub and display as readable code on npm.
+
+### Fixed (Phase 4 Production Hardening — SEC-01/02, REL-01/02, API-01/02, DEPS-01/02, RUN-01, PKG-01, FW-01, SCAN-01, VSC-01/02, CP-01, DOC-01)
+- **SEC-01** (`mcp.ts`): `--root` flag + `isInsideReal()` guard prevents path-traversal via MCP `outDir`; `allowedRoot` stored on `McpServerOptions`.
+- **REL-01** (`rollback.ts`): `isInsideReal()` double-check on snapshot paths; `writeOutputAtomic` for deleted-file restoration.
+- **REL-02** (`inside.ts`): New `isInsideReal()` using `realpathSync` resolves symlinks before boundary check.
+- **SEC-02** (`vscode-extension/extension.js`): POSIX single-quote escaping for all shell arguments; `TerminalOptions.env` replaces inline `export`.
+- **API-01/02** (`api/index.ts`, `cli/index.ts`): `loadProjectConfigAsync()` async loader; `includeConfig`/`force`/`configPath` options; `--include-config` CLI flag.
+- **DEPS-01/02** (`deps/planner.ts`, `deps/apply.ts`, `commands/validate.ts`): yarn/pnpm lockfile gates removed; compat findings surface as `proposedDependencies`; `detectPm()` auto-detection; correct install arguments per package manager.
+- **RUN-01** (`runtime/verifier.ts`): `resolveTargetNodeVersion()` with multi-sample `samples` support.
+- **PKG-01** (`package.json`): Added `"default"` condition to all `exports` entries.
+- **FW-01** (`deps/frameworks.ts`): Linked `nexus.koa-next-upgrade` recipe for `koa` and `next`.
+- **SCAN-01** (`scanner/index.ts`): `npm-shrinkwrap.json` detection; `packageManager` field parsing; Koa/Next/Hapi/Jest detection.
+- **VSC-01** (`vscode-extension/extension.js`): `detectSourceMajor(root)` in `openReport`; cross-platform `.tools` Node binary lookup.
+- **CP-01** (`cli/register-control-plane.ts`, `control-plane/git-pr.ts`): `campaign list` sub-command; `MockGitProvider` documented for air-gapped deployments.
+- **DOC-01** (`README.md`): Updated `64` → `65` detect-rule references.
+
+### Tests
+- Phase 5 integration suite (`test/phase5-integration.test.ts`): 5 tests covering ESM+CJS, multi-hop Node migrations (18→20/22/24, 20→24, 22→24 idempotency), `.mjs` config + Yarn + Koa, and runtime multi-sample.
+- `test/mcp.test.ts`, `test/enterprise-hardening.test.ts`, `test/vscode-extension.test.ts`, `test/runtime-verification.test.ts`, `test/npm-package-acceptance.test.ts`: 20 new tests all passing.
+
 ## [0.2.3] - 2026-11-29
 
 ### Fixed

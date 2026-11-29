@@ -6,7 +6,7 @@
  * detects unhandled rejections/uncaught exceptions, and collects Node.js metrics.
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -30,6 +30,8 @@ export interface RuntimeVerifyOptions {
   gracefulShutdownMs?: number;
   /** Optional health check invoked once the process is alive; returns true if healthy. */
   healthCheck?: () => Promise<boolean>;
+  /** Number of startup samples to average (set >= 2 when comparing via compareRuntimeBaselines). */
+  samples?: number;
 }
 
 export interface RuntimeMetricsSnapshot {
@@ -64,7 +66,40 @@ function classifyStderr(stderr: string): RuntimeFailureCategory | undefined {
   return undefined;
 }
 
+function resolveTargetNodeVersion(nodeBin: string): string {
+  if (path.resolve(nodeBin) === path.resolve(process.execPath)) return process.version;
+  try {
+    const res = spawnSync(nodeBin, ['--version'], { encoding: 'utf8', timeout: 3000, shell: false });
+    const v = (res.stdout ?? '').trim();
+    if (res.status === 0 && v.startsWith('v')) return v;
+  } catch {
+    // Fallback to current process version if binary probe fails.
+  }
+  return process.version;
+}
+
 export async function verifyRuntimeExecution(opts: RuntimeVerifyOptions): Promise<RuntimeVerificationResult> {
+  const sampleTarget = Math.max(1, Math.floor(opts.samples ?? 1));
+  if (sampleTarget > 1) {
+    let first: RuntimeVerificationResult | null = null;
+    let totalStartup = 0;
+    for (let i = 0; i < sampleTarget; i++) {
+      const r = await verifyRuntimeExecution({ ...opts, samples: 1 });
+      if (!first) first = r;
+      totalStartup += r.metrics.startupMs;
+      if (r.status === 'failed' || r.status === 'inconclusive') {
+        return {
+          ...r,
+          metrics: { ...r.metrics, startupMs: Math.round(totalStartup / (i + 1)), sampleCount: i + 1 },
+        };
+      }
+    }
+    const base = first!;
+    return {
+      ...base,
+      metrics: { ...base.metrics, startupMs: Math.round(totalStartup / sampleTarget), sampleCount: sampleTarget },
+    };
+  }
   const absEntry = path.resolve(opts.entryFile);
   const cwd = path.resolve(opts.cwd ?? path.dirname(absEntry));
   const nodeBin = opts.nodeBin ?? process.execPath;
@@ -179,7 +214,7 @@ export async function verifyRuntimeExecution(opts: RuntimeVerifyOptions): Promis
       eventLoopDelayMs: 0,
       errorCount: failureCategory ? 1 : 0,
       sampleCount: 1,
-      nodeVersion: process.version,
+      nodeVersion: resolveTargetNodeVersion(nodeBin),
       platform: process.platform,
       arch: process.arch,
     },

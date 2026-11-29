@@ -38,4 +38,18 @@ describe('nexus mcp server', () => {
     const planText = (planRes?.result as { content: Array<{ text: string }> }).content[0]!.text;
     expect(JSON.parse(planText).upgrade.supported).toBe(true);
   });
+
+  it('rejects projectDir escaping allowedRoot (SEC-01)', async () => {
+    const res = await handleMcpRequest(
+      {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: { name: 'nexus_scan', arguments: { projectDir: '/tmp' } },
+      },
+      { allowedRoot: path.resolve('fixtures') },
+    );
+    expect(res?.error?.code).toBe(-32602);
+    expect(res?.error?.message).toContain('escapes allowed MCP workspace root');
+  });
 });

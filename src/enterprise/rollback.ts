@@ -10,8 +10,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { isInside } from '../core/inside.js';
-import { writeAtomic } from '../core/safe-write.js';
+import { isInsideReal } from '../core/inside.js';
+import { writeAtomic, writeOutputAtomic } from '../core/safe-write.js';
 
 export interface RollbackFileEntry {
   rel: string;
@@ -99,12 +99,13 @@ export function executeRollback(
     if (filterSet && !filterSet.has(entry.rel)) continue;
 
     const targetAbs = path.resolve(manifest.projectDir, entry.rel);
-    if (!isInside(manifest.projectDir, targetAbs)) {
+    if (!isInsideReal(manifest.projectDir, targetAbs)) {
       errors.push({ file: entry.rel, message: 'Refusing rollback path escaping projectDir' });
       continue;
     }
 
-    if (existsSync(targetAbs)) {
+    const existed = existsSync(targetAbs);
+    if (existed) {
       try {
         if (lstatSync(targetAbs).isSymbolicLink()) {
           errors.push({ file: entry.rel, message: 'Refusing to write through symbolic link' });
@@ -122,7 +123,11 @@ export function executeRollback(
       }
     }
 
-    const snapPath = path.join(snapDir, entry.snapshotFile);
+    const snapPath = path.resolve(snapDir, entry.snapshotFile);
+    if (!isInsideReal(snapDir, snapPath)) {
+      errors.push({ file: entry.rel, message: `Refusing snapshot path escaping snapshot dir: ${entry.snapshotFile}` });
+      continue;
+    }
     if (!existsSync(snapPath)) {
       errors.push({ file: entry.rel, message: `Missing snapshot file ${entry.snapshotFile}` });
       continue;
@@ -130,7 +135,8 @@ export function executeRollback(
 
     if (!opts.dryRun) {
       const beforeBytes = readFileSync(snapPath);
-      writeAtomic(targetAbs, beforeBytes);
+      if (existed) writeAtomic(targetAbs, beforeBytes);
+      else writeOutputAtomic(targetAbs, beforeBytes);
     }
     restored.push(entry.rel);
   }

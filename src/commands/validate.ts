@@ -142,7 +142,17 @@ export function validateProject(dir: string, opts: {
   }
 
   const exec = opts.exec ?? defaultExec;
-  const installArgs = ['ci', ...(opts.allowScripts ? [] : ['--ignore-scripts'])];
+  const pm: 'pnpm' | 'yarn' | 'npm' = existsSync(path.join(work, 'pnpm-lock.yaml'))
+    ? 'pnpm'
+    : existsSync(path.join(work, 'yarn.lock'))
+      ? 'yarn'
+      : 'npm';
+  const installArgs =
+    pm === 'pnpm'
+      ? ['install', '--frozen-lockfile', ...(opts.allowScripts ? [] : ['--ignore-scripts'])]
+      : pm === 'yarn'
+        ? ['install', '--frozen-lockfile', ...(opts.allowScripts ? [] : ['--ignore-scripts'])]
+        : ['ci', ...(opts.allowScripts ? [] : ['--ignore-scripts'])];
   const stages: StageResult[] = [];
   const push = (r: StageResult): void => { stages.push(r); opts.onStage?.({ stage: r.stage, phase: 'end', result: r }); };
   try {
@@ -156,7 +166,7 @@ export function validateProject(dir: string, opts: {
       let env: NodeJS.ProcessEnv | undefined;
       if (opts.provider === 'docker') {
         bin = 'docker';
-        const inner = stage === 'install' ? ['npm', ...installArgs] : ['npm', 'run', stage];
+        const inner = stage === 'install' ? [pm, ...installArgs] : [pm, 'run', stage];
         args = ['run', '--rm', '-v', `${work}:/app`, '-w', '/app', `node:${opts.node}`, ...inner];
         if (!opts.exec) {
           const probe = spawnSync('docker', ['version'], { encoding: 'utf8' });
@@ -170,8 +180,10 @@ export function validateProject(dir: string, opts: {
           push({ stage, status: 'not-run', reason: 'no runtime provider available' });
           continue;
         }
-        const npm = path.join(path.dirname(opts.nodeBin), process.platform === 'win32' ? 'npm.cmd' : 'npm');
-        bin = npm;
+        const pmBin = pm === 'npm'
+          ? path.join(path.dirname(opts.nodeBin), process.platform === 'win32' ? 'npm.cmd' : 'npm')
+          : pm;
+        bin = pmBin;
         args = stage === 'install' ? installArgs : ['run', stage];
         // npm starts "node" from PATH: put the Node under test first, or the scripts would run on whatever Node NEXUS itself runs on.
         env = scriptEnv(opts.nodeBin);

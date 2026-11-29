@@ -60,7 +60,7 @@ const FRAMEWORK_SPECS: FrameworkSpec[] = [
       : { status: 'compatible', note: 'NestJS 11 supports Node >= 20.' },
   },
   {
-    pkg: 'koa', name: 'Koa', category: 'web-framework', linkedRecipes: [],
+    pkg: 'koa', name: 'Koa', category: 'web-framework', linkedRecipes: ['nexus.koa-next-upgrade'],
     evaluate: () => ({ status: 'manual-verification', note: 'Verify Koa middleware and router compatibility on target Node.' }),
   },
   {
@@ -68,7 +68,7 @@ const FRAMEWORK_SPECS: FrameworkSpec[] = [
     evaluate: () => ({ status: 'manual-verification', note: 'Verify @hapi/hapi version and plugin compatibility on target Node.' }),
   },
   {
-    pkg: 'next', name: 'Next.js', category: 'web-framework', linkedRecipes: [],
+    pkg: 'next', name: 'Next.js', category: 'web-framework', linkedRecipes: ['nexus.koa-next-upgrade'],
     evaluate: (m, to) => m !== null && m < 14 && to >= 20
       ? { status: 'upgrade-recommended', note: 'Next.js >= 14 is recommended for Node 20/22/24 SSR and App Router.' }
       : { status: 'manual-verification', note: 'Verify Next.js server runtime and webpack/turbopack configuration.' },

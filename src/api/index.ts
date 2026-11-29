@@ -18,7 +18,7 @@ import { detectRecipeConflicts, type ConflictReport } from '../core/recipe-confl
 import { runRecipes, type RunReport } from '../core/runner.js';
 import { runAutonomousDiagnostics, type DiagnosticsReport } from '../healing/diagnostics.js';
 import { executeRollback, type RollbackResult } from '../enterprise/rollback.js';
-import { loadProjectConfig } from '../enterprise/project-config.js';
+import { loadProjectConfig, loadProjectConfigAsync } from '../enterprise/project-config.js';
 
 export interface MigrationEngineOptions {
   projectPath: string;
@@ -26,6 +26,7 @@ export interface MigrationEngineOptions {
   targetNodeVersion?: number;
   strategy?: UpgradeStrategy;
   bankingProfile?: boolean;
+  configPath?: string;
 }
 
 export interface EngineAnalyzeResult {
@@ -43,6 +44,8 @@ export interface EnginePlanResult {
 export interface EngineMigrateOptions {
   dryRun?: boolean;
   typeAware?: boolean;
+  includeConfig?: boolean;
+  force?: boolean;
 }
 
 export type EngineEventName = 'stage:start' | 'stage:end';
@@ -61,11 +64,12 @@ export interface NexusMigrationEngine {
 
 export function createMigrationEngine(options: MigrationEngineOptions): NexusMigrationEngine {
   const absPath = path.resolve(options.projectPath);
-  const loaded = loadProjectConfig(absPath);
-  const sourceMajor = options.sourceNodeVersion ?? loaded.config.sourceMajor ?? 18;
-  const targetMajor = options.targetNodeVersion ?? loaded.config.targetMajor ?? 24;
-  const strategy = options.strategy ?? loaded.config.strategy;
-  const bankingProfile = options.bankingProfile ?? loaded.config.bankingProfile;
+  const loadedSync = loadProjectConfig(absPath);
+  const resolveConfig = () => loadProjectConfigAsync(absPath, options.configPath);
+  const sourceMajor = options.sourceNodeVersion ?? loadedSync.config.sourceMajor ?? 18;
+  const targetMajor = options.targetNodeVersion ?? loadedSync.config.targetMajor ?? 24;
+  const strategy = options.strategy ?? loadedSync.config.strategy;
+  const bankingProfile = options.bankingProfile ?? loadedSync.config.bankingProfile;
   const emitter = new EventEmitter();
 
   const emitStage = async <T>(stage: string, fn: () => Promise<T> | T): Promise<T> => {
@@ -86,38 +90,53 @@ export function createMigrationEngine(options: MigrationEngineOptions): NexusMig
     },
     analyze() {
       return emitStage('analyze', async () => {
-        const compat = await analyzeCompatibility(absPath, sourceMajor, targetMajor);
+        const loaded = await resolveConfig();
+        const from = options.sourceNodeVersion ?? loaded.config.sourceMajor ?? sourceMajor;
+        const to = options.targetNodeVersion ?? loaded.config.targetMajor ?? targetMajor;
+        const compat = await analyzeCompatibility(absPath, from, to);
         const graph = buildDependencyGraph(absPath);
-        const frameworks = await detectFrameworksAndTooling(absPath, sourceMajor, targetMajor, graph);
+        const frameworks = await detectFrameworksAndTooling(absPath, from, to, graph);
         return { compat, graph, frameworks };
       });
     },
     plan() {
       return emitStage('plan', async () => {
+        const loaded = await resolveConfig();
+        const from = options.sourceNodeVersion ?? loaded.config.sourceMajor ?? sourceMajor;
+        const to = options.targetNodeVersion ?? loaded.config.targetMajor ?? targetMajor;
         const dependencyPlan = await planDependencyUpgrade(absPath, {
-          fromMajor: sourceMajor,
-          toMajor: targetMajor,
-          strategy,
-          bankingProfile,
+          fromMajor: from,
+          toMajor: to,
+          strategy: options.strategy ?? loaded.config.strategy,
+          bankingProfile: options.bankingProfile ?? loaded.config.bankingProfile,
         });
-        const selectedRecipes = selectRecipesForTransition(sourceMajor, targetMajor, { includeConfig: false });
+        const selectedRecipes = selectRecipesForTransition(from, to, { includeConfig: false });
         const conflicts = await detectRecipeConflicts(selectedRecipes.map((r) => r.id), absPath);
         return { dependencyPlan, selectedRecipes, conflicts };
       });
     },
     migrate(opts: EngineMigrateOptions = {}) {
       return emitStage('migrate', async () => {
-        const selected = selectRecipesForTransition(sourceMajor, targetMajor, { includeConfig: false }).map((r) => r.id);
+        const loaded = await resolveConfig();
+        const from = options.sourceNodeVersion ?? loaded.config.sourceMajor ?? sourceMajor;
+        const to = options.targetNodeVersion ?? loaded.config.targetMajor ?? targetMajor;
+        const selected = selectRecipesForTransition(from, to, { includeConfig: Boolean(opts.includeConfig) }).map((r) => r.id);
         return runRecipes(absPath, selected, {
           write: opts.dryRun === false,
+          force: Boolean(opts.force),
           typeAware: opts.typeAware ?? loaded.config.typeAware,
         });
       });
     },
     diagnose() {
-      return emitStage('diagnose', () =>
-        runAutonomousDiagnostics(absPath, sourceMajor, targetMajor, { bankingProfile }),
-      );
+      return emitStage('diagnose', async () => {
+        const loaded = await resolveConfig();
+        const from = options.sourceNodeVersion ?? loaded.config.sourceMajor ?? sourceMajor;
+        const to = options.targetNodeVersion ?? loaded.config.targetMajor ?? targetMajor;
+        return runAutonomousDiagnostics(absPath, from, to, {
+          bankingProfile: options.bankingProfile ?? loaded.config.bankingProfile,
+        });
+      });
     },
     rollback(manifestPath, opts) {
       return executeRollback(manifestPath, opts);

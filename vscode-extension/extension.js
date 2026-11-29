@@ -139,18 +139,30 @@ function resolveNodeBin(rootDir) {
   if (process.env.NEXUS_NODE_PATH && existsSync(process.env.NEXUS_NODE_PATH)) return process.env.NEXUS_NODE_PATH;
 
   const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
-  const candidates = [
-    path.resolve(rootDir, '..', '..', '.tools', 'node-v24.22.3-darwin-arm64', 'bin', 'node'),
-    path.resolve(rootDir, '..', '.tools', 'node-v24.22.3-darwin-arm64', 'bin', 'node'),
-    path.resolve(__dirname, '..', '..', '.tools', 'node-v24.22.3-darwin-arm64', 'bin', 'node'),
-    '/opt/homebrew/bin/node',
-    '/usr/local/bin/node',
-  ];
-  for (const c of candidates) {
-    if (existsSync(c)) return c;
-  }
   const onPath = findOnPath([nodeName]);
   if (onPath) return onPath;
+  const toolRoots = [
+    path.resolve(rootDir, '..', '..', '.tools'),
+    path.resolve(rootDir, '..', '.tools'),
+    path.resolve(__dirname, '..', '..', '.tools'),
+  ];
+  for (const toolsDir of toolRoots) {
+    if (!existsSync(toolsDir)) continue;
+    try {
+      for (const entry of readdirSync(toolsDir)) {
+        if (!entry.startsWith('node-')) continue;
+        const bin = process.platform === 'win32'
+          ? path.join(toolsDir, entry, 'node.exe')
+          : path.join(toolsDir, entry, 'bin', 'node');
+        if (existsSync(bin)) return bin;
+      }
+    } catch {
+      // Ignore unreadable .tools directory.
+    }
+  }
+  for (const c of ['/opt/homebrew/bin/node', '/usr/local/bin/node']) {
+    if (existsSync(c)) return c;
+  }
   return cfg || 'node';
 }
 
@@ -679,16 +691,21 @@ function activate(context) {
       const root = getRoot();
       if (!root) return;
       const nodeBinDir = path.dirname(resolveNodeBin(root));
-      const term = vscode.window.createTerminal({ name: `NEXUS Node 24 Tests (${path.basename(root)})`, cwd: root });
+      const term = vscode.window.createTerminal({
+        name: `NEXUS Node 24 Tests (${path.basename(root)})`,
+        cwd: root,
+        env: { PATH: `${nodeBinDir}${path.delimiter}${process.env.PATH || ''}` },
+      });
       term.show();
-      term.sendText(`export PATH="${nodeBinDir}:$PATH" && node -v && npm test`);
+      term.sendText('node -v && npm test');
     }),
     vscode.commands.registerCommand('nexus.openReport', async () => {
       const root = getRoot();
       if (!root) return;
+      const fromMajor = detectSourceMajor(root);
       const outDir = path.join(os.tmpdir(), 'nexus-vscode-report');
       try {
-        const res = await runNexus(root, ['report', root, '--from', '14', '--to', '24', '--out', outDir, '--format', 'full-html'], log);
+        const res = await runNexus(root, ['report', root, '--from', fromMajor, '--to', '24', '--out', outDir, '--format', 'full-html'], log);
         await vscode.env.openExternal(vscode.Uri.file(res.file));
       } catch (e) {
         log.appendLine(`Report error: ${e.message}`);
@@ -761,10 +778,11 @@ function activate(context) {
         }
       }
       if ((aiTarget === 'claude-cli' || aiTarget === 'both') && typeof vscode.window.createTerminal === 'function') {
-        const oneLinePrompt = prompt.replace(/\n+/g, ' ').replace(/"/g, '\\"');
+        const oneLinePrompt = prompt.replace(/\n+/g, ' ');
+        const quotedPrompt = `'${oneLinePrompt.replace(/'/g, "'\\''")}'`;
         const term = vscode.window.createTerminal({ name: `NEXUS + Claude (${path.basename(root)})`, cwd: root });
         term.show();
-        term.sendText(`claude "${oneLinePrompt}"`);
+        term.sendText(`claude ${quotedPrompt}`);
       }
       vscode.window.showInformationMessage(`NEXUS Agent prompt ready (${aiTarget}) for ${targetFile}:${line}`);
     })

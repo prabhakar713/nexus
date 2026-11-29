@@ -83,6 +83,37 @@ describe('Prompt 6 Enterprise Hardening: Rollback, Risk, Quality Gates & Deploym
     }
   });
 
+  it('executeRollback restores a file deleted post-migration (REL-01) and blocks symlinked dir escape (REL-02)', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'nx-ent-del-'));
+    const projectDir = path.join(root, 'svc');
+    const outsideDir = path.join(root, 'outside-dir');
+    const outDir = path.join(root, 'evidence');
+    mkdirSync(path.join(projectDir, 'src'), { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+    symlinkSync(outsideDir, path.join(projectDir, 'escape-dir'));
+
+    try {
+      const target = path.join(projectDir, 'src', 'deleted.js');
+      writeFileSync(target, 'after');
+      const { manifestPath } = createRollbackManifest(
+        'mig-del',
+        projectDir,
+        [
+          { rel: 'src/deleted.js', before: Buffer.from('before-content'), after: Buffer.from('after') },
+          { rel: 'escape-dir/pwn.js', before: Buffer.from('x'), after: Buffer.from('y') },
+        ],
+        outDir,
+      );
+      rmSync(target);
+      const res = executeRollback(manifestPath);
+      expect(res.restored).toEqual(['src/deleted.js']);
+      expect(readFileSync(target, 'utf8')).toBe('before-content');
+      expect(res.errors.some((e) => e.file === 'escape-dir/pwn.js')).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('evaluateMigrationRisk and evaluateQualityGates enforce policies and audited waivers', () => {
     const low = evaluateMigrationRisk({
       criticalFindings: 0, highFindings: 0, changedFiles: 2, v8AbiNativeModules: 0, bankingDomainsCount: 0, peerConflicts: 0,

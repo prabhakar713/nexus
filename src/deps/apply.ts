@@ -35,8 +35,17 @@ export interface ApplyDepsResult {
   proposedDependencies: Record<string, string>;
 }
 
-function defaultNpmExec(args: string[], cwd: string): { status: number | null; stdout: string; stderr: string } {
-  const res = spawnSync('npm', args, { cwd, encoding: 'utf8', timeout: 60_000 });
+import { resolveSpawn } from '../core/spawn.js';
+
+function detectPm(dir: string): 'pnpm' | 'yarn' | 'npm' {
+  if (existsSync(path.join(dir, 'pnpm-lock.yaml'))) return 'pnpm';
+  if (existsSync(path.join(dir, 'yarn.lock'))) return 'yarn';
+  return 'npm';
+}
+
+function defaultPmExec(pm: 'pnpm' | 'yarn' | 'npm', args: string[], cwd: string): { status: number | null; stdout: string; stderr: string } {
+  const spec = resolveSpawn(pm, args);
+  const res = spawnSync(spec.command, spec.args, { cwd, encoding: 'utf8', timeout: 60_000, shell: false });
   return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
 }
 
@@ -88,8 +97,12 @@ export function applyDependencyPlan(dir: string, plan: DepsUpgradePlan, opts: Ap
     }
 
     if (opts.regenerateLockfile) {
-      const execFn = opts.execNpm ?? defaultNpmExec;
-      const r = execFn(['install', '--package-lock-only', '--ignore-scripts'], absDir);
+      const pm = detectPm(absDir);
+      const args =
+        pm === 'pnpm' ? ['install', '--lockfile-only', '--ignore-scripts']
+        : pm === 'yarn' ? ['install', '--mode=skip-build']
+        : ['install', '--package-lock-only', '--ignore-scripts'];
+      const r = opts.execNpm ? opts.execNpm(args, absDir) : defaultPmExec(pm, args, absDir);
       regeneratedLockfile = r.status === 0;
     }
   }

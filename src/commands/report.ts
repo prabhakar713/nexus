@@ -8,7 +8,7 @@ import path from 'node:path';
 import { scanProject, type ScanReport } from '../scanner/index.js';
 import { detectInDir, type DetectReport } from '../detect/index.js';
 import { loadKnowledgeBase, planMigration, type KbEntry, type MigrationPlan } from '../kb/index.js';
-import { isInside } from '../core/inside.js';
+import { isInsideReal } from '../core/inside.js';
 import { assertDetectReadSomething } from '../core/project-dir.js';
 import type { Severity } from '../detect/rules.js';
 import type { Confidence } from '../core/confidence.js';
@@ -143,7 +143,7 @@ export type ReportFormat = 'json' | 'jsonl' | 'csv' | 'sarif' | 'junit' | 'full-
 export async function writeReport(projectDir: string, from: number, to: number, outDir: string, format: ReportFormat = 'json'): Promise<MigrationReport> {
   const root = path.resolve(projectDir);
   const out = path.resolve(outDir);
-  if (isInside(root, out)) throw new Error('Refusing to write evidence inside the project. Choose a directory outside the source tree.');
+  if (isInsideReal(root, out)) throw new Error('Refusing to write evidence inside the project. Choose a directory outside the source tree.');
   const report = await buildReport(root, from, to);
   assertDetectReadSomething(report.detect);
   mkdirSync(out, { recursive: true });

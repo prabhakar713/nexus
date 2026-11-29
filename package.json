@@ -1,6 +1,6 @@
 {
   "name": "enbd-nexus",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "NEXUS: governed Node.js migration engine (scanner, knowledge base, detect rules, tested recipes)",
   "repository": {
     "type": "git",
@@ -41,19 +41,23 @@
   "exports": {
     ".": {
       "types": "./dist/api/index.d.ts",
-      "import": "./dist/api/index.js"
+      "import": "./dist/api/index.js",
+      "default": "./dist/api/index.js"
     },
     "./api": {
       "types": "./dist/api/index.d.ts",
-      "import": "./dist/api/index.js"
+      "import": "./dist/api/index.js",
+      "default": "./dist/api/index.js"
     },
     "./sdk": {
       "types": "./dist/sdk/index.d.ts",
-      "import": "./dist/sdk/index.js"
+      "import": "./dist/sdk/index.js",
+      "default": "./dist/sdk/index.js"
     },
     "./plugins": {
       "types": "./dist/plugins/manager.d.ts",
-      "import": "./dist/plugins/manager.js"
+      "import": "./dist/plugins/manager.js",
+      "default": "./dist/plugins/manager.js"
     }
   },
   "dependencies": {

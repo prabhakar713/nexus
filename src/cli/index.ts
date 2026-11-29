@@ -183,16 +183,17 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--write', 'write SAFE edits to disk (requires clean git tree unless --force)')
     .option('--force', 'skip clean-git check when writing')
     .option('--type-aware', 'enable TypeScript TypeChecker resolution')
+    .option('--include-config', 'also include config/runtime recipes (engines.node, .nvmrc, Dockerfile, CI)')
     .option('--config <file>', 'path to nexus.config.{json,mjs,cjs,js} or node-migration.config.*')
     .option('--json', 'output JSON report')
-    .action(async (projectDir: string, opts: { from?: string; to?: string; dryRun?: boolean; write?: boolean; force?: boolean; typeAware?: boolean; config?: string; json?: boolean }) => {
+    .action(async (projectDir: string, opts: { from?: string; to?: string; dryRun?: boolean; write?: boolean; force?: boolean; typeAware?: boolean; includeConfig?: boolean; config?: string; json?: boolean }) => {
       assertProjectDir(projectDir);
       const { loadProjectConfigAsync } = await import('../enterprise/project-config.js');
       const loaded = await loadProjectConfigAsync(projectDir, opts.config);
       const fromMajor = Number(opts.from ?? loaded.config.sourceMajor ?? 18);
       const toMajor = Number(opts.to ?? loaded.config.targetMajor ?? 24);
       const write = Boolean(opts.write) && !opts.dryRun;
-      const selected = selectRecipesForTransition(fromMajor, toMajor, { includeConfig: false }).map((r) => r.id);
+      const selected = selectRecipesForTransition(fromMajor, toMajor, { includeConfig: Boolean(opts.includeConfig) }).map((r) => r.id);
       const rep = await runRecipes(projectDir, selected, {
         write,
         force: Boolean(opts.force),
@@ -431,8 +432,9 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     });
 
   program.command('mcp').description('Start a local stdio JSON-RPC 2.0 MCP server exposing NEXUS read-only tools for AI coding agents.')
-    .action(async () => {
-      await startMcpServer();
+    .option('--root <dir>', 'workspace root directory to confine MCP projectDir arguments (defaults to NEXUS_MCP_ROOT or cwd)')
+    .action(async (opts: { root?: string }) => {
+      await startMcpServer({ allowedRoot: opts.root });
     });
 
   withAudit(program.command('study <evidenceRoot>').description('Count findings by rule, severity and confidence across the services in an evidence folder (from migrate-all or report --format jsonl). Reads no source code.'))
