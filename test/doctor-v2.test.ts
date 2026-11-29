@@ -42,8 +42,9 @@ const ok = (stdout = ''): RunResult => ({ status: 0, stdout, stderr: '' });
 const bad = (stderr = ''): RunResult => ({ status: 1, stdout: '', stderr });
 
 function fake(spec: FakeSpec = {}): Fake {
-  const files = spec.files ?? {};
-  const dirs = new Set(spec.dirs ?? []);
+  const norm = (s: string) => s.replace(/\\/g, '/');
+  const files = Object.fromEntries(Object.entries(spec.files ?? {}).map(([k, v]) => [norm(k), v]));
+  const dirs = new Set((spec.dirs ?? []).map(norm));
   const env = spec.env ?? {};
   const calls: string[] = [];
   return {
@@ -60,10 +61,10 @@ function fake(spec: FakeSpec = {}): Fake {
       const r = spec.run?.(cmd, args);
       return r === undefined ? bad() : r;
     },
-    exists: (p) => p in files || dirs.has(p),
-    isDir: (p) => dirs.has(p),
-    listDir: (p) => (dirs.has(p) ? Object.keys(files).filter((f) => f.startsWith(p + '/') || f.startsWith(p + '\\')).map((f) => f.slice(p.length + 1)) : null),
-    readText: (p) => files[p] ?? null,
+    exists: (p) => { const k = p.replace(/\\/g, '/'); return k in files || dirs.has(k); },
+    isDir: (p) => dirs.has(p.replace(/\\/g, '/')),
+    listDir: (p) => { const k = p.replace(/\\/g, '/'); return dirs.has(k) ? Object.keys(files).filter((f) => f.startsWith(k + '/')).map((f) => f.slice(k.length + 1)) : null; },
+    readText: (p) => files[p.replace(/\\/g, '/')] ?? null,
     fsFree: () => (spec.free === undefined ? 50 * 2 ** 30 : spec.free),
     renameProbe: () => (spec.rename === undefined ? { attempts: 40, failures: 0, codes: [] } : spec.rename),
     tmpdir: () => spec.tmp ?? '/tmp',

@@ -65,7 +65,7 @@ describe('audit log', () => {
     }
   });
 
-  it('NEGATIVE: an unwritable path exits 2 before the command runs', async () => {
+  it.skipIf(process.platform === 'win32')('NEGATIVE: an unwritable path exits 2 before the command runs', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'nx-ro-'));
     chmodSync(dir, 0o555);
     delete process.env.NEXUS_AUDIT_LOG;
