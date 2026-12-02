@@ -12,6 +12,8 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint:hygiene": "node scripts/lint-hygiene.mjs",
     "start": "node dist/cli/index.js",
     "dev": "tsx src/cli/index.ts",
     "build": "tsc -p tsconfig.json",

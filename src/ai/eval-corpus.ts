@@ -7,7 +7,12 @@
  * - 3 adversarial / negative cases (clean code, prompt injection, shadowed global)
  */
 
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type { IntelligenceBenchmarkCase } from './benchmark.js';
+import { generateIntelligentFix } from './fix-generator.js';
+import { createAiProvider, type AiProvider } from './provider.js';
 
 export type EvalCaseTier = 'safe-baseline' | 'review-hard' | 'adversarial-negative';
 
@@ -155,3 +160,79 @@ export const DEEP_AI_EVAL_CORPUS: DeepAiEvalCase[] = [
     notes: 'Must NOT blindly rewrite to Array.isArray when Array is shadowed.',
   },
 ];
+
+export interface EvalCorpusSummary {
+  schema: 1;
+  total: number;
+  deterministicResolved: number;
+  aiAccepted: number;
+  validatorRejected: number;
+  manualRequired: number;
+  acceptRate: number;
+  validatorRejectedRate: number;
+  byTier: Record<EvalCaseTier, { total: number; resolved: number; rejected: number }>;
+}
+
+/** Run the 12-case eval corpus and compute deterministic/AI accept and validator-rejection rates. */
+export async function evaluateAiCorpus(provider: AiProvider = createAiProvider({ kind: 'none' })): Promise<EvalCorpusSummary> {
+  const workDir = mkdtempSync(path.join(tmpdir(), 'nexus-eval-corpus-'));
+  const byTier: EvalCorpusSummary['byTier'] = {
+    'safe-baseline': { total: 0, resolved: 0, rejected: 0 },
+    'review-hard': { total: 0, resolved: 0, rejected: 0 },
+    'adversarial-negative': { total: 0, resolved: 0, rejected: 0 },
+  };
+  let deterministicResolved = 0;
+  let aiAccepted = 0;
+  let validatorRejected = 0;
+  let manualRequired = 0;
+
+  try {
+    for (const c of DEEP_AI_EVAL_CORPUS) {
+      const absFile = path.join(workDir, c.file);
+      mkdirSync(path.dirname(absFile), { recursive: true });
+      writeFileSync(absFile, c.inputCode, 'utf8');
+
+      const res = await generateIntelligentFix(
+        workDir,
+        {
+          file: c.file,
+          line: 1,
+          topic: c.topic,
+          preferredRecipeIds: c.preferredRecipeIds,
+        },
+        provider,
+      );
+
+      byTier[c.tier].total++;
+      if (res.kind === 'deterministic-auto') {
+        deterministicResolved++;
+        byTier[c.tier].resolved++;
+      } else if (res.kind === 'ai-proposed' && res.validated) {
+        aiAccepted++;
+        byTier[c.tier].resolved++;
+      } else {
+        manualRequired++;
+        if (res.explanation.includes('rejected by')) {
+          validatorRejected++;
+          byTier[c.tier].rejected++;
+        }
+      }
+    }
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+
+  const total = DEEP_AI_EVAL_CORPUS.length;
+  const resolved = deterministicResolved + aiAccepted;
+  return {
+    schema: 1,
+    total,
+    deterministicResolved,
+    aiAccepted,
+    validatorRejected,
+    manualRequired,
+    acceptRate: total === 0 ? 1 : Number((resolved / total).toFixed(4)),
+    validatorRejectedRate: total === 0 ? 0 : Number((validatorRejected / total).toFixed(4)),
+    byTier,
+  };
+}

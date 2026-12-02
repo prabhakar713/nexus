@@ -35,19 +35,24 @@ export interface Hop {
 
 export interface HopSources { rules?: RuleMeta[]; recipes?: Array<{ id: string; appliesTo: number; bankingSensitive?: boolean }> }
 
-/** The majors a hop can end at, starting from a major: every even major up to 22, then 24. */
-export function hopEnds(from: number): number[] {
+/** The majors a hop can end at, starting from a major: every even major up to targetMajor - 2, then targetMajor. */
+export function hopEnds(from: number, targetMajor: number = TARGET_MAJOR): number[] {
   const ends: number[] = [];
-  for (let m = from + 1; m <= 22; m++) if (m % 2 === 0) ends.push(m);
-  if (from < TARGET_MAJOR) ends.push(TARGET_MAJOR);
+  for (let m = from + 1; m <= targetMajor - 2; m++) if (m % 2 === 0) ends.push(m);
+  if (from < targetMajor) ends.push(targetMajor);
   return ends;
 }
 
-export function buildHops(from: number, mode: 'stepwise' | 'jump' = 'stepwise', sources: HopSources = {}): Hop[] {
-  if (!Number.isInteger(from) || from < 1 || from >= TARGET_MAJOR) throw new Error(`cannot build hops from Node ${from}`);
+export function buildHops(
+  from: number,
+  mode: 'stepwise' | 'jump' = 'stepwise',
+  sources: HopSources = {},
+  targetMajor: number = TARGET_MAJOR,
+): Hop[] {
+  if (!Number.isInteger(from) || from < 1 || from >= targetMajor) throw new Error(`cannot build hops from Node ${from}`);
   const rules = sources.rules ?? ALL_RULES;
   const recipes = sources.recipes ?? RECIPES;
-  const ends = mode === 'jump' ? [TARGET_MAJOR] : hopEnds(from);
+  const ends = mode === 'jump' ? [targetMajor] : hopEnds(from, targetMajor);
   const hops: Hop[] = [];
   let start = from;
   ends.forEach((to, i) => {

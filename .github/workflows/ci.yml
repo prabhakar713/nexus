@@ -8,7 +8,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: ['24']
+        node: ['22', '24', '26']
     runs-on: ${{ matrix.os }}
     steps:
       - name: Preserve LF line endings on Windows
@@ -21,5 +21,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm run typecheck
+      - run: npm run lint:hygiene
       - run: npm run verify:docs
+      - run: npm audit --audit-level=high --omit=dev
       - run: npm test

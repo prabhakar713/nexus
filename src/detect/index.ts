@@ -19,6 +19,10 @@ export interface DetectCache {
   get(fileKey: string, contentBytes: Buffer): SourceAnalysis | null;
   set(fileKey: string, contentBytes: Buffer, value: SourceAnalysis): void;
 }
+export type AstBatchRunner = (
+  items: Array<{ rel: string; text: string }>,
+  includeFingerprints: boolean,
+) => Promise<Array<{ rel: string; analysis?: SourceAnalysis; fingerprints?: Array<[string, string]>; error?: string }> | null>;
 export interface DetectReport {
   dir: string;
   filesScanned: number;
@@ -38,6 +42,8 @@ export interface DetectReport {
   complete: boolean;
   /** Per-file status: ok, skipped or error. Source files only. */
   files: FileStatus[];
+  /** Optional AST-scoped fingerprints keyed by `${ruleId}::${file}:${line}` when requested. */
+  fingerprints?: Record<string, string>;
 }
 
 export interface SourceAnalysis { findings: Finding[]; unproven: UnprovenSite[] }
@@ -214,17 +220,24 @@ export function detectInSourceFile(sf: SourceFile, file: string): Finding[] {
 
 const newProject = newAnalysisProject;
 
-export async function detectInDir(dir: string, opts: { cache?: DetectCache } = {}): Promise<DetectReport> {
+export async function detectInDir(
+  dir: string,
+  opts: { cache?: DetectCache; includeFingerprints?: boolean; batchRunner?: AstBatchRunner } = {},
+): Promise<DetectReport> {
   const root = path.resolve(dir);
   const files = await listSourceFiles(root);
   const unreadGenerated = await listUnreadGenerated(root);
   const configFiles = (await listMatching(root, [...CONFIG_GLOB, ...T38_CONFIG_GLOB], CONFIG_IGNORE)).filter((f) => !files.includes(f) || /ecosystem\.config\./.test(f));
-  const project = newProject();
   const findings: Finding[] = [];
   const unproven: UnprovenSite[] = [];
   const errors: DetectReport['errors'] = [];
   const skipped: SkippedFile[] = [];
   const statuses: FileStatus[] = [];
+  const fpRecord: Record<string, string> = {};
+
+  interface MissEntry { rel: string; text: string; bytes: Buffer }
+  const misses: MissEntry[] = [];
+
   for (const rel of files) {
     try {
       const read = readSourceFile(path.join(root, rel));
@@ -238,19 +251,64 @@ export async function detectInDir(dir: string, opts: { cache?: DetectCache } = {
         findings.push(...cached.findings);
         unproven.push(...cached.unproven);
         statuses.push({ file: rel, status: 'ok' });
+        if (opts.includeFingerprints && cached.findings.length > 0) {
+          const fpProj = newProject();
+          const sf = fpProj.createSourceFile('/' + rel.replace(/\\/g, '/'), read.text, { overwrite: true });
+          for (const [k, v] of fingerprintSourceFindings(sf, rel, cached.findings)) fpRecord[k] = v;
+          fpProj.removeSourceFile(sf);
+        }
         continue;
       }
-      const sf = project.createSourceFile('/' + rel.replace(/\\/g, '/'), read.text, { overwrite: true });
-      const a = analyseSourceFile(sf, rel);
-      opts.cache?.set(rel, read.bytes, a);
-      findings.push(...a.findings);
-      unproven.push(...a.unproven);
-      project.removeSourceFile(sf);
-      statuses.push({ file: rel, status: 'ok' });
+      misses.push({ rel, text: read.text, bytes: read.bytes });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       errors.push({ file: rel, message });
       statuses.push({ file: rel, status: 'error', reason: message });
+    }
+  }
+
+  const batchResults = opts.batchRunner ? await opts.batchRunner(misses, Boolean(opts.includeFingerprints)) : null;
+  if (batchResults) {
+    const missBytesByRel = new Map(misses.map((m) => [m.rel, m.bytes]));
+    const byRel = new Map(batchResults.map((r) => [r.rel, r]));
+    for (const m of misses) {
+      const r = byRel.get(m.rel);
+      if (!r || r.error || !r.analysis) {
+        const message = r?.error ?? 'Worker failed to return analysis';
+        errors.push({ file: m.rel, message });
+        statuses.push({ file: m.rel, status: 'error', reason: message });
+        continue;
+      }
+      opts.cache?.set(m.rel, missBytesByRel.get(m.rel)!, r.analysis);
+      findings.push(...r.analysis.findings);
+      unproven.push(...r.analysis.unproven);
+      if (r.fingerprints) {
+        for (const [k, v] of r.fingerprints) fpRecord[k] = v;
+      }
+      statuses.push({ file: m.rel, status: 'ok' });
+    }
+  } else {
+    const project = newProject();
+    for (const m of misses) {
+      try {
+        const sf = project.createSourceFile('/' + m.rel.replace(/\\/g, '/'), m.text, { overwrite: true });
+        try {
+          const a = analyseSourceFile(sf, m.rel);
+          opts.cache?.set(m.rel, m.bytes, a);
+          findings.push(...a.findings);
+          unproven.push(...a.unproven);
+          if (opts.includeFingerprints && a.findings.length > 0) {
+            for (const [k, v] of fingerprintSourceFindings(sf, m.rel, a.findings)) fpRecord[k] = v;
+          }
+          statuses.push({ file: m.rel, status: 'ok' });
+        } finally {
+          project.removeSourceFile(sf);
+        }
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        errors.push({ file: m.rel, message });
+        statuses.push({ file: m.rel, status: 'error', reason: message });
+      }
     }
   }
   // dist, build and coverage are not parsed. A source file there is still a file that was not read, so it cannot be CLEAN.
@@ -281,7 +339,21 @@ export async function detectInDir(dir: string, opts: { cache?: DetectCache } = {
   const resolvedFindings = findings.filter((f) => f.confidence !== 'UNPROVEN').length;
   const unprovenCount = unproven.length + findings.length - resolvedFindings;
   const { verdict, complete } = decideVerdict({ resolvedFindings, unproven: unprovenCount, skipped: skipped.length, errored: errors.length });
-  return { dir: root, filesScanned: files.length, configFilesScanned: configRead, findings, errors, skipped, countsBySeverity, unproven, coverage, verdict, complete, files: statuses };
+  return {
+    dir: root,
+    filesScanned: files.length,
+    configFilesScanned: configRead,
+    findings,
+    errors,
+    skipped,
+    countsBySeverity,
+    unproven,
+    coverage,
+    verdict,
+    complete,
+    files: statuses,
+    ...(opts.includeFingerprints ? { fingerprints: fpRecord } : {}),
+  };
 }
 
 export function detectInText(file: string, text: string): Finding[] {

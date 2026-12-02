@@ -31,3 +31,8 @@ jobs:
           name: nexus-release-artifacts
           path: release-artifacts/
           retention-days: 30
+      - name: Publish to npm with Provenance
+        if: vars.ENABLE_NPM_PUBLISH == 'true' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public --ignore-scripts

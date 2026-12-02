@@ -49,6 +49,9 @@ export function buildSbomResult(dir: string): SbomResult {
   }
   components.sort((a, b) => a.purl.localeCompare(b.purl));
   const properties = [{ name: 'nexus:disclaimer', value: DISCLAIMER }];
+  if (lock.lockfileName && lock.lockfileName !== 'package-lock.json') {
+    properties.push({ name: 'nexus:lockfile', value: lock.lockfileName });
+  }
   if (lock.partial) {
     properties.push({ name: 'nexus:lockfileVersion', value: String(lock.lockfileVersion) });
     properties.push({ name: 'nexus:partial', value: 'true' });

@@ -35,11 +35,8 @@ import { startMcpServer } from '../commands/mcp.js';
 import { writeCompareReport } from '../commands/report.js';
 import { generateMigrationPreview } from '../core/preview.js';
 import { auditBankingSecurity } from '../enterprise/banking-security.js';
-import { generateCiCdTemplate, type CiCdProvider } from '../enterprise/cicd.js';
-import { MultiAgentCoordinator } from '../ai/agents.js';
-import { createAiProvider, type AiProviderKind } from '../ai/provider.js';
-import { startNexusServer } from '../api/server.js';
-import { runRemoteWorkerOnce } from '../control-plane/worker-client.js';
+import type { CiCdProvider } from '../enterprise/cicd.js';
+import type { AiProviderKind } from '../ai/provider.js';
 import { makeCliContext } from './context.js';
 import { registerExplain } from './register-explain.js';
 import { registerInit } from './register-init.js';
@@ -117,6 +114,26 @@ function print(value: unknown): void {
 
 export async function main(argv: string[] = process.argv): Promise<void> {
   process.exitCode = 0;
+  if (argv.length <= 2) {
+    process.stdout.write(
+      [
+        `NEXUS Migration Platform v${NEXUS_VERSION}`,
+        'Guided Next Steps:',
+        '  1. nexus scan .                              Inspect Node pins, lockfiles, and frameworks',
+        '  2. nexus doctor .                            Verify Node, git, and AI CLI readiness',
+        '  3. nexus detect .                            Find breaking/deprecated Node APIs',
+        '  4. nexus report . --from 18 --to 24 --out ./out  Generate full HTML/SARIF/JSON reports',
+        '  5. nexus fix . --write                       Apply SAFE deterministic AST rewrites',
+        'Run `nexus --help` for all commands.',
+        '',
+      ].join('\n'),
+    );
+    return;
+  }
+  if (argv.length === 3 && (argv[2] === '--version' || argv[2] === '-V')) {
+    process.stdout.write(NEXUS_VERSION + '\n');
+    return;
+  }
   const started = Date.now();
   const auditFile = auditFrom(argv);
   const quiet = quietFrom(argv);
@@ -214,23 +231,24 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   withAudit(program.command('detect <projectDir>').description('Find uses of removed or deprecated Node.js APIs (read-only). Reports file and line only, never code.'))
     .option('--fail-on <severity>', 'exit with code 1 if any finding at or above this severity exists (must-fix, requires-testing, verify, recommended)')
     .option('--fail-on-inconclusive', 'exit with code 1 when the verdict is INCONCLUSIVE (a site could not be resolved, or a file was skipped)')
-    .option('--format <kind>', 'json (default), vscode, sarif, or pretty: human-readable file-by-file view with zero code snippets', 'json')
+    .option('--format <kind>', 'json (default when piped), vscode, sarif, or pretty (default on TTY)')
     .option('--type-aware', 'load tsconfig.json if available to refine type-dependent rules like NX-R011')
-    .action(async (projectDir: string, opts: { failOn?: string; failOnInconclusive?: boolean; format: string; typeAware?: boolean }) => {
+    .action(async (projectDir: string, opts: { failOn?: string; failOnInconclusive?: boolean; format?: string; typeAware?: boolean }) => {
       assertProjectDir(projectDir);
-      if (opts.format !== 'json' && opts.format !== 'vscode' && opts.format !== 'sarif' && opts.format !== 'pretty') throw new Error('--format must be json, vscode, sarif or pretty');
+      const format = opts.format ?? (process.stdout.isTTY ? 'pretty' : 'json');
+      if (format !== 'json' && format !== 'vscode' && format !== 'sarif' && format !== 'pretty') throw new Error('--format must be json, vscode, sarif or pretty');
       const rawReport = await detectInDir(projectDir);
       assertDetectReadSomething(rawReport);
       const report = opts.typeAware ? applyTypeAwarePass(projectDir, rawReport) : rawReport;
       summary.filesScanned = report.filesScanned;
       summary.findingsBySeverity = report.countsBySeverity;
-      if (opts.format === 'vscode') {
+      if (format === 'vscode') {
         const v = detectToVscode(report, { projectDir: path.resolve(projectDir) });
         for (const l of v.lines) console.log(redactSecrets(l));
         for (const w of v.warnings) note(w);
-      } else if (opts.format === 'sarif') {
+      } else if (format === 'sarif') {
         process.stdout.write(renderSarif(report));
-      } else if (opts.format === 'pretty') {
+      } else if (format === 'pretty') {
         process.stdout.write(redactSecrets(renderDetectPretty(report)));
       } else print(report);
       if (report.errors.length > 0) process.exitCode = 2;
@@ -599,11 +617,12 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   withAudit(program.command('cicd <provider>').description('Generate CI/CD pipeline templates (github-actions, jenkins, gitlab-ci, azure-devops, bitbucket-pipelines, generic).'))
     .option('--to <major>', 'target Node.js major', String(TARGET_MAJOR))
     .option('--out <file>', 'write template to file instead of stdout')
-    .action((provider: string, opts: { to: string; out?: string }) => {
+    .action(async (provider: string, opts: { to: string; out?: string }) => {
       const validProviders: CiCdProvider[] = ['github-actions', 'jenkins', 'gitlab-ci', 'azure-devops', 'bitbucket-pipelines', 'generic'];
       if (!validProviders.includes(provider as CiCdProvider)) {
         throw new Error(`Unsupported CI/CD provider "${provider}". Expected one of: ${validProviders.join(', ')}`);
       }
+      const { generateCiCdTemplate } = await import('../enterprise/cicd.js');
       const template = generateCiCdTemplate(provider as CiCdProvider, Number(opts.to));
       if (opts.out) {
         writeFileSync(path.resolve(opts.out), template, 'utf8');
@@ -622,6 +641,10 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--auth-env <var>', 'environment variable holding the AI API key')
     .action(async (projectDir: string, opts: { from: string; to: string; aiProvider: string; model?: string; endpoint?: string; authEnv?: string }) => {
       assertProjectDir(projectDir);
+      const [{ createAiProvider }, { MultiAgentCoordinator }] = await Promise.all([
+        import('../ai/provider.js'),
+        import('../ai/agents.js'),
+      ]);
       const provider = createAiProvider({
         kind: opts.aiProvider as AiProviderKind,
         ...(opts.model ? { model: opts.model } : {}),
@@ -644,6 +667,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--campaign-root <dir>', 'control-plane root directory for migration campaigns')
     .option('--rate-limit <n>', 'per-IP HTTP requests per minute limit', '120')
     .action(async (opts: { port: string; host: string; authEnv?: string; stateDir?: string; campaignRoot?: string; rateLimit?: string }) => {
+      const { startNexusServer } = await import('../api/server.js');
       const authSecret = opts.authEnv ? process.env[opts.authEnv] : undefined;
       const campaignRoot = opts.campaignRoot ?? opts.stateDir;
       const rateLimitPerMin = opts.rateLimit ? Number(opts.rateLimit) : undefined;
@@ -671,9 +695,28 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--id <workerId>', 'unique worker identifier', `worker-${process.pid}`)
     .option('--token-env <var>', 'environment variable holding the Bearer token')
     .option('--write', 'apply SAFE writes on leased jobs (default: read-only detect)')
+    .option('--loop', 'continuously poll for jobs until SIGINT/SIGTERM')
+    .option('--poll-ms <ms>', 'idle poll interval in milliseconds for --loop', '2000')
     .option('--once', 'process at most one leased job and exit', true)
-    .action(async (opts: { server: string; id: string; tokenEnv?: string; write?: boolean; once?: boolean }) => {
+    .action(async (opts: { server: string; id: string; tokenEnv?: string; write?: boolean; loop?: boolean; pollMs?: string; once?: boolean }) => {
+      const { runRemoteWorkerOnce, runRemoteWorkerLoop } = await import('../control-plane/worker-client.js');
       const token = opts.tokenEnv ? process.env[opts.tokenEnv] : undefined;
+      if (opts.loop) {
+        const ac = new AbortController();
+        const stop = () => ac.abort();
+        process.once('SIGINT', stop);
+        process.once('SIGTERM', stop);
+        const results = await runRemoteWorkerLoop({
+          serverUrl: opts.server,
+          workerId: opts.id,
+          token,
+          write: Boolean(opts.write),
+          pollIntervalMs: Number(opts.pollMs ?? 2000),
+          signal: ac.signal,
+        });
+        print({ mode: 'loop', runs: results.length, completed: results.filter((r) => r.status === 'completed').length, failed: results.filter((r) => r.status === 'failed').length });
+        return;
+      }
       const res = await runRemoteWorkerOnce({
         serverUrl: opts.server,
         workerId: opts.id,
@@ -682,6 +725,92 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       });
       print(res);
       if (res.status === 'failed') process.exitCode = 1;
+    });
+
+  withAudit(program.command('visualize <kind> <projectDir>').description('Export deterministic diagrams (module-graph, deps-graph, hops, findings) as Mermaid, DOT, SVG, or JSON.'))
+    .option('--format <fmt>', 'mermaid (default), dot, svg, or json', 'mermaid')
+    .option('--from <major>', 'source Node major for hops diagram', '18')
+    .option('--to <major>', 'target Node major for hops diagram', String(TARGET_MAJOR))
+    .option('--out <file>', 'write rendered diagram to file instead of stdout')
+    .action(async (kind: string, projectDir: string, opts: { format: string; from: string; to: string; out?: string }) => {
+      assertProjectDir(projectDir);
+      if (opts.format !== 'mermaid' && opts.format !== 'dot' && opts.format !== 'svg' && opts.format !== 'json') {
+        throw new Error('--format must be one of: mermaid, dot, svg, json');
+      }
+      const [
+        { moduleGraphToDiagram, dependencyGraphToDiagram, hopsToDiagram, findingsHeatmapToDiagram },
+        { renderMermaid, renderDot, renderSvg },
+        { writeOutputAtomic },
+      ] = await Promise.all([
+        import('../visuals/generators.js'),
+        import('../visuals/render.js'),
+        import('../core/safe-write.js'),
+      ]);
+
+      let model;
+      if (kind === 'module-graph') {
+        const { buildModuleSymbolGraph } = await import('../intelligence/module-graph.js');
+        model = moduleGraphToDiagram(await buildModuleSymbolGraph(path.resolve(projectDir)));
+      } else if (kind === 'deps-graph') {
+        const { buildDependencyGraph } = await import('../deps/graph.js');
+        model = dependencyGraphToDiagram(buildDependencyGraph(path.resolve(projectDir)));
+      } else if (kind === 'hops') {
+        const { buildHops } = await import('../upgrade/hops.js');
+        model = hopsToDiagram(buildHops(Number(opts.from), 'stepwise', {}, Number(opts.to)));
+      } else if (kind === 'findings') {
+        model = findingsHeatmapToDiagram(await detectInDir(projectDir));
+      } else {
+        throw new Error(`Unsupported diagram kind "${kind}". Expected: module-graph, deps-graph, hops, findings`);
+      }
+
+      const rendered = opts.format === 'json'
+        ? JSON.stringify(model, null, 2) + '\n'
+        : opts.format === 'dot'
+          ? renderDot(model)
+          : opts.format === 'svg'
+            ? renderSvg(model)
+            : renderMermaid(model);
+
+      if (opts.out) {
+        writeOutputAtomic(path.resolve(opts.out), rendered);
+        print({ kind, format: opts.format, writtenTo: path.resolve(opts.out), nodes: model.nodes.length, edges: model.edges.length });
+      } else {
+        process.stdout.write(rendered);
+      }
+    });
+
+  withAudit(program.command('evidence-pack <projectDir>').description('Generate a signed offline auditor evidence pack (report, SBOM, module graph, SHA-256 manifest).'))
+    .requiredOption('--out <dir>', 'output directory outside the scanned project')
+    .option('--from <major>', 'source Node.js major', '18')
+    .option('--to <major>', 'target Node.js major', String(TARGET_MAJOR))
+    .option('--sign-env <var>', 'environment variable holding optional HMAC-SHA256 signing secret')
+    .action(async (projectDir: string, opts: { out: string; from: string; to: string; signEnv?: string }) => {
+      assertProjectDir(projectDir);
+      const { createEvidencePack } = await import('../enterprise/evidence-pack.js');
+      const signingSecret = opts.signEnv ? process.env[opts.signEnv] : undefined;
+      const res = await createEvidencePack(projectDir, opts.out, {
+        from: Number(opts.from),
+        to: Number(opts.to),
+        ...(signingSecret ? { signingSecret } : {}),
+      });
+      print({ outDir: res.outDir, manifestPath: res.manifestPath, files: res.manifest.files.length, signed: Boolean(res.manifest.hmacSha256) });
+    });
+
+  withAudit(program.command('rules-json').description('Export machine-readable NEXUS rule provenance (IDs, severity, Node major, source, limitations).'))
+    .option('--out <file>', 'write JSON to file instead of stdout')
+    .action(async (opts: { out?: string }) => {
+      const [{ ALL_RULES }, { writeOutputAtomic }] = await Promise.all([
+        import('../detect/rules.js'),
+        import('../core/safe-write.js'),
+      ]);
+      const payload = { schema: 1, nexusVersion: NEXUS_VERSION, count: ALL_RULES.length, rules: ALL_RULES };
+      const json = JSON.stringify(payload, null, 2) + '\n';
+      if (opts.out) {
+        writeOutputAtomic(path.resolve(opts.out), json);
+        print({ writtenTo: path.resolve(opts.out), count: ALL_RULES.length });
+      } else {
+        process.stdout.write(json);
+      }
     });
 
   program.command('completion <shell>').description('Print shell completion script for bash or zsh.')

@@ -93,3 +93,29 @@ export async function runRemoteWorkerOnce(opts: RemoteWorkerOptions): Promise<Re
     return { registered: true, leasedJobId: job.id, status: 'failed', error: msg };
   }
 }
+
+export interface RemoteWorkerLoopOptions extends RemoteWorkerOptions {
+  pollIntervalMs?: number;
+  maxIterations?: number;
+  signal?: AbortSignal;
+}
+
+export async function runRemoteWorkerLoop(opts: RemoteWorkerLoopOptions): Promise<RemoteWorkerRunResult[]> {
+  const pollMs = Math.max(10, opts.pollIntervalMs ?? 2000);
+  const maxIter = opts.maxIterations ?? Infinity;
+  const results: RemoteWorkerRunResult[] = [];
+
+  for (let i = 0; i < maxIter; i++) {
+    if (opts.signal?.aborted) break;
+    const res = await runRemoteWorkerOnce(opts);
+    results.push(res);
+    if (opts.signal?.aborted || i + 1 >= maxIter) break;
+    if (res.status === 'idle') {
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, pollMs);
+        opts.signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+      });
+    }
+  }
+  return results;
+}

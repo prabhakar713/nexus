@@ -50,26 +50,12 @@ export async function buildReport(projectDir: string, from: number, to: number):
   const root = path.resolve(projectDir);
   const kb = loadKnowledgeBase();
   const scan = await scanProject(root);
-  const detect = await detectInDir(root);
+  const detect = await detectInDir(root, { includeFingerprints: true });
   const plan = planMigration(from, to, kb);
   const sorted = [...detect.findings].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.ruleId.localeCompare(b.ruleId));
-  const fpByKey = new Map<string, string>();
-  const uniqueFiles = [...new Set(sorted.map((f) => f.file))];
-  const fpProject = newAnalysisProject();
-  for (const rel of uniqueFiles) {
-    try {
-      const read = readSourceFile(path.join(root, rel));
-      if (read.status !== 'ok') continue;
-      const sf = fpProject.createSourceFile('/' + rel.replace(/\\/g, '/'), read.text, { overwrite: true });
-      for (const [k, v] of fingerprintSourceFindings(sf, rel, sorted)) fpByKey.set(k, v);
-      fpProject.removeSourceFile(sf);
-    } catch {
-      // Non-source or unreadable file; skip fingerprint
-    }
-  }
   const register: RegisterItem[] = sorted.map((f, i) => {
     const location = `${f.file}:${f.line}`;
-    const fp = fpByKey.get(`${f.ruleId}::${location}`);
+    const fp = detect.fingerprints?.[`${f.ruleId}::${location}`];
     return {
       id: `MIG-${String(i + 1).padStart(3, '0')}`,
       kbId: kbForRule(f.ruleId, kb.entries),

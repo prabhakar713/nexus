@@ -323,6 +323,16 @@ export function systemChecks(c: Ctx, project: string | undefined): { checks: Doc
     }
     add(mk('console', 'system', 'ok', null, `terminal: ${tty ? 'yes' : 'no'}; colour ${colour}${p.env('WT_SESSION') ? '; Windows Terminal' : ''}${page}`));
   }
+
+  // ai-cli (optional; never blocks deterministic offline scans)
+  if (!c.noProbes) {
+    const r = runProbe(c, 'claude', ['--version']);
+    if (r && r.status === 0) {
+      add(mk('ai-cli', 'system', 'ok', null, `claude CLI available (${r.stdout.trim() || 'ok'})`));
+    } else {
+      add(mk('ai-cli', 'system', 'warn', null, 'claude CLI not found on PATH (optional for AI hand-off)', 'Install Claude Code CLI or set nexus.aiTarget to "chat" in VS Code'));
+    }
+  }
   return { checks: out, state };
 }
 

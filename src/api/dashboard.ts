@@ -478,7 +478,7 @@ export function renderDashboardHtml(): string {
         ['Healthy Workers', u.healthyWorkers ?? 0],
       ]);
       if (workers.length === 0) body.appendChild(el('div', { className: 'empty' }, 'No workers currently registered.'));
-      else body.appendChild(renderTable(['Worker ID', 'Status', 'Capabilities', 'Active / Max'], workers.map((w) => [w.workerId, w.status, (w.capabilities || []).join(', '), (w.activeJobs || 0) + ' / ' + (w.maxConcurrent || 0)])));
+      else body.appendChild(renderTable(['Worker ID', 'Status', 'Capabilities', 'Active / Max'], workers.map((w) => [w.workerId, w.status, (w.capabilities || []).join(', '), (Array.isArray(w.activeJobIds) ? w.activeJobIds.length : (w.activeJobs || 0)) + ' / ' + (w.maxConcurrency ?? w.maxConcurrent ?? 0)])));
       return;
     }
 

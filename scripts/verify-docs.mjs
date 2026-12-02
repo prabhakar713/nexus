@@ -110,4 +110,24 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
+// Verify all 24 editable Mermaid diagrams in docs/architecture/diagrams/
+const diagDir = path.join(ROOT, 'docs/architecture/diagrams');
+if (existsSync(diagDir)) {
+  const validHeaders = /^(flowchart|graph|sequenceDiagram|stateDiagram-v2|stateDiagram|classDiagram|erDiagram)\b/;
+  const mmdFiles = readdirSync(diagDir).filter((f) => f.endsWith('.mmd')).sort();
+  if (mmdFiles.length < 24) {
+    errors.push(`Expected at least 24 Mermaid diagrams in docs/architecture/diagrams/, found ${mmdFiles.length}`);
+  }
+  for (const mmd of mmdFiles) {
+    const firstLine = readFileSync(path.join(diagDir, mmd), 'utf8').trim().split(/\r?\n/)[0] ?? '';
+    if (!validHeaders.test(firstLine)) {
+      errors.push(`docs/architecture/diagrams/${mmd}: invalid Mermaid header "${firstLine}"`);
+    }
+  }
+  if (errors.length > 0) {
+    console.error('DOCS VERIFICATION FAILED:\n' + errors.map((e) => `  - ${e}`).join('\n'));
+    process.exit(1);
+  }
+}
+
 console.log(`DOCS VERIFICATION PASSED (${mdFiles.length} Markdown files checked, 0 broken links).`);
