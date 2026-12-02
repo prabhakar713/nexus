@@ -197,6 +197,9 @@ export function redactSecrets(text: string): string {
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/g, '[redacted]')
     .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}/g, '[redacted]')
     .replace(/:\/\/[^/\s:@]+:[^/\s@]+@/g, '://[redacted]@')
+    .replace(/AccountKey=[^;\s"']+/gi, 'AccountKey=[redacted]')
+    .replace(/\b(sk-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,})\b/g, '[redacted]')
+    .replace(/\b(password|secret|token|apiKey|api_key)\s*[:=]\s*["'][^"'\r\n]{4,}["']/gi, '$1=[redacted]')
     .replace(/-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----/g, '[redacted]');
   out = out.replace(/\b\d{13,19}\b/g, (m) => (/^[3-6]/.test(m) && luhn(m) ? '[redacted]' : m));
   return out;

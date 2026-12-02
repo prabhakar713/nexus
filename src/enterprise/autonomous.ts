@@ -17,6 +17,7 @@ import { buildMigrationExecutionPlan, type MigrationExecutionPlan } from '../int
 import { auditBankingSecurity, type BankingSecurityAuditReport } from './banking-security.js';
 import { classifyEnterpriseChangeRisk, type EnterpriseRiskClassification } from './risk-gates.js';
 import { orchestrateMigration, type OrchestrationReport } from '../core/orchestrator.js';
+import { resolveSpawn } from '../core/spawn.js';
 import { runValidationPipeline, type MigrationValidationPipelineReport } from '../healing/validation-pipeline.js';
 import {
   abortAndRollbackTransaction,
@@ -280,11 +281,14 @@ export class AutonomousMigrationOrchestrator {
       manifestPath = committed.manifestPath;
 
       if (auth.authorizeInstall && decision.plan.dependencyUpgrades.length > 0) {
-        const inst = spawnSync('npm', ['install', '--ignore-scripts'], {
+        const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+        const spec = resolveSpawn(npmBin, ['install', '--ignore-scripts']);
+        const inst = spawnSync(spec.command, spec.args, {
           cwd: decision.dir,
           encoding: 'utf8',
           timeout: 60_000,
           shell: false,
+          windowsVerbatimArguments: spec.windowsVerbatimArguments,
         });
         if (inst.status !== 0) {
           throw new Error(`Dependency install failed (exit ${inst.status})`);

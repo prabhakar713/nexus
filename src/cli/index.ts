@@ -655,7 +655,15 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         ...(rateLimitPerMin && Number.isFinite(rateLimitPerMin) ? { rateLimitPerMin } : {}),
         ...(authSecret ? { authSecret } : {}),
       });
-      print({ status: 'listening', url: handle.url, port: handle.port, authRequired: Boolean(authSecret), stateDir: opts.stateDir, campaignRoot });
+      print({
+        status: 'listening',
+        url: handle.url,
+        port: handle.port,
+        authRequired: handle.authRequired,
+        ...(handle.authToken ? { authToken: handle.authToken } : {}),
+        stateDir: opts.stateDir,
+        campaignRoot,
+      });
     });
 
   program.command('worker').description('Run a remote NEXUS worker against a Control-Plane server (`nexus serve`).')

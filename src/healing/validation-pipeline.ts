@@ -19,6 +19,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { listSourceFiles, readSourceFile } from '../core/files.js';
+import { resolveSpawn } from '../core/spawn.js';
 import { syntaxDiagnostics } from '../core/edit.js';
 import { buildDependencyGraph } from '../deps/graph.js';
 import { detectFrameworksAndTooling } from '../deps/frameworks.js';
@@ -94,11 +95,14 @@ function hasScript(pkgJson: Record<string, unknown>, name: string): boolean {
 }
 
 function runNpmScript(dir: string, script: string): { ok: boolean; detail: string } {
-  const r = spawnSync('npm', ['run', script], {
+  const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const spec = resolveSpawn(npmBin, ['run', script]);
+  const r = spawnSync(spec.command, spec.args, {
     cwd: dir,
     encoding: 'utf8',
     timeout: 60_000,
     shell: false,
+    windowsVerbatimArguments: spec.windowsVerbatimArguments,
   });
   return {
     ok: r.status === 0,
@@ -152,16 +156,33 @@ export async function runValidationPipeline(
     detail: syntaxPassed ? `${sourceFiles.length} source file(s) parsed cleanly` : `${syntaxErrors.length} syntax error(s): ${syntaxErrors[0]}`,
   });
 
-  // 2. TypeScript typecheck (when tsconfig.json exists and executeScripts=true)
+  // 2. TypeScript typecheck (when tsconfig.json exists and executeScripts=true) — fail-closed local tsc only, never npx
   let typeCheckPassed = true;
   if (existsSync(path.join(absDir, 'tsconfig.json')) && executeScripts) {
-    const tsc = spawnSync('npx', ['tsc', '--noEmit'], { cwd: absDir, encoding: 'utf8', timeout: 60_000, shell: false });
-    typeCheckPassed = tsc.status === 0;
-    stages.push({
-      stage: 'typecheck',
-      status: typeCheckPassed ? 'passed' : 'failed',
-      detail: typeCheckPassed ? 'tsc --noEmit passed' : `tsc --noEmit failed (exit ${tsc.status})`,
-    });
+    const localTsc = path.join(absDir, 'node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
+    if (!existsSync(localTsc)) {
+      typeCheckPassed = false;
+      stages.push({
+        stage: 'typecheck',
+        status: 'failed',
+        detail: `Local tsc not found at ${localTsc} (refusing npx network fallback)`,
+      });
+    } else {
+      const spec = resolveSpawn(localTsc, ['--noEmit']);
+      const tsc = spawnSync(spec.command, spec.args, {
+        cwd: absDir,
+        encoding: 'utf8',
+        timeout: 60_000,
+        shell: false,
+        windowsVerbatimArguments: spec.windowsVerbatimArguments,
+      });
+      typeCheckPassed = tsc.status === 0;
+      stages.push({
+        stage: 'typecheck',
+        status: typeCheckPassed ? 'passed' : 'failed',
+        detail: typeCheckPassed ? 'tsc --noEmit passed' : `tsc --noEmit failed (exit ${tsc.status})`,
+      });
+    }
   } else {
     stages.push({
       stage: 'typecheck',

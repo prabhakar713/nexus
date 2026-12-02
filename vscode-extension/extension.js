@@ -86,8 +86,8 @@ function findOnPath(names) {
   return null;
 }
 
-function resolveCliPath(rootDir) {
-  // 1. Explicit VS Code User/Workspace setting
+function resolveCliPath(_rootDir) {
+  // 1. Explicit machine-scoped VS Code setting
   const cfg = vscode.workspace.getConfiguration('nexus').get('cliPath');
   if (cfg && existsSync(cfg)) return { kind: 'js', path: cfg };
 
@@ -96,38 +96,20 @@ function resolveCliPath(rootDir) {
     return { kind: 'js', path: process.env.NEXUS_CLI_PATH };
   }
 
-  // 3. Local workspace / node_modules candidates first, then bundled inside extension (.vsix standalone)
-  const roots = [rootDir, ...(vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath)].filter(Boolean);
-  const candidates = [];
-  for (const r of roots) {
-    candidates.push(
-      path.join(r, 'dist', 'cli', 'index.js'),
-      path.join(r, 'nexus', 'dist', 'cli', 'index.js'),
-      path.join(r, 'node_modules', 'enbd-nexus', 'dist', 'cli', 'index.js'),
-      path.join(r, 'node_modules', 'nexus', 'dist', 'cli', 'index.js'),
-      path.resolve(r, '..', 'nexus', 'dist', 'cli', 'index.js'),
-      path.resolve(r, '..', '..', 'nexus', 'dist', 'cli', 'index.js'),
-    );
-  }
-  candidates.push(
-    path.resolve(__dirname, '..', 'dist', 'cli', 'index.js'),
-    path.resolve(__dirname, 'dist', 'cli', 'index.js'),
+  // 3. Bundled CLI inside the extension only (never execute workspace-supplied dist/cli/index.js)
+  const bundledCandidates = [
     path.resolve(__dirname, 'bundled', 'dist', 'cli', 'index.js'),
-  );
-  for (const c of candidates) {
+    path.resolve(__dirname, 'dist', 'cli', 'index.js'),
+    path.resolve(__dirname, '..', 'dist', 'cli', 'index.js'),
+  ];
+  for (const c of bundledCandidates) {
     if (existsSync(c)) return { kind: 'js', path: c };
   }
 
-  // 4. Local or global `nexus` / `enbd-nexus` binary on PATH
+  // 4. Global `nexus` / `enbd-nexus` binary on PATH (never workspace node_modules/.bin)
   const binNames = process.platform === 'win32'
     ? ['nexus.cmd', 'nexus.exe', 'nexus', 'enbd-nexus.cmd', 'enbd-nexus.exe', 'enbd-nexus']
     : ['nexus', 'enbd-nexus'];
-  for (const r of roots) {
-    for (const name of binNames) {
-      const localBin = path.join(r, 'node_modules', '.bin', name);
-      if (existsSync(localBin)) return { kind: 'bin', path: localBin };
-    }
-  }
   const globalBin = findOnPath(binNames) || ['/opt/homebrew/bin/nexus', '/usr/local/bin/nexus'].find((p) => existsSync(p));
   if (globalBin) return { kind: 'bin', path: globalBin };
 
@@ -291,11 +273,12 @@ function runNexus(rootDir, args, log) {
   if (!cli) {
     return Promise.reject(new Error('NEXUS CLI not found. Set nexus.cliPath in VS Code Settings, set NEXUS_CLI_PATH, or install nexus globally.'));
   }
-  const cmd = cli.kind === 'bin' ? cli.path : resolveNodeBin(rootDir);
-  const cmdArgs = cli.kind === 'bin' ? args : [cli.path, ...args];
+  const isWinCmd = cli.kind === 'bin' && process.platform === 'win32' && /\.(cmd|bat)$/i.test(cli.path);
+  const cmd = isWinCmd ? (process.env.COMSPEC || 'cmd.exe') : (cli.kind === 'bin' ? cli.path : resolveNodeBin(rootDir));
+  const cmdArgs = isWinCmd ? ['/d', '/s', '/c', cli.path, ...args] : (cli.kind === 'bin' ? args : [cli.path, ...args]);
   if (log) log.appendLine(`Running: ${cmd} ${cmdArgs.join(' ')}`);
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, cmdArgs, { shell: cli.kind === 'bin' && process.platform === 'win32' });
+    const child = spawn(cmd, cmdArgs, { shell: false });
     const outChunks = [];
     const errChunks = [];
     child.stdout.on('data', (c) => outChunks.push(c));
@@ -600,7 +583,7 @@ function activate(context) {
     })
   );
 
-  // Cmd+. Quick Fixes (Auto + AI Agent handoff)
+  // Cmd+. Quick Fixes routed through the NEXUS safety engine (never bypass confidence tiers with regex)
   context.subscriptions.push(
     vscode.languages.registerCodeActionsProvider({ scheme: 'file' }, {
       provideCodeActions(document, range) {
@@ -608,80 +591,17 @@ function activate(context) {
           .filter((f) => f.line - 1 >= range.start.line && f.line - 1 <= range.end.line);
         if (items.length === 0) return [];
         const actions = [];
-        const lineText = document.lineAt(range.start.line).text;
 
         for (const f of items) {
-          if (f.ruleId === 'NX-R012') {
-            const m = /new\s+Buffer\(([^)]+)\)/.exec(lineText);
-            if (m) {
-              const arg = m[1].trim();
-              const isNum = /^\d+$/.test(arg);
-              const replacement = isNum ? `Buffer.alloc(${arg})` : `Buffer.from(${arg})`;
-              const act = new vscode.CodeAction(`NEXUS Auto: Replace with ${replacement}`, vscode.CodeActionKind.QuickFix);
-              act.edit = new vscode.WorkspaceEdit();
-              act.edit.replace(document.uri, new vscode.Range(range.start.line, m.index, range.start.line, m.index + m[0].length), replacement);
-              act.isPreferred = true;
-              actions.push(act);
-            }
-          }
-          if (f.ruleId === 'NX-R016') {
-            const m = /util\.isError\(([^)]+)\)/.exec(lineText);
-            if (m) {
-              const replacement = `(${m[1].trim()} instanceof Error)`;
-              const act = new vscode.CodeAction(`NEXUS Auto: Replace with ${replacement}`, vscode.CodeActionKind.QuickFix);
-              act.edit = new vscode.WorkspaceEdit();
-              act.edit.replace(document.uri, new vscode.Range(range.start.line, m.index, range.start.line, m.index + m[0].length), replacement);
-              actions.push(act);
-            }
-          }
-          if (f.ruleId === 'NX-R014') {
-            const m = /fs\.(rmdirSync|rmdir)\(([^)]+)\)/.exec(lineText);
-            if (m) {
-              const targetFn = m[1] === 'rmdirSync' ? 'fs.rmSync' : 'fs.rm';
-              const replacement = `${targetFn}(${m[2].replace(/recursive\s*:\s*true/, 'recursive: true, force: true')})`;
-              const act = new vscode.CodeAction(`NEXUS Auto: Replace with ${targetFn} ({ recursive: true, force: true })`, vscode.CodeActionKind.QuickFix);
-              act.edit = new vscode.WorkspaceEdit();
-              act.edit.replace(document.uri, new vscode.Range(range.start.line, m.index, range.start.line, m.index + m[0].length), replacement);
-              actions.push(act);
-            }
-          }
-          if (f.ruleId === 'NX-R060') {
-            const m = /fs\.exists\(([^,]+),\s*([^)]+)\)/.exec(lineText);
-            if (m) {
-              const replacement = `fs.access(${m[1].trim()}, (err) => (${m[2].trim()})(!err))`;
-              const act = new vscode.CodeAction('NEXUS Auto: Replace fs.exists with fs.access', vscode.CodeActionKind.QuickFix);
-              act.edit = new vscode.WorkspaceEdit();
-              act.edit.replace(document.uri, new vscode.Range(range.start.line, m.index, range.start.line, m.index + m[0].length), replacement);
-              actions.push(act);
-            }
-          }
-          if (f.ruleId === 'NX-R019') {
-            const m = /(\w+)\.bytesRead\b/.exec(lineText);
-            if (m) {
-              const replacement = `${m[1]}.bytesWritten`;
-              const act = new vscode.CodeAction(`NEXUS Auto: Replace with ${replacement}`, vscode.CodeActionKind.QuickFix);
-              act.edit = new vscode.WorkspaceEdit();
-              act.edit.replace(document.uri, new vscode.Range(range.start.line, m.index, range.start.line, m.index + m[0].length), replacement);
-              actions.push(act);
-            }
-          }
-          if (f.ruleId === 'NX-R062') {
-            const neg = /!module\.parent\b/.exec(lineText);
-            const pos = !neg && /\bmodule\.parent\b/.exec(lineText);
-            const m = neg || pos;
-            if (m) {
-              const replacement = neg ? 'require.main === module' : 'require.main !== module';
-              const act = new vscode.CodeAction(`NEXUS Auto: Replace with ${replacement}`, vscode.CodeActionKind.QuickFix);
-              act.edit = new vscode.WorkspaceEdit();
-              act.edit.replace(document.uri, new vscode.Range(range.start.line, m.index, range.start.line, m.index + m[0].length), replacement);
-              act.isPreferred = true;
-              actions.push(act);
-            }
-          }
-          if (isAutoFixable(f) && actions.length === 0) {
+          if (isAutoFixable(f) && f.confidence === 'SAFE') {
             const runAct = new vscode.CodeAction(`NEXUS Auto: Apply SAFE Rewrites (${f.ruleId})`, vscode.CodeActionKind.QuickFix);
             runAct.command = { command: 'nexus.applySafe', title: 'Apply SAFE Rewrites' };
+            runAct.isPreferred = true;
             actions.push(runAct);
+          } else if (isAutoFixable(f)) {
+            const proposeAct = new vscode.CodeAction(`NEXUS Propose: Review & Preview ${f.ruleId} (${f.confidence})`, vscode.CodeActionKind.QuickFix);
+            proposeAct.command = { command: 'nexus.previewDryRun', title: 'Preview NEXUS Rewrite' };
+            actions.push(proposeAct);
           }
           const agentAct = new vscode.CodeAction(`NEXUS Agent: Ask AI to fix ${f.ruleId} (${ruleLabel(f.ruleId)})`, vscode.CodeActionKind.QuickFix);
           agentAct.command = {
@@ -927,13 +847,16 @@ function activate(context) {
         }
       }
       if ((aiTarget === 'claude-cli' || aiTarget === 'both') && typeof vscode.window.createTerminal === 'function') {
-        const oneLinePrompt = prompt.replace(/[\r\n\0]+/g, ' ').trim();
-        const quotedPrompt = process.platform === 'win32'
-          ? `"${oneLinePrompt.replace(/"/g, '\\"')}"`
-          : `'${oneLinePrompt.replace(/'/g, "'\\''")}'`;
+        const os = require('node:os');
+        const { writeFileSync } = require('node:fs');
+        const promptFile = path.join(os.tmpdir(), `nexus-agent-prompt-${Date.now()}.txt`);
+        writeFileSync(promptFile, prompt, 'utf8');
         const term = vscode.window.createTerminal({ name: `NEXUS + Claude (${path.basename(root)})`, cwd: root });
         term.show();
-        term.sendText(`claude ${quotedPrompt}`);
+        const cmdText = process.platform === 'win32'
+          ? `type "${promptFile}" | claude -p -`
+          : `claude -p - < '${promptFile.replace(/'/g, "'\\''")}'`;
+        term.sendText(cmdText);
       }
       vscode.window.showInformationMessage(`NEXUS Agent prompt ready (${aiTarget}) for ${targetFile}:${line}`);
     })
@@ -953,7 +876,9 @@ function activate(context) {
     );
   }
 
-  void refreshDetect();
+  if (vscode.workspace.isTrusted !== false) {
+    void refreshDetect();
+  }
 }
 
 function escapeHtml(value) {

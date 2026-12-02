@@ -6,6 +6,7 @@
  * every AI output against strict Zod schemas.
  */
 
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { redactSecrets } from '../core/egress.js';
 
@@ -44,7 +45,9 @@ export function sanitizeUntrustedInput(text: string): {
  */
 export function wrapUntrustedSnippet(relPath: string, snippet: string): string {
   const { sanitized } = sanitizeUntrustedInput(snippet);
-  return `<<<UNTRUSTED_SOURCE_DATA file="${relPath.replace(/"/g, '')}">>>\n${sanitized}\n<<<END_UNTRUSTED_SOURCE_DATA>>>`;
+  const nonce = randomBytes(6).toString('hex');
+  const scrubbed = sanitized.replace(/<<<(?:END_)?UNTRUSTED_SOURCE_DATA[^>]*>>>/g, '[MARKER_STRIPPED]');
+  return `<<<UNTRUSTED_SOURCE_DATA_${nonce} file="${relPath.replace(/"/g, '')}">>>\n${scrubbed}\n<<<END_UNTRUSTED_SOURCE_DATA_${nonce}>>>`;
 }
 
 /**

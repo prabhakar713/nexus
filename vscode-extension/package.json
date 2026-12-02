@@ -8,6 +8,12 @@
     "vscode": "^1.85.0"
   },
   "categories": ["Other"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "NEXUS executes static analysis and migration commands on the workspace."
+    }
+  },
   "activationEvents": [
     "onView:nexus.findingsView",
     "onCommand:nexus.detect"
@@ -145,11 +151,13 @@
       "properties": {
         "nexus.cliPath": {
           "type": "string",
+          "scope": "machine",
           "default": "",
-          "description": "Path to nexus/dist/cli/index.js (leave empty to auto-detect in workspace)"
+          "description": "Machine-local path to nexus/dist/cli/index.js (leave empty to use the bundled CLI)"
         },
         "nexus.nodePath": {
           "type": "string",
+          "scope": "machine",
           "default": "node",
           "description": "Path to Node.js >= 22.12 binary"
         },

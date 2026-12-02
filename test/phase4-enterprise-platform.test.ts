@@ -180,9 +180,10 @@ describe('Phase 4: Enterprise Migration Intelligence, Governance & Self-Improvin
 
     const handle = await startNexusServer({ port: 0 });
     try {
+      const authHdr = { 'Content-Type': 'application/json', Authorization: `Bearer ${handle.authToken}` };
       const rRisk = await fetch(`${handle.url}/api/risk`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHdr,
         body: JSON.stringify({ dir }),
       });
       expect(rRisk.status).toBe(200);
@@ -190,7 +191,7 @@ describe('Phase 4: Enterprise Migration Intelligence, Governance & Self-Improvin
 
       const rPol = await fetch(`${handle.url}/api/policy`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHdr,
         body: JSON.stringify({ environment: 'production', testsPassed: false }),
       });
       expect(rPol.status).toBe(200);
@@ -198,7 +199,7 @@ describe('Phase 4: Enterprise Migration Intelligence, Governance & Self-Improvin
 
       const rCop = await fetch(`${handle.url}/api/copilot`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHdr,
         body: JSON.stringify({ dir, question: 'Explain risks' }),
       });
       expect(rCop.status).toBe(200);

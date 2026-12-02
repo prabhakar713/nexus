@@ -91,11 +91,12 @@ describe('Phase 6: Autonomous Ops, Durable Queue, Worker Pool, Chaos & Scale', (
 
     const handle = await startNexusServer({ port: 0, campaignRoot: dir, jobQueue: q, workerPool: pool });
     try {
-      const rCamp = await fetch(`${handle.url}/api/campaigns`);
+      const authHdr = { Authorization: `Bearer ${handle.authToken}` };
+      const rCamp = await fetch(`${handle.url}/api/campaigns`, { headers: authHdr });
       expect(rCamp.status).toBe(200);
       expect(((await rCamp.json()) as { metrics: { totalCampaigns: number } }).metrics.totalCampaigns).toBe(0);
 
-      const rWork = await fetch(`${handle.url}/api/workers`);
+      const rWork = await fetch(`${handle.url}/api/workers`, { headers: authHdr });
       expect(rWork.status).toBe(200);
       const wJson = (await rWork.json()) as { queue: { queued: number }; utilization: { totalWorkers: number } };
       expect(wJson.queue.queued).toBe(1);

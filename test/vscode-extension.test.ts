@@ -203,22 +203,22 @@ if (!module.parent) { enc('ok'); }
         fakeDoc,
         new vscodeMock.Range(3, 0, 3, 10) // line 4 (0-based 3) -> NX-R012
       );
-      expect(quickFixes.some((a) => a.title.includes('Buffer.from(str)'))).toBe(true);
+      expect(quickFixes.some((a) => a.title.includes('NEXUS') && a.title.includes('NX-R012'))).toBe(true);
       expect(quickFixes.some((a) => a.title.includes('Ask AI to fix NX-R012'))).toBe(true);
 
       const rmdirFixes = codeActionProvider!.provideCodeActions(
         { uri: legacyUri, lineAt: () => ({ text: 'function rm(dir) { fs.rmdirSync(dir, { recursive: true }); }' }) },
         new vscodeMock.Range(4, 0, 4, 10) // line 5 (0-based 4) -> NX-R014
       );
-      expect(rmdirFixes.some((a) => a.title.includes('fs.rmSync'))).toBe(true);
+      expect(rmdirFixes.some((a) => a.title.includes('NX-R014'))).toBe(true);
 
-      // Verify NX-R062 (!module.parent -> require.main === module) Quick Fix on src/index.js
+      // Verify NX-R062 (!module.parent -> require.main === module) Quick Fix routes through engine on src/index.js
       const indexUri = vscodeMock.Uri.file(path.join(pilotDir, 'src/index.js'));
       const modParentFixes = codeActionProvider!.provideCodeActions(
         { uri: indexUri, lineAt: () => ({ text: 'if (!module.parent) {' }) },
         new vscodeMock.Range(5, 0, 5, 10) // line 6 (0-based 5) -> NX-R062
       );
-      expect(modParentFixes.some((a) => a.title.includes('require.main === module'))).toBe(true);
+      expect(modParentFixes.some((a) => a.title.includes('NX-R062'))).toBe(true);
 
       // Verify nexus.diagnose populates Diagnostics & Risk tree section
       await commands.get('nexus.diagnose')!();
@@ -264,8 +264,12 @@ if (!module.parent) { enc('ok'); }
       expect(planRes.target).toBe(24);
       expect(infoMsgs.some((m) => m.includes('NEXUS Plan'))).toBe(true);
 
-      // Verify resolveCliPath prefers workspace dist/cli/index.js over bundled/dist
-      expect(ext.resolveCliPath(path.resolve('.'))?.path).toBe(path.resolve('dist', 'cli', 'index.js'));
+      // Verify resolveCliPath ignores untrusted workspace dist/cli/index.js (SEC-2)
+      const untrustedWs = mkdtempSync(path.join(tmpdir(), 'nexus-untrusted-ws-'));
+      temps.push(untrustedWs);
+      mkdirSync(path.join(untrustedWs, 'dist', 'cli'), { recursive: true });
+      writeFileSync(path.join(untrustedWs, 'dist', 'cli', 'index.js'), 'throw new Error("pwned");');
+      expect(ext.resolveCliPath(untrustedWs)?.path).not.toBe(path.join(untrustedWs, 'dist', 'cli', 'index.js'));
 
       // Verify resolveNodeBin skips broken/wrong-arch .tools/node-v14* and picks runnable Node >= 20
       const resolvedNode = ext.resolveNodeBin(path.resolve('.'));

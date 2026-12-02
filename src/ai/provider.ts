@@ -52,6 +52,13 @@ export interface AiCompletionResponse {
   model: string;
 }
 
+export class CostExceededError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CostExceededError';
+  }
+}
+
 export interface AiProvider {
   readonly kind: AiProviderKind;
   readonly available: boolean;
@@ -59,13 +66,16 @@ export interface AiProvider {
   complete(systemPrompt: string, userPrompt: string): Promise<AiCompletionResponse | null>;
 }
 
-export function createAiProvider(cfg: AiProviderConfig = { kind: 'none' }): AiProvider {
+export function createAiProvider(cfg: AiProviderConfig & { budgetUsd?: number } = { kind: 'none' }): AiProvider {
   const kind = cfg.kind ?? 'none';
   const model = cfg.model ?? (kind === 'none' ? 'deterministic-none' : 'enterprise-default');
   const timeoutMs = cfg.timeoutMs ?? 15_000;
   const maxRetries = cfg.maxRetries ?? 1;
   const maxTokens = cfg.maxTokens ?? 2048;
   const maxCostUsd = cfg.maxCostUsd ?? 0.5;
+  const envBudget = process.env.NEXUS_AI_BUDGET_USD ? Number(process.env.NEXUS_AI_BUDGET_USD) : undefined;
+  const cumulativeBudgetUsd = cfg.budgetUsd ?? (envBudget !== undefined && Number.isFinite(envBudget) ? envBudget : undefined);
+  let spentUsd = 0;
   const privacyMode = cfg.privacyMode ?? 'strict';
 
   const normalized = { kind, model, timeoutMs, maxRetries, maxTokens, maxCostUsd, privacyMode };
@@ -97,21 +107,32 @@ export function createAiProvider(cfg: AiProviderConfig = { kind: 'none' }): AiPr
         // Without a transport adapter or valid endpoint+auth env var, fail closed to deterministic mode
         return null;
       }
+      if (cumulativeBudgetUsd !== undefined && spentUsd >= cumulativeBudgetUsd) {
+        throw new CostExceededError(`AI cumulative budget $${spentUsd.toFixed(4)} reached limit $${cumulativeBudgetUsd}`);
+      }
       let lastErr: unknown;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        let raceTimer: ReturnType<typeof setTimeout> | undefined;
         try {
           const res = await Promise.race([
             resolvedTransport({ systemPrompt, userPrompt, maxTokens, model }),
-            new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error(`AI provider timeout after ${timeoutMs}ms`)), timeoutMs),
-            ),
+            new Promise<never>((_, reject) => {
+              raceTimer = setTimeout(() => reject(new Error(`AI provider timeout after ${timeoutMs}ms`)), timeoutMs);
+            }),
           ]);
           if (res.estimatedCostUsd > maxCostUsd) {
-            throw new Error(`AI cost ${res.estimatedCostUsd} exceeded maxCostUsd=${maxCostUsd}`);
+            throw new CostExceededError(`AI cost ${res.estimatedCostUsd} exceeded maxCostUsd=${maxCostUsd}`);
+          }
+          spentUsd += res.estimatedCostUsd;
+          if (cumulativeBudgetUsd !== undefined && spentUsd > cumulativeBudgetUsd) {
+            throw new CostExceededError(`AI cumulative budget $${spentUsd.toFixed(4)} exceeded limit $${cumulativeBudgetUsd}`);
           }
           return res;
         } catch (e) {
+          if (e instanceof CostExceededError) throw e;
           lastErr = e;
+        } finally {
+          if (raceTimer !== undefined) clearTimeout(raceTimer);
         }
       }
       throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
@@ -263,27 +284,30 @@ export function createClaudeCliTransport(
 
   return (req: AiCompletionRequest): Promise<AiCompletionResponse> =>
     new Promise((resolve, reject) => {
-      const model = opts.model ?? req.model;
-      const args = ['-p', `${req.systemPrompt}\n\n${req.userPrompt}`, '--output-format', 'json'];
+      const model = opts.model ?? process.env.NEXUS_CLAUDE_MODEL ?? req.model;
+      const args = ['-p', '-', '--output-format', 'json'];
       if (model && model !== 'enterprise-default') {
         args.push('--model', model);
       }
 
       let child;
       try {
-        child = spawn(bin, args, { shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+        child = spawn(bin, args, { shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
       } catch (err) {
         reject(new Error(`Claude CLI (${bin}) failed to start: ${err instanceof Error ? err.message : String(err)}`));
         return;
       }
       let stdout = '';
       let stderr = '';
+      const MAX_STDOUT_BYTES = 2 * 1024 * 1024;
       const timer = setTimeout(() => {
         child.kill('SIGTERM');
         reject(new Error(`Claude CLI timed out after ${timeoutMs}ms`));
       }, timeoutMs);
 
-      child.stdout.on('data', (chunk) => { stdout += String(chunk); });
+      child.stdout.on('data', (chunk) => {
+        if (stdout.length < MAX_STDOUT_BYTES) stdout += String(chunk);
+      });
       child.stderr.on('data', (chunk) => { stderr += String(chunk); });
       child.on('error', (err) => {
         clearTimeout(timer);
@@ -318,5 +342,7 @@ export function createClaudeCliTransport(
           });
         }
       });
+      child.stdin.write(`${req.systemPrompt}\n\n${req.userPrompt}`);
+      child.stdin.end();
     });
 }

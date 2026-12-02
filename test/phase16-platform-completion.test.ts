@@ -47,9 +47,10 @@ describe('Phase 16: Platform 90%+ Completion (Distributed Control-Plane, Risk, A
       },
     });
     try {
+      const authHdr = { 'Content-Type': 'application/json', Authorization: `Bearer ${handle.authToken}` };
       const riskRes = await fetch(`${handle.url}/api/risk`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHdr,
         body: JSON.stringify({ dir: appDir, fromMajor: 18, toMajor: 24 }),
       });
       expect(riskRes.status).toBe(200);
@@ -64,7 +65,7 @@ describe('Phase 16: Platform 90%+ Completion (Distributed Control-Plane, Risk, A
 
       const copilotRes = await fetch(`${handle.url}/api/copilot`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHdr,
         body: JSON.stringify({ dir: appDir, question: 'What are the native risks?' }),
       });
       expect(copilotRes.status).toBe(200);
@@ -224,7 +225,10 @@ describe('Phase 16: Platform 90%+ Completion (Distributed Control-Plane, Risk, A
 
       // 4. SSE /api/events initial handshake
       const ac = new AbortController();
-      const sseRes = await fetch(`${handle.url}/api/events?token=${encodeURIComponent(auditorTok)}`, { signal: ac.signal });
+      const sseRes = await fetch(`${handle.url}/api/events`, {
+        headers: { Authorization: `Bearer ${auditorTok}` },
+        signal: ac.signal,
+      });
       expect(sseRes.status).toBe(200);
       expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
       const reader = sseRes.body!.getReader();

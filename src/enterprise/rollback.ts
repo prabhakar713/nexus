@@ -77,7 +77,7 @@ export function createRollbackManifest(
   };
 
   const manifestPath = path.join(absOut, `rollback-${migrationId}.json`);
-  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+  writeOutputAtomic(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   return { manifestPath, manifest };
 }
 
@@ -133,8 +133,13 @@ export function executeRollback(
       continue;
     }
 
+    const beforeBytes = readFileSync(snapPath);
+    if (sha256(beforeBytes) !== entry.beforeSha256) {
+      errors.push({ file: entry.rel, message: `Snapshot checksum mismatch for ${entry.snapshotFile}` });
+      continue;
+    }
+
     if (!opts.dryRun) {
-      const beforeBytes = readFileSync(snapPath);
       if (existed) writeAtomic(targetAbs, beforeBytes);
       else writeOutputAtomic(targetAbs, beforeBytes);
     }
