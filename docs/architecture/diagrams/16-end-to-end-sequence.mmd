@@ -1,0 +1,27 @@
+sequenceDiagram
+  actor Dev as Developer
+  participant CLI as CLI (src/cli/index.ts)
+  participant Scan as Scanner (src/scanner/)
+  participant Det as Detect (src/detect/)
+  participant Run as Runner (src/core/runner.ts)
+  participant Val as Validator (src/healing/)
+  participant Cmp as Compare (src/baseline/, html-report.ts)
+  participant Sug as Suggest (src/commands/suggest.ts)
+  participant Rep as Report (src/commands/report.ts)
+  Dev->>CLI: nexus analyze / run / report
+  CLI->>Scan: scanProject(dir)
+  Scan-->>CLI: ScanReport
+  CLI->>Det: detectInDir(dir)
+  Det-->>CLI: DetectReport (findings, unproven, coverage, verdict)
+  Dev->>CLI: nexus run --type-aware --write
+  CLI->>Run: runRecipes(dir, ids, opts)
+  Run->>Val: verifyReparse / validateTransformation
+  Val-->>Run: Valid / Auto-Restore
+  Run-->>CLI: RunReport
+  Dev->>CLI: nexus suggest --project dir
+  CLI->>Sug: suggest(args)
+  Sug-->>Dev: SuggestReport (REVIEW proposals + fileSha256)
+  Dev->>CLI: nexus compare-report / report
+  CLI->>Cmp: renderCompareHtml(before, after)
+  CLI->>Rep: renderFullHtml(report)
+  Rep-->>Dev: Offline HTML / JSON / SARIF Report

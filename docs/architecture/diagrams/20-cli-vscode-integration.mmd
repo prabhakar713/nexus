@@ -1,0 +1,5 @@
+flowchart LR
+  VSC["VS Code Extension (vscode-extension/extension.js)"] --> Bin["resolveCli() -> nexus / dist/cli/index.js"]
+  Bin --> CLI["CLI Commands (scan, detect, diagnose, test-gen, run, runtime-verify, report, rollback)"]
+  VSC --> Diag["DiagnosticCollection + Quick Fix (Cmd+.)"]
+  VSC --> Webview["CSP Webview Diff Panel (previewDryRun)"]

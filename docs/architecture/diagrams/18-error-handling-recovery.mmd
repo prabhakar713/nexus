@@ -1,0 +1,7 @@
+flowchart TD
+  Op["Write / Migration Operation"] --> Git{"Clean git working tree?"}
+  Git -- No --> Refuse["Refuse (exit 2) - zero files touched"]
+  Git -- Yes --> Write["writeAtomic() + before/after verifyReparse"]
+  Write --> Fail{"Parse / Range Error?"}
+  Fail -- Yes --> Restore["restoreAll() + SHA-256 Rollback Manifest"]
+  Fail -- No --> Done["Commit-free verified state + Audit Log"]

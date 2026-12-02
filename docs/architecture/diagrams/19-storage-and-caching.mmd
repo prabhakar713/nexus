@@ -1,0 +1,10 @@
+flowchart LR
+  StateDir["--state-dir (.nexus-control-plane)"] --> Q["job-queue.json (DurableJobQueue)"]
+  StateDir --> W["workers.json (WorkerPool)"]
+  StateDir --> P["portfolio.json (PortfolioCatalog)"]
+  StateDir --> PP["portfolio-progress.json"]
+  StateDir --> RC["release-collector.json"]
+  StateDir --> WL["watchlist.json"]
+  StateDir --> FI["failure-intel.json"]
+  StateDir --> RG["recipe-governance.json"]
+  Note["All stores use writeOutputAtomic() (temp + fsync + rename); no AST disk cache yet"]

@@ -1,0 +1,13 @@
+flowchart TD
+  A["Developer runs nexus scan / analyze / detect"] --> B["Commander CLI parses args (src/cli/index.ts)"]
+  B --> C["assertProjectDir(dir)"]
+  C --> D["scanProject(dir) (src/scanner/index.ts)"]
+  D --> E["listSourceFiles & listMatching (src/core/files.ts)"]
+  E --> F["readSourceFile (symlink, 2MiB, UTF-8, BOM check)"]
+  F --> G{"Command = scan?"}
+  G -- Yes --> H["Emit ScanReport JSON"]
+  G -- No (analyze/detect) --> I["detectInDir(dir) (src/detect/index.ts)"]
+  I --> J["ts-morph AST + RULES + Extra + T38 + Config Rules"]
+  J --> K["Confidence & Unproven Aggregation (weaker, buildCoverage)"]
+  K --> L["decideVerdict (CLEAN / FINDINGS / INCONCLUSIVE)"]
+  L --> M["Egress filter & print JSON / Exit 0, 1, or 2"]

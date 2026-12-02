@@ -1,0 +1,6 @@
+stateDiagram-v2
+  [*] --> Created: Finding in analyseSourceFile()
+  Created --> Normalized: DetectReport.findings[] sorted by file, line, ruleId
+  Normalized --> Registered: RegisterItem (MIG-001..N + kbId) in report.ts
+  Registered --> Compared: renderCompareHtml() via ruleId::location
+  Registered --> Exported: JSON / SARIF / HTML / CSV (no source snippets)

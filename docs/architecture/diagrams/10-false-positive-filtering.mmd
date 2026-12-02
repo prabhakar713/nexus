@@ -1,0 +1,7 @@
+flowchart TD
+  Site["Candidate AST Site"] --> Bind["resolveExpression / moduleOfBase (src/core/binding.ts)"]
+  Bind --> Proven{"Binding & Args Provable?"}
+  Proven -- No --> Unp["Mark UNPROVEN (never auto-rewritten)"]
+  Proven -- Yes --> Type{"--type-aware TypeChecker?"}
+  Type -- Ambiguous / Local Shadow --> Downgrade["Downgrade to REVIEW or Skip"]
+  Type -- Verified Built-in --> Safe["Mark SAFE"]

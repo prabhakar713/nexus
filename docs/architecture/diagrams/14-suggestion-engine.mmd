@@ -1,0 +1,9 @@
+flowchart TD
+  In["Project Dir / Finding"] --> Choice{"Entry Point?"}
+  Choice -- "nexus suggest" --> Det["SUGGESTIONS (12 REVIEW templates in src/recipes/suggest/)"]
+  Det --> Prop["ProposalReport (id = recipe:file:line, fileSha256)"]
+  Choice -- "generateIntelligentFix()" --> Fix1["1. Try Deterministic Recipe (resolveRecipes)"]
+  Fix1 -- Match --> Auto["kind: 'deterministic-auto' (tokensUsed: 0)"]
+  Fix1 -- No Match --> Prov{"provider.available?"}
+  Prov -- false (default 'none') --> Man["kind: 'manual-required'"]
+  Prov -- true --> LLM["AiProvider.complete -> AiFixProposalSchema -> validateTransformation()"]

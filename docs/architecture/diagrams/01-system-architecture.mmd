@@ -1,0 +1,17 @@
+flowchart LR
+  Dev["Developer / CI"] --> CLI["CLI (src/cli/index.ts)"]
+  Dev --> VSC["VS Code Extension (vscode-extension/extension.js)"]
+  Dev --> Ext["MV3 Browser Extension (browser-extension/)"]
+  Dev --> SDK["Programmatic SDK (src/api/index.ts)"]
+  CLI --> Cmd["Command Handlers (src/commands/*)"]
+  CLI --> Srv["HTTP Control-Plane (src/api/server.ts)"]
+  Ext --> Srv
+  Cmd --> Scan["Scanner (src/scanner/index.ts)"]
+  Cmd --> Detect["Detection Engine (src/detect/index.ts)"]
+  Cmd --> Runner["Recipe Runner (src/core/runner.ts)"]
+  Cmd --> Suggest["Suggestion Engine (src/commands/suggest.ts)"]
+  Cmd --> Compare["Comparison (src/baseline/compare.ts, html-report.ts)"]
+  Runner --> Valid["Validation (src/healing/validator.ts, validation-pipeline.ts)"]
+  Detect --> Files["File Discovery & UTF-8 Guard (src/core/files.ts)"]
+  Scan --> Files
+  Cmd --> Report["Reports & Egress (src/core/html-report.ts, egress.ts)"]

@@ -1,0 +1,9 @@
+flowchart TD
+  Prev["Before MigrationReport.register[]"] --> K1["Key = ruleId + '::' + location (file:line)"]
+  Curr["After MigrationReport.register[]"] --> K2["Key = ruleId + '::' + location (file:line)"]
+  K1 --> Match{"Key in both?"}
+  K2 --> Match
+  Match -- Yes --> Unch["status = 'unchanged'"]
+  Match -- Before only --> Res["status = 'resolved'"]
+  Match -- After only --> New["status = 'net-new'"]
+  Note["Limitation: Line shifts mark moved findings as resolved + net-new"]

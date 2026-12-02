@@ -1,0 +1,7 @@
+flowchart LR
+  subgraph Deterministic["Deterministic Path (Default)"]
+    R["SUGGESTIONS / Recipes"] --> T["AST / Config Template"] --> V1["verifyReparse + SHA-256"]
+  end
+  subgraph HybridAI["Opt-In AI Path (src/ai/fix-generator.ts)"]
+    D["Deterministic Miss"] --> S["sanitizeUntrustedInput"] --> P["AiProvider (openai/anthropic/local)"] --> Z["AiFixProposalSchema (Zod)"] --> V2["validateTransformation()"] --> G["requiresApproval: true"]
+  end

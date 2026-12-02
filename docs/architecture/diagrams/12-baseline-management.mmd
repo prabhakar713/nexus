@@ -1,0 +1,7 @@
+flowchart TD
+  Init["nexus baseline init"] --> Scen["scenarios.json (nexus-scenarios)"]
+  Scen --> RecOld["nexus baseline record (old Node)"]
+  Scen --> RecNew["nexus baseline record (Node 24)"]
+  RecOld --> Check["nexus baseline check / compareEvidence()"]
+  RecNew --> Check
+  Check --> Verdict["Verdict: CLEAN | FINDINGS | INCONCLUSIVE"]

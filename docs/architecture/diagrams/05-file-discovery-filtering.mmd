@@ -1,0 +1,12 @@
+flowchart TD
+  Start["root dir"] --> Glob["fast-glob SOURCE_GLOB"]
+  Glob --> Excl["Exclude node_modules, dist, build, coverage, .git, *.d.ts"]
+  Excl --> Sort["Lexicographical sort()"]
+  Sort --> Loop["For each file sequentially"]
+  Loop --> Sym{"lstatSync().isSymbolicLink()?"}
+  Sym -- Yes --> Skip1["Skip: 'symbolic link'"]
+  Sym -- No --> Size{"size > 2 MiB?"}
+  Size -- Yes --> Skip2["Skip: 'larger than 2 MiB'"]
+  Size -- No --> Utf8{"Valid UTF-8 round-trip?"}
+  Utf8 -- No --> Skip3["Skip: 'not valid UTF-8'"]
+  Utf8 -- Yes --> Bom["Strip BOM if present, return { text, bom, bytes }"]

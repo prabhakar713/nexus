@@ -1,0 +1,13 @@
+flowchart LR
+  Src["Source File"] --> Parser["ts-morph AST (newAnalysisProject)"]
+  Parser --> Bind["Binding Resolver (src/core/binding.ts)"]
+  Bind --> Rules["RULES Map (memberRules & callRules)"]
+  Parser --> Extra["runExtraDetectors (src/detect/extra.ts)"]
+  Parser --> T38["runT38Detectors (src/detect/t38-checks.ts)"]
+  Parser --> Unp["findUnproven (dynamic require, spread, computed)"]
+  Cfg["Config Files"] --> CfgRules["analyseConfigText & analyseT38Config"]
+  Rules --> Norm["Finding[] + UnprovenSite[]"]
+  Extra --> Norm
+  T38 --> Norm
+  CfgRules --> Norm
+  Norm --> Cov["buildCoverage & decideVerdict"]

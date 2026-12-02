@@ -1,0 +1,9 @@
+flowchart TD
+  Sub["Validation Surfaces in NEXUS"] --> D["1. Detection-Time Confidence (IMPLEMENTED in src/detect/)"]
+  Sub --> T["2. Transformation Validator (IMPLEMENTED in src/healing/validator.ts)"]
+  Sub --> P["3. 8-Stage Pipeline (IMPLEMENTED in src/healing/validation-pipeline.ts)"]
+  T --> T1["ts-morph syntactic diagnostics"]
+  T --> T2["collectExportedNames preservation"]
+  T --> T3["Auto-restore beforeText on fail"]
+  P --> P1["syntax -> typecheck -> dependencies -> framework -> lint -> tests -> build -> runtime"]
+  P --> Q["evaluateQualityGates (src/enterprise/risk-gates.ts)"]

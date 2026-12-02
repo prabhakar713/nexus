@@ -1,0 +1,8 @@
+flowchart LR
+  subgraph Proposed["PROPOSED Future-State Enhancements"]
+    Cache["Content-Hash AST Cache"]
+    FP["AST Structural Fingerprints (for moved-line matching)"]
+    Val["Dedicated Post-Detect False-Positive Validator"]
+    Dist["Multi-Node Distributed Worker Execution"]
+  end
+  Existing["Implemented Core (Scanner -> Detect -> Runner -> Validator -> Compare -> Suggest)"] --> Proposed

@@ -1,0 +1,6 @@
+flowchart LR
+  C1["nexus compare (src/baseline/compare.ts)"] --> B1["Old & New ScenarioResult JSON"]
+  B1 --> M1["Match by scenario.id (status, headers, bodyHash, timing)"]
+  C2["nexus compare-report (src/core/html-report.ts)"] --> B2["Before & After MigrationReport JSON"]
+  B2 --> M2["Match by ruleId::location (file:line)"]
+  M2 --> Out["resolved | net-new | unchanged"]

@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant Caller as detectInDir / runRecipes
+  participant Files as src/core/files.ts
+  participant Proj as newAnalysisProject (ts-morph)
+  participant AST as analyseSourceFile
+  Caller->>Files: readSourceFile(absPath)
+  Files-->>Caller: { status: 'ok', text, bom, bytes }
+  Caller->>Proj: createSourceFile(rel, text, { overwrite: true })
+  Proj-->>Caller: SourceFile AST
+  Caller->>AST: analyseSourceFile(sf, rel)
+  AST-->>Caller: { findings, unproven }
+  Caller->>Proj: removeSourceFile(sf) (free AST memory)

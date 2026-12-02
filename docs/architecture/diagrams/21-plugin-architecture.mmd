@@ -1,0 +1,6 @@
+flowchart TD
+  Mgr["PluginManager (src/plugins/manager.ts)"] --> Allow["Allowlist + Trust Check (trust.ts)"]
+  Mgr --> Host["PluginExtensionHost (extension-host.ts)"]
+  Host --> Iso["runPluginModuleIsolated (sandbox-runner.ts)"]
+  Iso --> Child["Child Node Process (--max-old-space-size, stripped env, timeout)"]
+  Child --> Zod["SandboxOutputSchema (Zod validation)"]

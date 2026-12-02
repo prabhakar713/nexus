@@ -1,0 +1,11 @@
+flowchart TD
+  N["AST Descendant Node n"] --> K{"Node Kind?"}
+  K -- Property/ElementAccess --> R1["resolveExpression -> moduleOfBase -> memberRules"]
+  K -- Import/ExportSpecifier --> R2["Module specifier -> memberRules"]
+  K -- BindingElement --> R3["Initializer -> resolveExpression -> memberRules"]
+  K -- Import/Export Assert --> R4["IMPORT_ASSERT_RULE (SAFE)"]
+  K -- Call/NewExpression --> R5["calleeTarget -> callRules -> runCheck"]
+  R1 --> W["confidence = weaker(binding, rule.confidence)"]
+  R5 --> O{"Outcome?"}
+  O -- hit --> W
+  O -- unproven --> U["noteUnproven('unknown-arguments')"]

@@ -1,0 +1,5 @@
+flowchart LR
+  Untrusted["Target Repo / External Feeds"] --> Read["readSourceFile (no symlinks, 2MiB, UTF-8)"]
+  Untrusted --> San["sanitizeUntrustedInput()"]
+  Engine["Pure Recipes & Detect (test/sandbox.test.ts: no fs/net/child_process)"] --> Egress["Egress Filter (src/core/egress.ts: zero secrets/source)"]
+  Egress --> Out["Reports / Audit Logs / HTTP (Bearer HMAC + x-nexus-org)"]

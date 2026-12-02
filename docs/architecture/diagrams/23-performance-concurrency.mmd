@@ -1,0 +1,4 @@
+flowchart TD
+  Seq["Current: Sequential AST Scan (detectInDir / scanProject)"] --> Mem["removeSourceFile(sf) per file to bound RAM"]
+  Camp["Campaign Wave Scheduler (src/control-plane/scheduler.ts)"] --> Batch["Bounded Concurrency (policy.maxConcurrency)"]
+  Future["Proposed: Worker-thread parallel AST parsing + content-hash scan cache"]

@@ -1,0 +1,8 @@
+flowchart LR
+  S["scanProject(dir)"] --> G1["listSourceFiles(root)"]
+  S --> G2["listMatching(root, CONFIG_GLOB)"]
+  S --> D["Parse package.json, .nvmrc, Dockerfile, Compose, K8s, CI, PM2, systemd"]
+  G1 --> FG["fast-glob (followSymbolicLinks: false)"]
+  FG --> Ignore["Ignore node_modules, dist, build, coverage, .git, *.d.ts"]
+  D --> Status["fileStatus[] (ok | skipped | error)"]
+  D --> Upgrade["upgrade.canUpgradeTo24 & suggestions[]"]
