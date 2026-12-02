@@ -2,7 +2,7 @@
   "name": "nexus-migration-vscode",
   "displayName": "NEXUS Node.js Migration",
   "description": "Sidebar TreeView, inline Problems, Cmd+. Quick Fixes, Hover KB cards, and guided Node 24 migration workflow.",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "publisher": "nexus-internal",
   "engines": {
     "vscode": "^1.85.0"
@@ -107,6 +107,21 @@
         "command": "nexus.reviewFixes",
         "title": "NEXUS: Review Fixes & Re-Check with Agent",
         "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "nexus.recommend",
+        "title": "NEXUS: View Migration Recommendations",
+        "icon": "$(lightbulb)"
+      },
+      {
+        "command": "nexus.validate",
+        "title": "NEXUS: Validate Project on Node 24",
+        "icon": "$(pass)"
+      },
+      {
+        "command": "nexus.enterpriseAnalyze",
+        "title": "NEXUS: Enterprise Deps, API & Kafka Inventory",
+        "icon": "$(graph)"
       }
     ],
     "keybindings": [

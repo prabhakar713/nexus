@@ -119,6 +119,84 @@ export const NODE_RELEASE_CATALOG: Record<number, NodeReleaseMetadata> = {
   },
 };
 
+const ODD_NODE_RELEASES: Record<number, NodeReleaseMetadata> = {
+  15: {
+    major: 15,
+    latestMinor: '15.14.0',
+    codename: 'Current-15',
+    status: 'eol',
+    eolDate: '2021-06-01',
+    v8: '8.6',
+    libuv: '1.40.0',
+    openssl: '1.1.1',
+    npm: '7.7.6',
+    defaultModuleSystem: 'commonjs',
+    supportedPlatforms: ['linux', 'darwin', 'win32'],
+    supportedArchitectures: ['x64', 'arm64'],
+    highlights: ['npm 7 workspaces', 'AbortController'],
+  },
+  17: {
+    major: 17,
+    latestMinor: '17.9.1',
+    codename: 'Current-17',
+    status: 'eol',
+    eolDate: '2022-06-01',
+    v8: '9.5',
+    libuv: '1.42.0',
+    openssl: '3.0.x',
+    npm: '8.11.0',
+    defaultModuleSystem: 'commonjs',
+    supportedPlatforms: ['linux', 'darwin', 'win32'],
+    supportedArchitectures: ['x64', 'arm64'],
+    highlights: ['OpenSSL 3.0 introduced', 'Readline Promises API'],
+  },
+  19: {
+    major: 19,
+    latestMinor: '19.9.0',
+    codename: 'Current-19',
+    status: 'eol',
+    eolDate: '2023-06-01',
+    v8: '10.7',
+    libuv: '1.44.2',
+    openssl: '3.0.x',
+    npm: '9.6.3',
+    defaultModuleSystem: 'commonjs',
+    supportedPlatforms: ['linux', 'darwin', 'win32'],
+    supportedArchitectures: ['x64', 'arm64'],
+    highlights: ['HTTP keep-alive default', 'node --watch'],
+  },
+  21: {
+    major: 21,
+    latestMinor: '21.7.3',
+    codename: 'Current-21',
+    status: 'eol',
+    eolDate: '2024-06-01',
+    v8: '11.8',
+    libuv: '1.47.0',
+    openssl: '3.0.x',
+    npm: '10.5.0',
+    defaultModuleSystem: 'commonjs',
+    supportedPlatforms: ['linux', 'darwin', 'win32'],
+    supportedArchitectures: ['x64', 'arm64'],
+    highlights: ['Experimental fetch & WebSocket', 'fs.Dirent.path deprecation'],
+  },
+  23: {
+    major: 23,
+    latestMinor: '23.11.0',
+    codename: 'Current-23',
+    status: 'eol',
+    eolDate: '2025-06-01',
+    v8: '12.9',
+    libuv: '1.49.0',
+    openssl: '3.0.x',
+    npm: '10.9.2',
+    defaultModuleSystem: 'commonjs-with-require-esm',
+    supportedPlatforms: ['linux', 'darwin', 'win32'],
+    supportedArchitectures: ['x64', 'arm64'],
+    highlights: ['require(esm) unflagged', 'process.assert removed'],
+  },
+};
+
 export interface VersionTransitionAssessment {
   supported: boolean;
   sourceMajor: number | null;
@@ -126,6 +204,8 @@ export interface VersionTransitionAssessment {
   sourceRelease?: NodeReleaseMetadata;
   targetRelease?: NodeReleaseMetadata;
   intermediateMajors: number[];
+  intermediateNodeRequired: boolean;
+  recommendedTestingHops: number[];
   runtimeDeltas: {
     v8Changed: boolean;
     opensslMajorChanged: boolean;
@@ -149,6 +229,8 @@ export function resolveVersionTransition(
       sourceMajor: src,
       targetMajor: dst,
       intermediateMajors: [],
+      intermediateNodeRequired: false,
+      recommendedTestingHops: [],
       runtimeDeltas: { v8Changed: false, opensslMajorChanged: false, npmMajorChanged: false, libuvChanged: false },
       constraints: [],
       unsupportedReason: 'Unable to resolve concrete source or target Node.js major version.',
@@ -160,14 +242,16 @@ export function resolveVersionTransition(
       sourceMajor: src,
       targetMajor: dst,
       intermediateMajors: [],
+      intermediateNodeRequired: false,
+      recommendedTestingHops: [],
       runtimeDeltas: { v8Changed: false, opensslMajorChanged: false, npmMajorChanged: false, libuvChanged: false },
       constraints: [],
       unsupportedReason: `Target Node.js ${dst} must be greater than source Node.js ${src} (downgrades are unsupported).`,
     };
   }
 
-  const sourceRelease = NODE_RELEASE_CATALOG[src];
-  const targetRelease = NODE_RELEASE_CATALOG[dst];
+  const sourceRelease = NODE_RELEASE_CATALOG[src] ?? ODD_NODE_RELEASES[src];
+  const targetRelease = NODE_RELEASE_CATALOG[dst] ?? ODD_NODE_RELEASES[dst];
   if (!sourceRelease || !targetRelease) {
     return {
       supported: false,
@@ -176,9 +260,11 @@ export function resolveVersionTransition(
       sourceRelease,
       targetRelease,
       intermediateMajors: [],
+      intermediateNodeRequired: false,
+      recommendedTestingHops: [],
       runtimeDeltas: { v8Changed: false, opensslMajorChanged: false, npmMajorChanged: false, libuvChanged: false },
       constraints: [],
-      unsupportedReason: `Unsupported Node.js version transition ${src} -> ${dst} (supported catalog: 14, 16, 18, 20, 22, 24).`,
+      unsupportedReason: `Unsupported Node.js version transition ${src} -> ${dst} (supported catalog: 14..24).`,
     };
   }
 
@@ -200,6 +286,14 @@ export function resolveVersionTransition(
     constraints.push(`npm major upgrade (${sourceRelease.npm} -> ${targetRelease.npm}); verify lockfile and lifecycle scripts.`);
   }
 
+  const intermediateNodeRequired = src <= 16 && dst >= 20;
+  const recommendedTestingHops = [18, 20, 22, 24].filter((m) => m > src && m <= dst);
+  if (intermediateNodeRequired) {
+    constraints.push(
+      `Source Node.js ${src} predates OpenSSL 3.0 and major V8/npm shifts; verify intermediate LTS hops (${[src, ...recommendedTestingHops].join(' -> ')}).`,
+    );
+  }
+
   return {
     supported: true,
     sourceMajor: src,
@@ -207,6 +301,8 @@ export function resolveVersionTransition(
     sourceRelease,
     targetRelease,
     intermediateMajors,
+    intermediateNodeRequired,
+    recommendedTestingHops,
     runtimeDeltas: {
       v8Changed: sourceRelease.v8 !== targetRelease.v8,
       opensslMajorChanged,

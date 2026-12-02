@@ -1,0 +1,6 @@
+# Known Limitations & Operational Boundaries
+
+1. **Loopback Port Binding in Restricted Sandboxes**: Runtime health checks that bind `127.0.0.1` sockets require an environment permitting local socket `listen()`/`bind()`. In restricted sandboxes where loopback binding returns `EPERM`, socket-binding runtime tests must run outside the sandbox or use non-socket health probes.
+2. **macOS `tmpdir()` Symlink Canonicalization**: On macOS, `/var/folders/...` returned by `os.tmpdir()` is a symlink to `/private/var/folders/...`. Because the rollback engine enforces strict symlink rejection for safety, callers and tests passing temporary directories into `createRollbackManifest` or `executeRollback` should canonicalize paths with `realpathSync`.
+3. **Static vs. Dynamic Route & Kafka Discovery**: `analyzeDatabaseCloudAndApis` and `analyzeKafkaArchitecture` analyze static source patterns across Express, Fastify, Koa, NestJS, and KafkaJS/client code; dynamically generated route tables or runtime-only topic names loaded from external config services require runtime verification or `manualVerificationRequired` review.
+4. **External Registry & Native Binary Compilation**: Package metadata enrichment and native C++ addon (`node-gyp`) recompilation against Node 24 ABI require network access and native build toolchains in the target CI/CD environment when executed end-to-end.

@@ -24,6 +24,8 @@ import { syntaxDiagnostics } from '../core/edit.js';
 import { buildDependencyGraph } from '../deps/graph.js';
 import { detectFrameworksAndTooling } from '../deps/frameworks.js';
 import { evaluateQualityGates, type GateWaiver, type QualityGateResult } from '../enterprise/risk-gates.js';
+import { analyzeDatabaseCloudAndApis, type DiscoveredApiRoute, type InfraDbAndApiReport } from '../intelligence/infra-db-analyzer.js';
+import { analyzeKafkaArchitecture, type KafkaArchitectureReport } from '../intelligence/kafka-analyzer.js';
 import { verifyRuntimeExecution } from '../runtime/verifier.js';
 import type { PluginExtensionHost } from '../plugins/extension-host.js';
 
@@ -70,6 +72,13 @@ export function resolveMigrationLifecycleState(input: {
   return 'MIGRATION_APPLIED';
 }
 
+export type EnterpriseValidationStatus =
+  | 'passed'
+  | 'failed'
+  | 'warning'
+  | 'not-evaluated'
+  | 'requires-manual-verification';
+
 export interface MigrationValidationPipelineReport {
   schema: 1;
   dir: string;
@@ -87,6 +96,12 @@ export interface MigrationValidationPipelineReport {
   overallPassed: boolean;
   stages: PipelineStageOutcome[];
   qualityGates: QualityGateResult;
+  statusBreakdown: Array<{ area: string; status: EnterpriseValidationStatus; evidence: string }>;
+  unresolvedBlockers: string[];
+  manualVerificationRequired: string[];
+  kafkaReport?: KafkaArchitectureReport;
+  apiAndInfraReport?: InfraDbAndApiReport;
+  missingRoutes?: DiscoveredApiRoute[];
 }
 
 function hasScript(pkgJson: Record<string, unknown>, name: string): boolean {
@@ -120,6 +135,8 @@ export async function runValidationPipeline(
     runtimeEntry?: string;
     waivers?: GateWaiver[];
     extensionHost?: PluginExtensionHost;
+    baselineRoutes?: DiscoveredApiRoute[];
+    criticalFindingsCount?: number;
   } = {},
 ): Promise<MigrationValidationPipelineReport> {
   const absDir = path.resolve(dir);
@@ -267,6 +284,18 @@ export async function runValidationPipeline(
     });
   }
 
+  const kafkaReport = await analyzeKafkaArchitecture(absDir);
+  const apiAndInfraReport = await analyzeDatabaseCloudAndApis(absDir);
+  const missingRoutes: DiscoveredApiRoute[] = [];
+  if (Array.isArray(opts.baselineRoutes) && opts.baselineRoutes.length > 0) {
+    const currentSet = new Set(apiAndInfraReport.routes.map((r) => `${r.method} ${r.path}`));
+    for (const prev of opts.baselineRoutes) {
+      if (!currentSet.has(`${prev.method} ${prev.path}`)) missingRoutes.push(prev);
+    }
+  }
+  const kafkaCritical = kafkaReport.findings.filter((f) => f.severity === 'must-fix').length;
+  const criticalTotal = (syntaxPassed ? 0 : syntaxErrors.length) + (opts.criticalFindingsCount ?? 0) + kafkaCritical;
+
   const allChecksOk =
     transformationCompleted &&
     syntaxPassed &&
@@ -276,11 +305,12 @@ export async function runValidationPipeline(
     scriptOk.tests &&
     scriptOk.build &&
     runtimeValidationPassed &&
-    pluginHooksOk;
+    pluginHooksOk &&
+    missingRoutes.length === 0;
 
   const qualityGates = evaluateQualityGates(
     {
-      criticalFindings: syntaxPassed ? 0 : syntaxErrors.length,
+      criticalFindings: criticalTotal,
       peerConflicts,
       unapprovedBankingDomains: 0,
       validationPassed: allChecksOk,
@@ -294,6 +324,43 @@ export async function runValidationPipeline(
     overallPassed,
     requiresManualIntervention: !frameworkCompatPassed,
   });
+
+  const stageOf = (k: ValidationStageKey) => stages.find((s) => s.stage === k);
+  const toEntStatus = (s: PipelineStageOutcome | undefined, manualCond = false): EnterpriseValidationStatus => {
+    if (!s || s.status === 'skipped') return manualCond ? 'requires-manual-verification' : 'not-evaluated';
+    if (s.status === 'failed') return 'failed';
+    return manualCond ? 'warning' : 'passed';
+  };
+  const statusBreakdown: MigrationValidationPipelineReport['statusBreakdown'] = [
+    { area: 'Runtime Compatibility', status: toEntStatus(stageOf('runtime')), evidence: stageOf('runtime')?.detail ?? 'not run' },
+    { area: 'Dependency Health', status: toEntStatus(stageOf('dependencies')), evidence: stageOf('dependencies')?.detail ?? 'not run' },
+    { area: 'Build Results', status: toEntStatus(stageOf('build')), evidence: stageOf('build')?.detail ?? 'not run' },
+    { area: 'Test Results', status: toEntStatus(stageOf('tests')), evidence: stageOf('tests')?.detail ?? 'not run' },
+    {
+      area: 'API Comparison',
+      status: missingRoutes.length > 0 ? 'failed' : (apiAndInfraReport.duplicateRoutes.length > 0 ? 'warning' : 'passed'),
+      evidence: `${apiAndInfraReport.routes.length} routes, ${missingRoutes.length} missing, ${apiAndInfraReport.duplicateRoutes.length} duplicate`,
+    },
+    {
+      area: 'Kafka Analysis',
+      status: kafkaCritical > 0 ? 'failed' : (kafkaReport.findings.length > 0 ? 'requires-manual-verification' : 'passed'),
+      evidence: `${kafkaReport.topics.length} topics, ${kafkaReport.findings.length} finding(s)`,
+    },
+    {
+      area: 'Framework & Infra',
+      status: !frameworkCompatPassed ? 'requires-manual-verification' : 'passed',
+      evidence: stageOf('framework')?.detail ?? 'evaluated',
+    },
+  ];
+  const unresolvedBlockers = [
+    ...stages.filter((s) => s.status === 'failed').map((s) => `${s.stage}: ${s.detail}`),
+    ...(missingRoutes.length > 0 ? [`Missing API routes: ${missingRoutes.map((r) => `${r.method} ${r.path}`).join(', ')}`] : []),
+    ...kafkaReport.findings.filter((f) => f.severity === 'must-fix').map((f) => `Kafka: ${f.title}`),
+  ];
+  const manualVerificationRequired = [
+    ...(!frameworkCompatPassed ? [`Framework upgrade review needed (${fwIssues} item(s))`] : []),
+    ...kafkaReport.findings.filter((f) => f.kind === 'requires-runtime-broker').map((f) => f.title),
+  ];
 
   return {
     schema: 1,
@@ -312,5 +379,11 @@ export async function runValidationPipeline(
     overallPassed: qualityGates.passed && allChecksOk,
     stages,
     qualityGates,
+    statusBreakdown,
+    unresolvedBlockers,
+    manualVerificationRequired,
+    kafkaReport,
+    apiAndInfraReport,
+    ...(missingRoutes.length > 0 ? { missingRoutes } : {}),
   };
 }

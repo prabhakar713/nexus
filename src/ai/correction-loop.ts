@@ -107,8 +107,10 @@ export async function runSelfCorrectionLoop(
 
     // Attempt bounded deterministic repair or approved AI proposal
     let actionTaken = `Analyzed ${analysis.category}: ${analysis.recommendedFix}`;
-    const candidateFile = failedStages[0]?.detail.split(':')[0]?.trim();
-    const isCodeFile = Boolean(candidateFile && /\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(candidateFile));
+    const detailText = failedStages[0]?.detail ?? rawErr;
+    const fileMatch = detailText.match(/([A-Za-z0-9_./-]+\.(?:ts|tsx|js|jsx|mjs|cjs))/);
+    const candidateFile = fileMatch?.[1]?.trim();
+    const isCodeFile = Boolean(candidateFile);
     if (analysis.category === 'parsing-failure' || analysis.category === 'runtime-regression') {
       if (candidateFile && isCodeFile) {
         const fix = await generateIntelligentFix(

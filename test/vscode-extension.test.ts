@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -279,6 +279,37 @@ if (!module.parent) { enc('ok'); }
       const resolvedNode = ext.resolveNodeBin(path.resolve('.'));
       expect(resolvedNode).not.toContain('node-v14');
       expect(existsSync(resolvedNode)).toBe(true);
+
+      // 5. Verify package.json version alignment & command parity
+      const corePkg = JSON.parse(readFileSync(path.resolve('package.json'), 'utf8')) as { version: string };
+      const extPkg = JSON.parse(readFileSync(path.resolve('vscode-extension/package.json'), 'utf8')) as {
+        version: string;
+        contributes: { commands: Array<{ command: string }> };
+      };
+      expect(extPkg.version).toBe(corePkg.version);
+      const declaredCmds = new Set(extPkg.contributes.commands.map((c) => c.command));
+      for (const cmd of ['nexus.recommend', 'nexus.validate', 'nexus.enterpriseAnalyze', 'nexus.applySafe', 'nexus.rollback']) {
+        expect(declaredCmds.has(cmd)).toBe(true);
+        expect(commands.has(cmd)).toBe(true);
+      }
+
+      // 6. Verify runNexus honors CancellationToken before spawn
+      const cliRunner = require(path.join(extDir, 'lib', 'cli-runner.js'));
+      await expect(
+        cliRunner.runNexus(pilotDir, ['detect', pilotDir], { appendLine: () => {} }, { isCancellationRequested: true }),
+      ).rejects.toThrow(/cancelled/i);
+
+      // 7. Verify nexus.applySafe creates a rollback manifest and nexus.rollback restores it
+      const applyTarget = legacyUri.fsPath;
+      const beforeApply = readFileSync(applyTarget, 'utf8');
+      await commands.get('nexus.applySafe')!();
+      const entDir = path.join(pilotDir, '.nexus-enterprise');
+      const manifests = existsSync(entDir) ? readdirSync(entDir).filter((f) => f.startsWith('rollback-') && f.endsWith('.json')) : [];
+      expect(manifests.length).toBeGreaterThanOrEqual(1);
+
+      const rbRes = (await commands.get('nexus.rollback')!(path.join(entDir, manifests[0]!))) as { restored: string[] };
+      expect(rbRes.restored.length).toBeGreaterThanOrEqual(1);
+      expect(readFileSync(applyTarget, 'utf8')).toBe(beforeApply);
     } finally {
       Module._load = origLoad;
     }

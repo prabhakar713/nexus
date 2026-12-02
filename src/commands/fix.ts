@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline/promises';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { Node, SyntaxKind, type CallExpression, type SourceFile } from 'ts-morph';
 import { newAnalysisProject } from '../core/project.js';
@@ -8,6 +8,8 @@ import { applyEdits, verifyOutsideRanges, verifyReparse, type TextEdit } from '.
 import { assertSafeToWrite, isClean, isGitRepo } from '../core/git.js';
 import { writeAtomic } from '../core/safe-write.js';
 import { resolveExpression } from '../core/binding.js';
+import { createRollbackManifest, executeRollback } from '../enterprise/rollback.js';
+import { runValidationPipeline } from '../healing/validation-pipeline.js';
 
 export interface FixCandidate {
   id: string;
@@ -25,6 +27,9 @@ export interface FixReport {
   candidates: Array<Omit<FixCandidate, 'edit'> & { applied: boolean }>;
   appliedCount: number;
   skippedCount: number;
+  manifestPath?: string;
+  rolledBack?: boolean;
+  validationPassed?: boolean;
 }
 
 function findCandidatesInFile(rel: string, sf: SourceFile): FixCandidate[] {
@@ -37,10 +42,16 @@ function findCandidatesInFile(rel: string, sf: SourceFile): FixCandidate[] {
     if (Node.isNewExpression(n) || Node.isCallExpression(n)) {
       const expr = n.getExpression();
       if (Node.isIdentifier(expr) && expr.getText() === 'Buffer') {
+        const resolved = resolveExpression(expr);
+        // Skip shadowed local Buffer declarations (e.g., class Buffer {} or const Buffer = ...)
+        if (resolved.kind === 'local' || resolved.kind === 'module') return;
         const args = n.getArguments();
         if (args.length >= 1 && args.length <= 2) {
           const first = args[0]!;
-          const isNumeric = Node.isNumericLiteral(first) || /^(len|size|length|n|bytes)$/i.test(first.getText());
+          const isNumeric =
+            Node.isNumericLiteral(first) ||
+            first.getType().isNumber() ||
+            /^(len|size|length|n|bytes)$/i.test(first.getText());
           const replacement = isNumeric && args.length === 1
             ? `Buffer.alloc(${first.getText()})`
             : `Buffer.from(${args.map((a) => a.getText()).join(', ')})`;
@@ -81,7 +92,12 @@ function findCandidatesInFile(rel: string, sf: SourceFile): FixCandidate[] {
         const r = resolveExpression(callee.getExpression());
         if (r.kind === 'module' && r.ref.module === 'fs') {
           const args = n.getArguments();
-          if (args.length >= 1 && /^(fd|fileDescriptor|desc)$/i.test(args[0]!.getText())) {
+          const firstArg = args[0];
+          const isNumericFd = Boolean(
+            firstArg &&
+            (firstArg.getType().isNumber() || /^(fd|fileDescriptor|desc)$/i.test(firstArg.getText())),
+          );
+          if (args.length >= 1 && isNumericFd) {
             const nameNode = callee.getNameNode();
             const replacement = callee.getName() === 'truncate' ? 'ftruncate' : 'ftruncateSync';
             out.push({
@@ -106,6 +122,8 @@ export interface RunFixOptions {
   force?: boolean;
   acceptAll?: boolean;
   interactive?: boolean;
+  validate?: boolean;
+  rollbackDir?: string;
   promptFn?: (candidate: FixCandidate) => Promise<boolean>;
 }
 
@@ -151,6 +169,10 @@ export async function runFix(projectDir: string, opts: RunFixOptions = {}): Prom
   }
 
   let appliedCount = 0;
+  let manifestPath: string | undefined;
+  let rolledBack = false;
+  let validationPassed: boolean | undefined;
+
   if (opts.write && accepted.size > 0) {
     const byFile = new Map<string, FixCandidate[]>();
     for (const c of allCandidates) {
@@ -159,6 +181,9 @@ export async function runFix(projectDir: string, opts: RunFixOptions = {}): Prom
       list.push(c);
       byFile.set(c.file, list);
     }
+
+    const rollbackChanges: Array<{ rel: string; before: Buffer; after: Buffer }> = [];
+    const stagedWrites: Array<{ abs: string; next: string; count: number }> = [];
 
     for (const [rel, list] of byFile) {
       const abs = path.join(root, rel);
@@ -171,8 +196,29 @@ export async function runFix(projectDir: string, opts: RunFixOptions = {}): Prom
       if (verifyReparse(rel, raw, next) !== null) {
         throw new Error(`Post-edit syntax verification failed for ${rel}`);
       }
-      writeAtomic(abs, next);
-      appliedCount += list.length;
+      rollbackChanges.push({ rel, before: Buffer.from(raw, 'utf8'), after: Buffer.from(next, 'utf8') });
+      stagedWrites.push({ abs, next, count: list.length });
+    }
+
+    if (rollbackChanges.length > 0) {
+      const rbDir = path.resolve(opts.rollbackDir ?? path.join(root, '.nexus-rollback'));
+      mkdirSync(rbDir, { recursive: true });
+      manifestPath = createRollbackManifest(`fix-${Date.now()}`, realpathSync(root), rollbackChanges, realpathSync(rbDir)).manifestPath;
+    }
+
+    for (const w of stagedWrites) {
+      writeAtomic(w.abs, w.next);
+      appliedCount += w.count;
+    }
+
+    if (opts.validate && manifestPath) {
+      const pipeline = await runValidationPipeline(root, { transformationCompleted: true });
+      validationPassed = pipeline.overallPassed;
+      if (!pipeline.overallPassed) {
+        executeRollback(manifestPath, { force: true });
+        rolledBack = true;
+        appliedCount = 0;
+      }
     }
   }
 
@@ -182,9 +228,12 @@ export async function runFix(projectDir: string, opts: RunFixOptions = {}): Prom
     mode: opts.write ? 'write' : 'dry-run',
     candidates: allCandidates.map(({ edit: _e, ...rest }) => ({
       ...rest,
-      applied: Boolean(opts.write && accepted.has(rest.id)),
+      applied: Boolean(opts.write && !rolledBack && accepted.has(rest.id)),
     })),
     appliedCount,
     skippedCount: allCandidates.length - appliedCount,
+    manifestPath,
+    rolledBack,
+    validationPassed,
   };
 }

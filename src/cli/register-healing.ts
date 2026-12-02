@@ -9,6 +9,14 @@ import path from 'node:path';
 import type { CliContext } from '../core/cmd.js';
 import { runAutonomousDiagnostics, renderDiagnosticsMarkdown } from '../healing/diagnostics.js';
 import { classifyFailure } from '../healing/failure-classifier.js';
+import { detectInDir } from '../detect/index.js';
+import { analyzeDependencyIntelligence } from '../deps/intelligence.js';
+import { discoverEnterpriseInventory } from '../enterprise/multi-service.js';
+import { analyzeDatabaseCloudAndApis } from '../intelligence/infra-db-analyzer.js';
+import { analyzeKafkaArchitecture } from '../intelligence/kafka-analyzer.js';
+import { analyzeTypeScriptAndModules } from '../intelligence/ts-module-analyzer.js';
+import { buildEnterpriseRecommendations, filterRecommendations, type RecommendationRisk } from '../intelligence/recommendation-engine.js';
+import { planMigration } from '../kb/index.js';
 
 export function registerHealing(ctx: CliContext): void {
   ctx.withAudit(
@@ -52,6 +60,54 @@ export function registerHealing(ctx: CliContext): void {
         `Retryable  : ${analysis.retryable ? 'Yes' : 'No'}`,
       ];
       return { exitCode: 0, stdoutText: lines.join('\n') + '\n' };
+    });
+  });
+
+  ctx.withAudit(
+    ctx.program
+      .command('recommend <projectDir>')
+      .description('Generate evidence-backed Node.js 24 migration recommendations (dependencies, frameworks, Kafka, APIs, TypeScript, runtime).')
+      .option('--from <major>', 'Source Node.js major', '18')
+      .option('--to <major>', 'Target Node.js major', '24')
+      .option('--criticality <level>', 'Filter by criticality (critical|high|medium|low)')
+      .option('--framework <name>', 'Filter by framework name')
+      .option('--kafka', 'Filter to Kafka recommendations only')
+      .option('--api', 'Filter to API/infrastructure recommendations only')
+      .option('--json', 'Output as JSON'),
+  ).action(async (projectDir: string, opts: { from: string; to: string; criticality?: string; framework?: string; kafka?: boolean; api?: boolean; json?: boolean }) => {
+    await ctx.run(async () => {
+      const absDir = path.resolve(projectDir);
+      const fromMajor = Number(opts.from);
+      const toMajor = Number(opts.to);
+      const [detect, depsIntel, kafka, apiAndInfra] = await Promise.all([
+        detectInDir(absDir),
+        analyzeDependencyIntelligence(absDir, fromMajor, toMajor),
+        analyzeKafkaArchitecture(absDir),
+        analyzeDatabaseCloudAndApis(absDir),
+      ]);
+      const report = buildEnterpriseRecommendations({
+        fromMajor,
+        toMajor,
+        inventory: discoverEnterpriseInventory(absDir, toMajor),
+        depsIntel,
+        detect,
+        kbPlan: planMigration(fromMajor, toMajor),
+        kafka,
+        apiAndInfra,
+        tsModule: analyzeTypeScriptAndModules(absDir, toMajor),
+      });
+      const filtered = filterRecommendations(report, {
+        criticality: opts.criticality as RecommendationRisk | undefined,
+        framework: opts.framework,
+        kafka: Boolean(opts.kafka),
+        api: Boolean(opts.api),
+      });
+      const out = { ...report, totalRecommendations: filtered.length, recommendations: filtered };
+      if (opts.json) return { exitCode: 0, stdout: out };
+      const lines = filtered.map(
+        (r) => `[${r.id}] (${r.riskLevel.toUpperCase()}) ${r.problem} — ${r.recommendedFix} [${r.automationAvailability ?? (r.automationAvailable ? 'auto' : 'manual')}]`,
+      );
+      return { exitCode: 0, stdoutText: (lines.length ? lines.join('\n') : 'No recommendations found.') + '\n' };
     });
   });
 }

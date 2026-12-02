@@ -37,7 +37,7 @@ export interface AnalyzeOptions {
 }
 
 /** Verified mapping from NX-R* detect rule IDs to automated nexus.* recipe IDs. */
-const DETECT_RULE_TO_RECIPES: Record<string, string[]> = {
+export const DETECT_RULE_TO_RECIPES: Record<string, string[]> = {
   'NX-R004': ['nexus.slowbuffer'],
   'NX-R005': ['nexus.fs-access-constants'],
   'NX-R007': ['nexus.util-extend'],

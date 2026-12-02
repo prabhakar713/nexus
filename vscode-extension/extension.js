@@ -1,6 +1,7 @@
 'use strict';
 
 const vscode = require('vscode');
+const { createHash } = require('node:crypto');
 const { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const os = require('node:os');
@@ -251,7 +252,7 @@ const SAFE_RECIPES = [
 
 const AUTO_FIX_RULES = new Set([
   'NX-R003', 'NX-R004', 'NX-R005', 'NX-R006', 'NX-R007', 'NX-R009', 'NX-R010', 'NX-R012',
-  'NX-R014', 'NX-R016', 'NX-R017', 'NX-R018', 'NX-R019', 'NX-R021', 'NX-R022', 'NX-R030',
+  'NX-R016', 'NX-R017', 'NX-R018', 'NX-R019', 'NX-R021', 'NX-R030',
   'NX-R031', 'NX-R032', 'NX-R034', 'NX-R058', 'NX-R060',
 ]);
 
@@ -260,6 +261,7 @@ const RULE_TITLES = {
   'NX-R002': 'tls.createSecurePair',
   'NX-R003': 'url.parse / url.resolve',
   'NX-R004': 'SlowBuffer',
+  'NX-R005': 'fs.F_OK / R_OK',
   'NX-R006': 'process.assert',
   'NX-R007': 'util._extend',
   'NX-R008': 'util.log',
@@ -269,7 +271,6 @@ const RULE_TITLES = {
   'NX-R014': 'fs.rmdir(recursive)',
   'NX-R016': 'util.is* helper',
   'NX-R017': 'Dirent.path',
-  'NX-R022': 'fs.F_OK / R_OK',
   'NX-R028': 'punycode module',
   'NX-R030': 'new fs.Stats / Hash',
   'NX-R035': 'OpenSSL 3 legacy alg',
@@ -513,7 +514,7 @@ class NexusTreeProvider {
         { label: '9. Open HTML Report', desc: 'full-report.html', cmd: 'nexus.openReport', icon: 'file-code' },
         { label: '10. Rollback Manifest', desc: 'restore snapshot', cmd: 'nexus.rollback', icon: 'discard' },
         (() => {
-          const fixes = this.root ? readFixHistoryLocal(this.root) : [];
+          const fixes = this.rootDir ? readFixHistoryLocal(this.rootDir) : [];
           const resolved = fixes.filter((f) => f.resolutionStatus === 'resolved').length;
           return {
             label: '11. Review Fixes & Agent Chat',
@@ -592,6 +593,16 @@ function activate(context) {
   context.subscriptions.push(vscode.window.registerTreeDataProvider('nexus.findingsView', provider));
 
   const getRoot = () => activeRoot || resolveDefaultRoot(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath);
+
+  const runWithProgress = async (title, fn) => {
+    if (typeof vscode.window.withProgress === 'function') {
+      return vscode.window.withProgress(
+        { location: vscode.ProgressLocation?.Notification ?? 15, title, cancellable: true },
+        (_progress, token) => fn(token),
+      );
+    }
+    return fn(undefined);
+  };
 
   const refreshDetect = async () => {
     const root = getRoot();
@@ -679,12 +690,12 @@ function activate(context) {
         const actions = [];
 
         for (const f of items) {
-          if (isAutoFixable(f) && f.confidence === 'SAFE') {
+          if (isAutoFixable(f)) {
             const runAct = new vscode.CodeAction(`NEXUS Auto: Apply SAFE Rewrites (${f.ruleId})`, vscode.CodeActionKind.QuickFix);
             runAct.command = { command: 'nexus.applySafe', title: 'Apply SAFE Rewrites' };
             runAct.isPreferred = true;
             actions.push(runAct);
-          } else if (isAutoFixable(f)) {
+          } else {
             const proposeAct = new vscode.CodeAction(`NEXUS Propose: Review & Preview ${f.ruleId} (${f.confidence})`, vscode.CodeActionKind.QuickFix);
             proposeAct.command = { command: 'nexus.previewDryRun', title: 'Preview NEXUS Rewrite' };
             actions.push(proposeAct);
@@ -717,11 +728,16 @@ function activate(context) {
       await refreshDetect();
     }),
     vscode.commands.registerCommand('nexus.jumpToLine', async (filePath, line) => {
-      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
-      const ed = await vscode.window.showTextDocument(doc);
-      const pos = new vscode.Position(Math.max(0, line - 1), 0);
-      ed.selection = new vscode.Selection(pos, pos);
-      ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+      try {
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+        const ed = await vscode.window.showTextDocument(doc);
+        const pos = new vscode.Position(Math.max(0, (Number(line) || 1) - 1), 0);
+        ed.selection = new vscode.Selection(pos, pos);
+        ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+      } catch (e) {
+        log.appendLine(`Jump error: ${e.message}`);
+        vscode.window.showErrorMessage(`NEXUS could not open ${filePath}: ${e.message}`);
+      }
     }),
     vscode.commands.registerCommand('nexus.testGen', async () => {
       const root = getRoot();
@@ -746,7 +762,7 @@ function activate(context) {
         if (typeof vscode.window.createWebviewPanel === 'function') {
           let previewReport = null;
           try {
-            previewReport = await runNexus(root, ['preview', root, '--to', String(getTargetMajor())], log);
+            previewReport = await runNexus(root, ['preview', root, '--from', detectSourceMajor(root), '--to', String(getTargetMajor())], log);
           } catch {
             previewReport = {
               fromMajor: Number(detectSourceMajor(root)) || 18,
@@ -777,8 +793,9 @@ function activate(context) {
       if (!root) return;
       try {
         const res = await runNexus(root, ['plan', '--project', root], log);
+        const detail = res.reason ? ` — ${res.reason}` : ` | Rungs: ${(res.rungs || []).length}`;
         vscode.window.showInformationMessage(
-          `NEXUS Plan (${res.status}): Node ${res.current ?? '?'} -> ${res.target} | Rungs: ${(res.rungs || []).length}`,
+          `NEXUS Plan (${res.status}): Node ${res.current ?? '?'} -> ${res.target}${detail}`,
         );
         return res;
       } catch (e) {
@@ -790,18 +807,36 @@ function activate(context) {
       const root = getRoot();
       if (!root) return;
       let manifestPath = manifestPathArg;
-      if (!manifestPath && typeof vscode.window.showInputBox === 'function') {
-        manifestPath = await vscode.window.showInputBox({
-          prompt: 'Enter path to NEXUS rollback manifest JSON file',
-          placeHolder: path.join(root, '.nexus-enterprise', 'rollback-mig-....json'),
-        });
+      if (!manifestPath) {
+        const entDir = path.join(root, '.nexus-enterprise');
+        const discovered = existsSync(entDir)
+          ? readdirSync(entDir).filter((f) => f.startsWith('rollback-') && f.endsWith('.json')).sort().reverse()
+          : [];
+        if (discovered.length > 0 && typeof vscode.window.showQuickPick === 'function') {
+          const pick = await vscode.window.showQuickPick(
+            discovered.map((f) => ({ label: f, description: path.join(entDir, f), fullPath: path.join(entDir, f) })),
+            { placeHolder: 'Select NEXUS rollback manifest' },
+          );
+          if (pick) manifestPath = pick.fullPath;
+        } else if (typeof vscode.window.showInputBox === 'function') {
+          manifestPath = await vscode.window.showInputBox({
+            prompt: 'Enter path to NEXUS rollback manifest JSON file',
+            placeHolder: path.join(root, '.nexus-enterprise', 'rollback-mig-....json'),
+          });
+        }
       }
       if (!manifestPath) return;
       try {
         const res = await runNexus(root, ['rollback', '--manifest', manifestPath, '--json'], log);
-        vscode.window.showInformationMessage(
-          `NEXUS Rollback: restored ${res.restored.length} file(s), skipped ${res.skippedDeveloperModified.length} developer-modified file(s).`,
-        );
+        if (Array.isArray(res.errors) && res.errors.length > 0) {
+          vscode.window.showErrorMessage(
+            `NEXUS Rollback completed with ${res.errors.length} error(s): ${res.errors[0].file || ''} ${res.errors[0].message || ''}`.trim(),
+          );
+        } else {
+          vscode.window.showInformationMessage(
+            `NEXUS Rollback: restored ${res.restored.length} file(s), skipped ${res.skippedDeveloperModified.length} developer-modified file(s).`,
+          );
+        }
         await refreshDetect();
         return res;
       } catch (e) {
@@ -812,11 +847,62 @@ function activate(context) {
     vscode.commands.registerCommand('nexus.applySafe', async () => {
       const root = getRoot();
       if (!root) return;
-      const args = ['run', root, '--type-aware', '--write'];
-      for (const r of SAFE_RECIPES) args.push('--recipe', r);
+      const dryArgs = ['run', root, '--type-aware'];
+      for (const r of SAFE_RECIPES) dryArgs.push('--recipe', r);
+      const writeArgs = ['run', root, '--type-aware', '--write', '--force'];
+      for (const r of SAFE_RECIPES) writeArgs.push('--recipe', r);
       try {
-        const res = await runNexus(root, args, log);
+        const previewRes = await runNexus(root, dryArgs, log);
+        const candidateFiles = Array.from(
+          new Set(
+            [...(previewRes.changed || []), ...(previewRes.sites || [])]
+              .map((c) => String(c?.file || c || ''))
+              .filter(Boolean),
+          ),
+        );
+        const beforeSnapshots = new Map();
+        for (const rel of candidateFiles) {
+          const abs = path.isAbsolute(rel) ? rel : path.resolve(root, rel);
+          if (existsSync(abs)) beforeSnapshots.set(rel, readFileSync(abs));
+        }
+
+        const res = await runNexus(root, writeArgs, log);
         const changedFiles = (res.changed || []).map((c) => String(c.file || c));
+
+        // Persist a compatible rollback manifest for Step 10 (nexus.rollback)
+        if (beforeSnapshots.size > 0) {
+          const migId = `vscode-${Date.now()}`;
+          const entDir = path.join(root, '.nexus-enterprise');
+          const snapDir = path.join(entDir, 'snapshots', migId);
+          mkdirSync(snapDir, { recursive: true });
+          const manifestFiles = [];
+          let idx = 0;
+          for (const [rel, beforeBuf] of beforeSnapshots.entries()) {
+            const abs = path.isAbsolute(rel) ? rel : path.resolve(root, rel);
+            if (!existsSync(abs)) continue;
+            const afterBuf = readFileSync(abs);
+            const snapFile = `${idx++}.bak`;
+            writeFileSync(path.join(snapDir, snapFile), beforeBuf);
+            manifestFiles.push({
+              rel: (path.isAbsolute(rel) ? path.relative(root, rel) : rel).replace(/\\/g, '/'),
+              beforeSha256: createHash('sha256').update(beforeBuf).digest('hex'),
+              afterSha256: createHash('sha256').update(afterBuf).digest('hex'),
+              snapshotFile: snapFile,
+            });
+          }
+          if (manifestFiles.length > 0) {
+            writeFileSync(
+              path.join(entDir, `rollback-${migId}.json`),
+              JSON.stringify(
+                { schema: 1, kind: 'nexus-rollback-manifest/1', migrationId: migId, projectDir: root, createdAt: new Date().toISOString(), files: manifestFiles },
+                null,
+                2,
+              ) + '\n',
+              'utf8',
+            );
+          }
+        }
+
         const gitInfo = captureGitDiffLocal(root, changedFiles);
         recordWorkspaceFix(root, {
           ruleId: 'SAFE-RECIPES',
@@ -877,6 +963,60 @@ function activate(context) {
       } catch (e) {
         log.appendLine(`Diagnose error: ${e.message}`);
         vscode.window.showErrorMessage(`NEXUS diagnose failed: ${e.message}`);
+      }
+    }),
+    vscode.commands.registerCommand('nexus.recommend', async () => {
+      const root = getRoot();
+      if (!root) return;
+      const fromMajor = detectSourceMajor(root);
+      const targetMajor = getTargetMajor();
+      try {
+        const res = await runWithProgress(`NEXUS Recommendations (${fromMajor} -> ${targetMajor})`, (token) =>
+          runNexus(root, ['recommend', root, '--from', fromMajor, '--to', targetMajor, '--json'], log, token),
+        );
+        const doc = await vscode.workspace.openTextDocument({ content: JSON.stringify(res, null, 2), language: 'json' });
+        await vscode.window.showTextDocument(doc);
+        return res;
+      } catch (e) {
+        log.appendLine(`Recommend error: ${e.message}`);
+        vscode.window.showErrorMessage(`NEXUS recommend failed: ${e.message}`);
+      }
+    }),
+    vscode.commands.registerCommand('nexus.validate', async () => {
+      const root = getRoot();
+      if (!root) return;
+      const targetMajor = getTargetMajor();
+      try {
+        const res = await runWithProgress(`NEXUS Validate (Node ${targetMajor})`, (token) =>
+          runNexus(root, ['validate', root, '--node', resolveNodeBin(root)], log, token),
+        );
+        const ok = res?.overallPassed !== false && res?.passed !== false;
+        vscode.window.showInformationMessage(`NEXUS Validate (Node ${targetMajor}): ${ok ? 'PASSED' : 'FAILED'}`);
+        return res;
+      } catch (e) {
+        log.appendLine(`Validate error: ${e.message}`);
+        vscode.window.showErrorMessage(`NEXUS validate failed: ${e.message}`);
+      }
+    }),
+    vscode.commands.registerCommand('nexus.enterpriseAnalyze', async () => {
+      const root = getRoot();
+      if (!root) return;
+      const fromMajor = detectSourceMajor(root);
+      const targetMajor = getTargetMajor();
+      try {
+        const [recRes, invRes] = await runWithProgress('NEXUS Enterprise Inventory & Recommendations', (token) =>
+          Promise.all([
+            runNexus(root, ['recommend', root, '--from', fromMajor, '--to', targetMajor, '--json'], log, token),
+            runNexus(root, ['inventory', root], log, token).catch(() => null),
+          ]),
+        );
+        const payload = { schema: 1, recommendations: recRes, inventory: invRes };
+        const doc = await vscode.workspace.openTextDocument({ content: JSON.stringify(payload, null, 2), language: 'json' });
+        await vscode.window.showTextDocument(doc);
+        return payload;
+      } catch (e) {
+        log.appendLine(`Enterprise analyze error: ${e.message}`);
+        vscode.window.showErrorMessage(`NEXUS enterprise analyze failed: ${e.message}`);
       }
     }),
     vscode.commands.registerCommand('nexus.runtimeVerify', async () => {
@@ -972,12 +1112,17 @@ function activate(context) {
           try {
             const outDir = path.join(os.tmpdir(), 'nexus-vscode-report', path.basename(root));
             const rep = await runNexus(root, ['report', root, '--from', detectSourceMajor(root), '--to', String(getTargetMajor()), '--out', outDir, '--format', 'json'], log);
-            const reportJsonPath = rep?.file || path.join(outDir, 'report.json');
-            if (existsSync(reportJsonPath)) {
-              const parsed = JSON.parse(readFileSync(reportJsonPath, 'utf8'));
-              if (Array.isArray(parsed?.fixesApplied) && parsed.fixesApplied.length > 0) {
-                writeFixHistoryLocal(root, parsed.fixesApplied);
-                synced = parsed.fixesApplied;
+            if (Array.isArray(rep?.fixesApplied) && rep.fixesApplied.length > 0) {
+              writeFixHistoryLocal(root, rep.fixesApplied);
+              synced = rep.fixesApplied;
+            } else {
+              const reportJsonPath = rep?.file || path.join(outDir, 'report.json');
+              if (existsSync(reportJsonPath)) {
+                const parsed = JSON.parse(readFileSync(reportJsonPath, 'utf8'));
+                if (Array.isArray(parsed?.fixesApplied) && parsed.fixesApplied.length > 0) {
+                  writeFixHistoryLocal(root, parsed.fixesApplied);
+                  synced = parsed.fixesApplied;
+                }
               }
             }
           } catch { /* ignore */ }

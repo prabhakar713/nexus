@@ -41,10 +41,12 @@ export function applyTypeAwarePass(projectDir: string, report: DetectReport): De
   const promotedKeys = new Set<string>();
 
   const r011Sites = report.findings.filter((f) => f.ruleId === 'NX-R011');
-  const r001Or006Sites = report.findings.filter((f) => f.ruleId === 'NX-R001' || f.ruleId === 'NX-R006');
-  if (r011Sites.length > 0 || r001Or006Sites.length > 0) {
+  const typeSuppressedSites = report.findings.filter(
+    (f) => f.ruleId === 'NX-R001' || f.ruleId === 'NX-R006' || f.ruleId === 'NX-R003' || f.ruleId === 'NX-R012',
+  );
+  if (r011Sites.length > 0 || typeSuppressedSites.length > 0) {
     const byFile = new Map<string, Set<number>>();
-    for (const s of [...r011Sites, ...r001Or006Sites]) {
+    for (const s of [...r011Sites, ...typeSuppressedSites]) {
       const key = s.file.replace(/\\/g, '/');
       if (!byFile.has(key)) byFile.set(key, new Set());
       byFile.get(key)!.add(s.line);
@@ -71,7 +73,7 @@ export function applyTypeAwarePass(projectDir: string, report: DetectReport): De
         } else if (prop === 'parse' && pa.getExpression().getText() !== 'url') {
           const recvType = pa.getExpression().getType().getText();
           if (recvType && recvType !== 'any' && recvType !== 'unknown' && !/Url|typeof import\(["'](?:node:)?url["']\)/i.test(recvType)) {
-            suppressedKeys.add(`NX-R006:${rel}:${line}`);
+            suppressedKeys.add(`NX-R003:${rel}:${line}`);
             suppressedNonNode++;
           }
         }
@@ -83,7 +85,7 @@ export function applyTypeAwarePass(projectDir: string, report: DetectReport): De
         if (ne.getExpression().getText() === 'Buffer') {
           const ctorType = ne.getExpression().getType().getText();
           if (ctorType && ctorType !== 'any' && ctorType !== 'unknown' && !/BufferConstructor/.test(ctorType)) {
-            suppressedKeys.add(`NX-R001:${rel}:${line}`);
+            suppressedKeys.add(`NX-R012:${rel}:${line}`);
             suppressedNonNode++;
           }
         }
@@ -95,7 +97,7 @@ export function applyTypeAwarePass(projectDir: string, report: DetectReport): De
     .filter((f) => {
       const k = `${f.file.replace(/\\/g, '/')}:${f.line}`;
       if (f.ruleId === 'NX-R011' && suppressedKeys.has(k)) return false;
-      if ((f.ruleId === 'NX-R001' || f.ruleId === 'NX-R006') && suppressedKeys.has(`${f.ruleId}:${k}`)) return false;
+      if ((f.ruleId === 'NX-R012' || f.ruleId === 'NX-R003') && suppressedKeys.has(`${f.ruleId}:${k}`)) return false;
       return true;
     })
     .map((f) =>

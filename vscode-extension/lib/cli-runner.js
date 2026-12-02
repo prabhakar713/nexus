@@ -116,23 +116,41 @@ function resolveNodeBin(rootDir) {
   return fallbackRunnable || cfg || 'node';
 }
 
-function runNexus(rootDir, args, log) {
+function runNexus(rootDir, args, log, token) {
   const cli = resolveCliPath(rootDir);
   if (!cli) {
     return Promise.reject(new Error('NEXUS CLI not found. Set nexus.cliPath in VS Code Settings, set NEXUS_CLI_PATH, or install nexus globally.'));
+  }
+  if (token && token.isCancellationRequested) {
+    return Promise.reject(new Error('NEXUS command cancelled.'));
   }
   const isWinCmd = cli.kind === 'bin' && process.platform === 'win32' && /\.(cmd|bat)$/i.test(cli.path);
   const cmd = isWinCmd ? (process.env.COMSPEC || 'cmd.exe') : (cli.kind === 'bin' ? cli.path : resolveNodeBin(rootDir));
   const cmdArgs = isWinCmd ? ['/d', '/s', '/c', cli.path, ...args] : (cli.kind === 'bin' ? args : [cli.path, ...args]);
   if (log) log.appendLine(`Running: ${cmd} ${cmdArgs.join(' ')}`);
   return new Promise((resolve, reject) => {
+    let settled = false;
     const child = spawn(cmd, cmdArgs, { shell: false });
+    const cancelSub = token && typeof token.onCancellationRequested === 'function'
+      ? token.onCancellationRequested(() => {
+          if (settled) return;
+          settled = true;
+          try { child.kill('SIGTERM'); } catch { /* ignore */ }
+          reject(new Error('NEXUS command cancelled.'));
+        })
+      : null;
     const outChunks = [];
     const errChunks = [];
     child.stdout.on('data', (c) => outChunks.push(c));
     child.stderr.on('data', (c) => errChunks.push(c));
-    child.on('error', (err) => reject(err));
+    child.on('error', (err) => {
+      if (cancelSub && typeof cancelSub.dispose === 'function') cancelSub.dispose();
+      if (!settled) { settled = true; reject(err); }
+    });
     child.on('close', (code) => {
+      if (cancelSub && typeof cancelSub.dispose === 'function') cancelSub.dispose();
+      if (settled) return;
+      settled = true;
       const stdout = Buffer.concat(outChunks).toString('utf8');
       const stderr = Buffer.concat(errChunks).toString('utf8');
       if (log && stderr) log.appendLine(`stderr: ${stderr}`);

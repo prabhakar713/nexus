@@ -18,6 +18,20 @@ export interface AutoRepairResult {
   requiresApproval: boolean;
 }
 
+function insertImportPreservingHeader(sourceText: string, importLine: string): string {
+  const lines = sourceText.split('\n');
+  let insertAt = 0;
+  if (lines[0]?.startsWith('#!')) insertAt = 1;
+  while (
+    insertAt < lines.length &&
+    (/^\s*['"]use strict['"]\s*;?\s*$/.test(lines[insertAt]!) || /^\s*\/\//.test(lines[insertAt]!))
+  ) {
+    insertAt++;
+  }
+  lines.splice(insertAt, 0, importLine.trimEnd());
+  return lines.join('\n');
+}
+
 export function attemptSafeRepair(filePath: string, sourceText: string, code: RepairCode): AutoRepairResult {
   let candidate = sourceText;
   let explanation = '';
@@ -26,8 +40,9 @@ export function attemptSafeRepair(filePath: string, sourceText: string, code: Re
     if (!/from\s+['"](?:node:)?assert['"]|require\s*\(\s*['"](?:node:)?assert['"]\s*\)/.test(sourceText)) {
       const isEsm = /\bimport\s+/.test(sourceText) || /\bexport\s+/.test(sourceText);
       const importLine = isEsm ? `import assert from 'node:assert';\n` : `const assert = require('node:assert');\n`;
-      candidate = importLine + sourceText.replace(/\bprocess\.assert\s*\(/g, 'assert.ok(');
-      explanation = 'Added node:assert binding and rewrote process.assert(...) to assert.ok(...).';
+      const rewritten = sourceText.replace(/\bprocess\.assert\s*\(/g, 'assert.ok(');
+      candidate = insertImportPreservingHeader(rewritten, importLine);
+      explanation = 'Added node:assert binding (preserving shebang/header) and rewrote process.assert(...) to assert.ok(...).';
     }
   } else if (code === 'duplicate-semicolon') {
     candidate = sourceText.replace(/;;\s*$/gm, ';');

@@ -1,6 +1,23 @@
+import { lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { readConfigText } from './config-read.js';
 import { parseYamlBounded } from './yaml-parse.js';
+
+const MAX_LOCKFILE_BYTES = 64 * 1024 * 1024;
+
+function readLockfileText(file: string): { status: 'ok'; text: string } | { status: 'missing' | 'symlink' | 'too-large' | 'error' } {
+  try {
+    const st = lstatSync(file);
+    if (st.isSymbolicLink()) return { status: 'symlink' };
+    if (!st.isFile()) return { status: 'error' };
+    if (st.size > MAX_LOCKFILE_BYTES) return { status: 'too-large' };
+    return { status: 'ok', text: readFileSync(file, 'utf8') };
+  } catch (e) {
+    const code = e && typeof e === 'object' && 'code' in e ? String((e as { code?: unknown }).code) : '';
+    if (code === 'ENOENT') return { status: 'missing' };
+    return { status: 'error' };
+  }
+}
 
 /**
  * Read package-lock.json, read-only (T23). NEXUS never writes or regenerates a lockfile.
@@ -22,6 +39,10 @@ export interface LockPackage {
   hasInstallScript: boolean;
   optional: boolean;
   peer: boolean;
+  dependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  os?: string[];
+  cpu?: string[];
 }
 
 export interface LockRead {
@@ -105,7 +126,7 @@ function parseYarnLock(dir: string, file: string, text: string): LockRead {
     if (!doc || typeof doc !== 'object') throw new Error('yarn.lock is not valid YAML.');
     for (const [specList, rawEntry] of Object.entries(doc)) {
       if (specList === '__metadata' || !rawEntry || typeof rawEntry !== 'object') continue;
-      const entry = rawEntry as { version?: unknown; checksum?: unknown };
+      const entry = rawEntry as { version?: unknown; checksum?: unknown; dependencies?: Record<string, unknown>; peerDependencies?: Record<string, unknown> };
       const firstSpec = specList.split(',')[0] ?? specList;
       const name = packageNameFromSpec(firstSpec);
       const version = typeof entry.version === 'string' || typeof entry.version === 'number' ? String(entry.version) : null;
@@ -113,6 +134,10 @@ function parseYarnLock(dir: string, file: string, text: string): LockRead {
       const key = `${name}@${version ?? 'unknown'}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      const deps: Record<string, string> = {};
+      for (const [d, v] of Object.entries(entry.dependencies ?? {})) deps[d] = String(v);
+      const peers: Record<string, string> = {};
+      for (const [d, v] of Object.entries(entry.peerDependencies ?? {})) peers[d] = String(v);
       packages.push({
         key,
         name,
@@ -123,7 +148,9 @@ function parseYarnLock(dir: string, file: string, text: string): LockRead {
         enginesNode: null,
         hasInstallScript: false,
         optional: false,
-        peer: false,
+        peer: Object.keys(peers).length > 0,
+        ...(Object.keys(deps).length > 0 ? { dependencies: deps } : {}),
+        ...(Object.keys(peers).length > 0 ? { peerDependencies: peers } : {}),
       });
     }
     return {
@@ -143,6 +170,8 @@ function parseYarnLock(dir: string, file: string, text: string): LockRead {
   let version: string | null = null;
   let integrity: string | null = null;
   let optional = false;
+  let inDepsBlock = false;
+  let currentDeps: Record<string, string> = {};
 
   const flush = (): void => {
     if (currentSpecs.length === 0) return;
@@ -162,6 +191,7 @@ function parseYarnLock(dir: string, file: string, text: string): LockRead {
           hasInstallScript: false,
           optional,
           peer: false,
+          ...(Object.keys(currentDeps).length > 0 ? { dependencies: currentDeps } : {}),
         });
       }
     }
@@ -169,6 +199,8 @@ function parseYarnLock(dir: string, file: string, text: string): LockRead {
     version = null;
     integrity = null;
     optional = false;
+    inDepsBlock = false;
+    currentDeps = {};
   };
 
   for (const rawLine of text.split(/\r?\n/)) {
@@ -183,6 +215,18 @@ function parseYarnLock(dir: string, file: string, text: string): LockRead {
       continue;
     }
     if (currentSpecs.length === 0) continue;
+    if (/^(?:dependencies|optionalDependencies):$/.test(trimmed)) {
+      inDepsBlock = true;
+      continue;
+    }
+    if (inDepsBlock) {
+      if (/^\s{4,}|\t\t/.test(rawLine)) {
+        const dm = /^["']?([^"'\s]+)["']?\s+["']?([^"']+)["']?$/.exec(trimmed);
+        if (dm) currentDeps[dm[1]!] = dm[2]!.trim();
+        continue;
+      }
+      inDepsBlock = false;
+    }
     const vm = /^version\s+["']?([^"'\s]+)["']?/.exec(trimmed);
     if (vm) { version = vm[1]!; continue; }
     const im = /^integrity\s+["']?(\S+?)["']?$/.exec(trimmed);
@@ -231,7 +275,7 @@ function parsePnpmLock(dir: string, file: string, text: string): LockRead {
     devDependencies?: Record<string, unknown>;
     optionalDependencies?: Record<string, unknown>;
     importers?: Record<string, { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown>; optionalDependencies?: Record<string, unknown> }>;
-    packages?: Record<string, { engines?: { node?: unknown }; requiresBuild?: unknown; hasBin?: unknown; optional?: unknown; peerDependencies?: Record<string, unknown>; resolution?: { integrity?: unknown } }>;
+    packages?: Record<string, { engines?: { node?: unknown }; requiresBuild?: unknown; hasBin?: unknown; optional?: unknown; dependencies?: Record<string, unknown>; peerDependencies?: Record<string, unknown>; resolution?: { integrity?: unknown } }>;
   } | null;
   if (!doc || typeof doc !== 'object') throw new Error('pnpm-lock.yaml is not valid YAML.');
   const rawVer = Number.parseFloat(String(doc.lockfileVersion ?? '0'));
@@ -260,6 +304,10 @@ function parsePnpmLock(dir: string, file: string, text: string): LockRead {
     if (!entry || typeof entry !== 'object') continue;
     const { name, version } = parsePnpmPkgKey(rawKey);
     if (!name) continue;
+    const pnpmDeps: Record<string, string> = {};
+    for (const [d, v] of Object.entries(entry.dependencies ?? {})) pnpmDeps[d] = String(v);
+    const pnpmPeers: Record<string, string> = {};
+    for (const [d, v] of Object.entries(entry.peerDependencies ?? {})) pnpmPeers[d] = String(v);
     packages.push({
       key: rawKey,
       name,
@@ -270,7 +318,9 @@ function parsePnpmLock(dir: string, file: string, text: string): LockRead {
       enginesNode: typeof entry.engines?.node === 'string' ? entry.engines.node : null,
       hasInstallScript: entry.requiresBuild === true || entry.hasBin === true,
       optional: entry.optional === true,
-      peer: Boolean(entry.peerDependencies && Object.keys(entry.peerDependencies).length > 0),
+      peer: Object.keys(pnpmPeers).length > 0,
+      ...(Object.keys(pnpmDeps).length > 0 ? { dependencies: pnpmDeps } : {}),
+      ...(Object.keys(pnpmPeers).length > 0 ? { peerDependencies: pnpmPeers } : {}),
     });
   }
 
@@ -296,18 +346,18 @@ export function readLockfile(dir: string): LockRead {
 
   for (const c of candidates) {
     const file = path.join(rootDir, c.name);
-    const read = readConfigText(file);
+    const read = readLockfileText(file);
     if (read.status === 'missing') continue;
     if (read.status === 'symlink') throw new Error(`${c.name} is a symbolic link. NEXUS does not follow links and does not regenerate a lockfile.`);
     if (c.pm === 'pnpm') {
-      if (read.status === 'too-large' || read.status === 'error') throw new Error('pnpm-lock.yaml is not valid YAML.');
+      if (read.status !== 'ok') throw new Error('pnpm-lock.yaml is not valid YAML.');
       return parsePnpmLock(rootDir, file, read.text);
     }
     if (c.pm === 'yarn') {
-      if (read.status === 'too-large' || read.status === 'error') throw new Error('yarn.lock could not be read.');
+      if (read.status !== 'ok') throw new Error('yarn.lock could not be read.');
       return parseYarnLock(rootDir, file, read.text);
     }
-    if (read.status === 'too-large' || read.status === 'error') throw new Error('package-lock.json is not valid JSON.');
+    if (read.status !== 'ok') throw new Error('package-lock.json is not valid JSON.');
     let parsed: unknown;
     try { parsed = JSON.parse(read.text); } catch (e) {
       const msg = e instanceof Error ? e.message : '';
@@ -335,6 +385,7 @@ export function readLockfile(dir: string): LockRead {
         key, name: nameOfKey(key), realName: typeof p.name === 'string' && p.name.length > 0 ? p.name : nameOfKey(key),
         installed: key.includes('node_modules/') && p.link !== true, version: p.version ?? null, integrity: p.integrity ?? null, enginesNode: p.engines?.node ?? null,
         hasInstallScript: p.hasInstallScript === true, optional: p.optional === true, peer: p.peer === true,
+        ...(p.dependencies ? { dependencies: p.dependencies } : {}),
       });
     }
     return { file, lockfileName: 'package-lock.json', packageManager: 'npm', lockfileVersion: v, partial: false, missing: [], packages, direct };

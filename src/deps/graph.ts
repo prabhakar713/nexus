@@ -8,8 +8,10 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import fg from 'fast-glob';
 import semver from 'semver';
 import { readLockfile, type LockRead } from '../core/lockfile.js';
+import { readWorkspacePatterns } from '../core/workspaces.js';
 
 export type DependencyType = 'prod' | 'dev' | 'peer' | 'optional' | 'bundled' | 'transitive';
 
@@ -144,6 +146,29 @@ export function buildDependencyGraph(dir: string): DependencyGraphReport {
     }
   }
 
+  // 1b. Aggregate monorepo workspace member manifests (if present)
+  const wsPatterns = readWorkspacePatterns(absDir).patterns;
+  if (wsPatterns.length > 0) {
+    const memberPkgPaths = fg.sync(
+      wsPatterns.map((p) => `${p.replace(/\/+$/, '')}/package.json`),
+      { cwd: absDir, ignore: ['**/node_modules/**', '**/.git/**'], onlyFiles: true, followSymbolicLinks: false },
+    );
+    for (const relPkg of memberPkgPaths) {
+      const mPkg = readRawJson(path.join(absDir, relPkg));
+      if (!mPkg) continue;
+      const memberName = typeof mPkg.name === 'string' && mPkg.name ? mPkg.name : path.dirname(relPkg);
+      for (const [field, depType] of manifestBuckets) {
+        const map = (mPkg[field] as Record<string, string> | undefined) ?? {};
+        for (const [name, range] of Object.entries(map)) {
+          const node = ensureNode(name, depType);
+          if (!node.declaredRange) node.declaredRange = range;
+          edges.push({ from: memberName, to: name, range });
+          if (!node.parents.includes(memberName)) node.parents.push(memberName);
+        }
+      }
+    }
+  }
+
   // 2. Populate installed versions and transitive metadata from readLockfile()
   if (lock) {
     for (const pkg of lock.packages) {
@@ -158,20 +183,21 @@ export function buildDependencyGraph(dir: string): DependencyGraphReport {
       if (pkg.peer) node.peer = true;
 
       const rawMeta = rawPackages[pkg.key] ?? rawV1Deps[pkg.name];
-      if (rawMeta) {
-        if (Array.isArray(rawMeta.os)) node.os = rawMeta.os.map(String);
-        if (Array.isArray(rawMeta.cpu)) node.cpu = rawMeta.cpu.map(String);
-        const subDeps = (rawMeta.dependencies as Record<string, string> | undefined) ?? {};
-        for (const [depName, depRange] of Object.entries(subDeps)) {
-          node.dependencies[depName] = depRange;
-          edges.push({ from: pkg.name, to: depName, range: depRange });
-          const targetNode = ensureNode(depName, 'transitive');
-          if (!targetNode.parents.includes(pkg.name)) targetNode.parents.push(pkg.name);
-        }
-        const subPeers = (rawMeta.peerDependencies as Record<string, string> | undefined) ?? {};
-        for (const [peerName, peerRange] of Object.entries(subPeers)) {
-          node.peerDependencies[peerName] = peerRange;
-        }
+      if (Array.isArray(rawMeta?.os)) node.os = rawMeta.os.map(String);
+      else if (Array.isArray(pkg.os)) node.os = pkg.os;
+      if (Array.isArray(rawMeta?.cpu)) node.cpu = rawMeta.cpu.map(String);
+      else if (Array.isArray(pkg.cpu)) node.cpu = pkg.cpu;
+
+      const subDeps = (rawMeta?.dependencies as Record<string, string> | undefined) ?? pkg.dependencies ?? {};
+      for (const [depName, depRange] of Object.entries(subDeps)) {
+        node.dependencies[depName] = depRange;
+        edges.push({ from: pkg.name, to: depName, range: depRange });
+        const targetNode = ensureNode(depName, 'transitive');
+        if (!targetNode.parents.includes(pkg.name)) targetNode.parents.push(pkg.name);
+      }
+      const subPeers = (rawMeta?.peerDependencies as Record<string, string> | undefined) ?? pkg.peerDependencies ?? {};
+      for (const [peerName, peerRange] of Object.entries(subPeers)) {
+        node.peerDependencies[peerName] = peerRange;
       }
     }
   }
@@ -206,45 +232,62 @@ export function buildDependencyGraph(dir: string): DependencyGraphReport {
     .filter((n) => n.installedVersions.length > 1)
     .map((n) => ({ name: n.name, versions: [...n.installedVersions].sort() }));
 
-  // 5. Detect peer dependency conflicts
+  // 5. Detect peer dependency conflicts (multi-version aware)
   const peerConflicts: PeerConflict[] = [];
   for (const node of Object.values(nodes)) {
     for (const [peerName, reqRange] of Object.entries(node.peerDependencies)) {
       const peerNode = nodes[peerName];
-      const installed = peerNode?.installedVersions[0] ?? null;
-      if (!installed) {
+      const versions = peerNode?.installedVersions ?? [];
+      if (versions.length === 0) {
         peerConflicts.push({ consumer: node.name, peer: peerName, requiredRange: reqRange, installedVersion: null, reason: 'missing' });
-      } else if (semver.valid(installed) && semver.validRange(reqRange) && !semver.satisfies(installed, reqRange)) {
-        peerConflicts.push({ consumer: node.name, peer: peerName, requiredRange: reqRange, installedVersion: installed, reason: 'incompatible' });
+      } else if (semver.validRange(reqRange)) {
+        const incompatible = versions.find((v) => semver.valid(v) && !semver.satisfies(v, reqRange));
+        const anySatisfies = versions.some((v) => semver.valid(v) && semver.satisfies(v, reqRange));
+        if (!anySatisfies || (versions.length > 1 && incompatible)) {
+          peerConflicts.push({
+            consumer: node.name,
+            peer: peerName,
+            requiredRange: reqRange,
+            installedVersion: incompatible ?? versions[0]!,
+            reason: 'incompatible',
+          });
+        }
       }
     }
   }
 
-  // 6. Detect cycles using iterative DFS
+  // 6. Detect cycles using true iterative DFS
   const cycles: string[][] = [];
   const state = new Map<string, 0 | 1 | 2>(); // 0=unvisited, 1=visiting, 2=done
-  const stack: string[] = [];
+  const pathStack: string[] = [];
 
-  const dfs = (u: string) => {
-    state.set(u, 1);
-    stack.push(u);
-    const node = nodes[u];
-    if (node) {
-      for (const v of Object.keys(node.dependencies)) {
-        const st = state.get(v) ?? 0;
+  for (const startName of Object.keys(nodes)) {
+    if ((state.get(startName) ?? 0) !== 0) continue;
+    const frames: Array<{ name: string; deps: string[]; idx: number }> = [
+      { name: startName, deps: Object.keys(nodes[startName]?.dependencies ?? {}), idx: 0 },
+    ];
+    state.set(startName, 1);
+    pathStack.push(startName);
+
+    while (frames.length > 0) {
+      const top = frames[frames.length - 1]!;
+      if (top.idx < top.deps.length) {
+        const next = top.deps[top.idx++]!;
+        const st = state.get(next) ?? 0;
         if (st === 1) {
-          const idx = stack.indexOf(v);
-          if (idx >= 0) cycles.push([...stack.slice(idx), v]);
-        } else if (st === 0) {
-          dfs(v);
+          const cycleIdx = pathStack.indexOf(next);
+          if (cycleIdx >= 0) cycles.push([...pathStack.slice(cycleIdx), next]);
+        } else if (st === 0 && nodes[next]) {
+          state.set(next, 1);
+          pathStack.push(next);
+          frames.push({ name: next, deps: Object.keys(nodes[next]!.dependencies), idx: 0 });
         }
+      } else {
+        frames.pop();
+        pathStack.pop();
+        state.set(top.name, 2);
       }
     }
-    stack.pop();
-    state.set(u, 2);
-  };
-  for (const name of Object.keys(nodes)) {
-    if ((state.get(name) ?? 0) === 0) dfs(name);
   }
 
   // 7. Inspect installed package.json `exports` and lockfile deprecation markers (non-fatal)
@@ -263,11 +306,13 @@ export function buildDependencyGraph(dir: string): DependencyGraphReport {
     }
   }
 
-  const workspaces = Array.isArray(pkgJson.workspaces)
-    ? (pkgJson.workspaces as string[])
-    : pkgJson.workspaces && typeof pkgJson.workspaces === 'object' && Array.isArray((pkgJson.workspaces as { packages?: unknown }).packages)
-      ? ((pkgJson.workspaces as { packages: string[] }).packages)
-      : [];
+  const workspaces = wsPatterns;
+  const pnpmCfg = pkgJson.pnpm as { overrides?: Record<string, unknown> } | undefined;
+  const mergedOverrides: Record<string, unknown> = {
+    ...((pkgJson.resolutions as Record<string, unknown> | undefined) ?? {}),
+    ...(pnpmCfg?.overrides ?? {}),
+    ...((pkgJson.overrides as Record<string, unknown> | undefined) ?? {}),
+  };
 
   return {
     schema: 1,
@@ -276,7 +321,7 @@ export function buildDependencyGraph(dir: string): DependencyGraphReport {
     packageManager: lock?.packageManager ?? 'npm',
     partial: lock?.partial ?? true,
     workspaces,
-    overrides: (pkgJson.overrides as Record<string, unknown> | undefined) ?? {},
+    overrides: mergedOverrides,
     nodes,
     edges,
     duplicates,

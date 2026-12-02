@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { realpathSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command, CommanderError } from 'commander';
@@ -674,6 +675,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const handle = await startNexusServer({
         port: Number(opts.port),
         host: opts.host,
+        allowedRoots: Array.from(new Set([path.resolve(campaignRoot ?? '.'), process.cwd(), os.tmpdir()])),
         ...(opts.stateDir ? { stateDir: opts.stateDir } : {}),
         ...(campaignRoot ? { campaignRoot } : {}),
         ...(rateLimitPerMin && Number.isFinite(rateLimitPerMin) ? { rateLimitPerMin } : {}),

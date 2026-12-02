@@ -31,6 +31,13 @@ import {
 import { DEFAULT_ENTERPRISE_POLICY_RULES, evaluateMigrationPolicies } from '../enterprise/policy-engine.js';
 import { evaluateFactorizedMigrationRisk } from '../enterprise/risk-gates.js';
 import { planDependencyUpgrade } from '../deps/planner.js';
+import { analyzeDependencyIntelligence } from '../deps/intelligence.js';
+import { discoverEnterpriseInventory } from '../enterprise/multi-service.js';
+import { analyzeDatabaseCloudAndApis } from '../intelligence/infra-db-analyzer.js';
+import { analyzeKafkaArchitecture } from '../intelligence/kafka-analyzer.js';
+import { buildEnterpriseRecommendations, filterRecommendations } from '../intelligence/recommendation-engine.js';
+import { analyzeTypeScriptAndModules } from '../intelligence/ts-module-analyzer.js';
+import { planMigration } from '../kb/index.js';
 import { askMigrationCopilot } from '../ai/copilot.js';
 import { createAiProvider, type AiProviderConfig, type AiProviderKind } from '../ai/provider.js';
 import {
@@ -566,6 +573,72 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
         totalScans++;
         lastScanDurationMs = Date.now() - t0;
         sendJson(res, 200, report);
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/enterprise-analyze') {
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        const body = await readJsonBody(req);
+        const dir = typeof body.dir === 'string' ? body.dir : '';
+        if (!dir) {
+          sendJson(res, 400, { error: 'Missing required "dir" string.' });
+          return;
+        }
+        assertDirWithinAllowedRoots(dir, allowedRoots);
+        const fromMajor = typeof body.fromMajor === 'number' ? body.fromMajor : 18;
+        const toMajor = typeof body.toMajor === 'number' ? body.toMajor : 24;
+        const inventory = discoverEnterpriseInventory(dir, toMajor);
+        const detect = await detectInDir(dir);
+        const depsIntel = await analyzeDependencyIntelligence(dir, fromMajor, toMajor);
+        const kafka = await analyzeKafkaArchitecture(dir);
+        const apiAndInfra = await analyzeDatabaseCloudAndApis(dir);
+        const tsModule = analyzeTypeScriptAndModules(dir, toMajor);
+        const kbPlan = planMigration(fromMajor, toMajor);
+        const recommendations = buildEnterpriseRecommendations({
+          fromMajor,
+          toMajor,
+          inventory,
+          depsIntel,
+          detect,
+          kbPlan,
+          kafka,
+          apiAndInfra,
+          tsModule,
+        });
+        sendJson(res, 200, { schema: 1, inventory, depsIntel, kafka, apiAndInfra, tsModule, recommendations });
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/recommendations') {
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        const body = await readJsonBody(req);
+        const dir = typeof body.dir === 'string' ? body.dir : '';
+        if (!dir) {
+          sendJson(res, 400, { error: 'Missing required "dir" string.' });
+          return;
+        }
+        assertDirWithinAllowedRoots(dir, allowedRoots);
+        const fromMajor = typeof body.fromMajor === 'number' ? body.fromMajor : 18;
+        const toMajor = typeof body.toMajor === 'number' ? body.toMajor : 24;
+        const [detect, depsIntel, kafka, apiAndInfra] = await Promise.all([
+          detectInDir(dir),
+          analyzeDependencyIntelligence(dir, fromMajor, toMajor),
+          analyzeKafkaArchitecture(dir),
+          analyzeDatabaseCloudAndApis(dir),
+        ]);
+        const report = buildEnterpriseRecommendations({
+          fromMajor,
+          toMajor,
+          inventory: discoverEnterpriseInventory(dir, toMajor),
+          depsIntel,
+          detect,
+          kbPlan: planMigration(fromMajor, toMajor),
+          kafka,
+          apiAndInfra,
+          tsModule: analyzeTypeScriptAndModules(dir, toMajor),
+        });
+        const filtered = body.filters ? filterRecommendations(report, body.filters as Parameters<typeof filterRecommendations>[1]) : report.recommendations;
+        sendJson(res, 200, { ...report, totalRecommendations: filtered.length, recommendations: filtered });
         return;
       }
 

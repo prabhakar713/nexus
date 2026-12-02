@@ -237,6 +237,7 @@ export async function detectInDir(
 
   interface MissEntry { rel: string; text: string; bytes: Buffer }
   const misses: MissEntry[] = [];
+  const singleProject = opts.batchRunner ? null : newProject();
 
   for (const rel of files) {
     try {
@@ -252,14 +253,30 @@ export async function detectInDir(
         unproven.push(...cached.unproven);
         statuses.push({ file: rel, status: 'ok' });
         if (opts.includeFingerprints && cached.findings.length > 0) {
-          const fpProj = newProject();
+          const fpProj = singleProject ?? newProject();
           const sf = fpProj.createSourceFile('/' + rel.replace(/\\/g, '/'), read.text, { overwrite: true });
           for (const [k, v] of fingerprintSourceFindings(sf, rel, cached.findings)) fpRecord[k] = v;
           fpProj.removeSourceFile(sf);
         }
         continue;
       }
-      misses.push({ rel, text: read.text, bytes: read.bytes });
+      if (opts.batchRunner) {
+        misses.push({ rel, text: read.text, bytes: read.bytes });
+      } else {
+        const sf = singleProject!.createSourceFile('/' + rel.replace(/\\/g, '/'), read.text, { overwrite: true });
+        try {
+          const a = analyseSourceFile(sf, rel);
+          opts.cache?.set(rel, read.bytes, a);
+          findings.push(...a.findings);
+          unproven.push(...a.unproven);
+          if (opts.includeFingerprints && a.findings.length > 0) {
+            for (const [k, v] of fingerprintSourceFindings(sf, rel, a.findings)) fpRecord[k] = v;
+          }
+          statuses.push({ file: rel, status: 'ok' });
+        } finally {
+          singleProject!.removeSourceFile(sf);
+        }
+      }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       errors.push({ file: rel, message });
@@ -286,29 +303,6 @@ export async function detectInDir(
         for (const [k, v] of r.fingerprints) fpRecord[k] = v;
       }
       statuses.push({ file: m.rel, status: 'ok' });
-    }
-  } else {
-    const project = newProject();
-    for (const m of misses) {
-      try {
-        const sf = project.createSourceFile('/' + m.rel.replace(/\\/g, '/'), m.text, { overwrite: true });
-        try {
-          const a = analyseSourceFile(sf, m.rel);
-          opts.cache?.set(m.rel, m.bytes, a);
-          findings.push(...a.findings);
-          unproven.push(...a.unproven);
-          if (opts.includeFingerprints && a.findings.length > 0) {
-            for (const [k, v] of fingerprintSourceFindings(sf, m.rel, a.findings)) fpRecord[k] = v;
-          }
-          statuses.push({ file: m.rel, status: 'ok' });
-        } finally {
-          project.removeSourceFile(sf);
-        }
-      } catch (e) {
-        const message = e instanceof Error ? e.message : String(e);
-        errors.push({ file: m.rel, message });
-        statuses.push({ file: m.rel, status: 'error', reason: message });
-      }
     }
   }
   // dist, build and coverage are not parsed. A source file there is still a file that was not read, so it cannot be CLEAN.
