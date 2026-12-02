@@ -102,6 +102,11 @@
         "command": "nexus.coverage",
         "title": "NEXUS: Inspect Migration Coverage",
         "icon": "$(checklist)"
+      },
+      {
+        "command": "nexus.reviewFixes",
+        "title": "NEXUS: Review Fixes & Re-Check with Agent",
+        "icon": "$(comment-discussion)"
       }
     ],
     "keybindings": [
@@ -143,6 +148,11 @@
           "command": "nexus.openReport",
           "when": "view == nexus.findingsView",
           "group": "navigation@5"
+        },
+        {
+          "command": "nexus.reviewFixes",
+          "when": "view == nexus.findingsView",
+          "group": "navigation@6"
         }
       ]
     },

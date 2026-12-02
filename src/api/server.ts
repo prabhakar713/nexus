@@ -12,6 +12,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { isInsideReal } from '../core/inside.js';
 import { NEXUS_VERSION } from '../core/version.js';
+import {
+  appendFixFeedback,
+  buildRecheckPrompt,
+  detectExternalFixes,
+  syncFixHistoryWithWorkspace,
+} from '../core/fix-history.js';
 import { detectInDir } from '../detect/index.js';
 import { generateMigrationPreview } from '../core/preview.js';
 import { auditBankingSecurity } from '../enterprise/banking-security.js';
@@ -560,6 +566,42 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
         totalScans++;
         lastScanDurationMs = Date.now() - t0;
         sendJson(res, 200, report);
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/fixes') {
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        const dir = reqUrl.searchParams.get('root') || reqUrl.searchParams.get('dir') || '';
+        if (!dir) {
+          sendJson(res, 400, { error: 'Missing required "root" query parameter.' });
+          return;
+        }
+        assertDirWithinAllowedRoots(dir, allowedRoots);
+        const detect = await detectInDir(dir);
+        detectExternalFixes(dir, detect.findings);
+        const entries = syncFixHistoryWithWorkspace(dir, detect.findings);
+        sendJson(res, 200, { schema: 1, root: path.resolve(dir), entries });
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/fixes/recheck') {
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        const body = await readJsonBody(req);
+        const rootDir = typeof body.root === 'string' ? body.root : (typeof body.dir === 'string' ? body.dir : '');
+        const fixId = typeof body.fixId === 'string' ? body.fixId : '';
+        const message = typeof body.message === 'string' ? body.message.trim() : '';
+        if (!rootDir || !fixId || !message) {
+          sendJson(res, 400, { error: 'Missing required "root", "fixId", or "message".' });
+          return;
+        }
+        assertDirWithinAllowedRoots(rootDir, allowedRoots);
+        const updated = appendFixFeedback(rootDir, fixId, message);
+        if (!updated) {
+          sendJson(res, 404, { error: `Fix entry "${fixId}" not found.` });
+          return;
+        }
+        const recheckPrompt = buildRecheckPrompt(updated, message);
+        sendJson(res, 200, { schema: 1, entry: updated, recheckPrompt });
         return;
       }
 

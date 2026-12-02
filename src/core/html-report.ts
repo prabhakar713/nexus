@@ -87,6 +87,7 @@ export function renderFullHtml(report: MigrationReport): string {
 
   const notRunList = report.stagesNotRun.map((s) => s.stage).join(', ');
   const pct = (report.detect.coverage.ratio * 100).toFixed(1);
+  const fixes = report.fixesApplied ?? [];
 
   return `<!doctype html>
 <html lang="en">
@@ -117,6 +118,7 @@ export function renderFullHtml(report: MigrationReport): string {
     <div class="card"><div class="label">SAFE Sites</div><div class="val conf-SAFE">${report.detect.coverage.byConfidence.SAFE}</div></div>
     <div class="card"><div class="label">REVIEW Sites</div><div class="val conf-REVIEW">${report.detect.coverage.byConfidence.REVIEW}</div></div>
     <div class="card"><div class="label">UNPROVEN Sites</div><div class="val conf-UNPROVEN">${report.detect.coverage.byConfidence.UNPROVEN}</div></div>
+    <div class="card"><div class="label">Fixes Applied</div><div class="val conf-SAFE">${fixes.length}</div></div>
     <div class="card"><div class="label">Files Scanned</div><div class="val">${report.detect.filesScanned} + ${report.detect.configFilesScanned} cfg</div></div>
   </div>
 
@@ -151,10 +153,101 @@ export function renderFullHtml(report: MigrationReport): string {
     </thead>
     <tbody id="rows"></tbody>
   </table>
+
+  <section style="margin-top:28px;">
+    <h2 style="font-size:1.1rem;margin-bottom:10px;">Fixes Applied &amp; AI Agent Activity (${fixes.length})</h2>
+    <div id="fixesList" class="sub">${fixes.length === 0 ? 'No fixes recorded yet. Run NEXUS Apply SAFE or Ask AI Agent in VS Code to record fix summaries here.' : ''}</div>
+  </section>
 </div>
 
 <script>
+const REPORT_ROOT = ${safeJsonForHtml(report.projectDir)};
 const DATA = ${safeJsonForHtml(rows)};
+const FIXES = ${safeJsonForHtml(fixes)};
+const fixesEl = document.getElementById('fixesList');
+function formatDiffHtml(patch) {
+  if (!patch) return '';
+  return patch.split(/\\r?\\n/).map((line) => {
+    const cls = line.startsWith('+') && !line.startsWith('+++') ? 'color:#4ade80;background:rgba(74,222,128,0.08);'
+      : line.startsWith('-') && !line.startsWith('---') ? 'color:#f87171;background:rgba(248,113,113,0.08);'
+      : line.startsWith('@@') ? 'color:#38bdf8;' : 'color:#94a3b8;';
+    return '<div style="' + cls + 'padding:0 4px;">' + esc(line) + '</div>';
+  }).join('');
+}
+function renderFixes() {
+  if (!fixesEl || FIXES.length === 0) return;
+  fixesEl.innerHTML = FIXES.map((fx, idx) => {
+    const resState = fx.resolutionStatus || fx.status || 'pending';
+    const badgeCls = resState === 'resolved' ? 'conf-SAFE' : (resState === 'still-detected' ? 'sev-must-fix' : 'conf-REVIEW');
+    const fbHtml = Array.isArray(fx.feedback) && fx.feedback.length > 0
+      ? '<div style="margin-top:8px;padding:8px;border-radius:6px;background:rgba(56,189,248,0.08);font-size:0.82rem;">' +
+        fx.feedback.map((f) => '<div><strong>Reviewer:</strong> ' + esc(f.message) + ' <span class="sub">(' + esc(f.ts) + ')</span></div>').join('') +
+        '</div>'
+      : '';
+    const beforeAfterHtml = (fx.beforeSnippet || fx.afterSnippet)
+      ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-top:8px;">' +
+        '<div style="border:1px solid #334155;border-radius:6px;padding:8px;background:#0f172a;"><div class="sub" style="color:#f87171;margin-bottom:4px;">Before</div><pre style="margin:0;white-space:pre-wrap;font-size:0.78rem;">' + esc(fx.beforeSnippet || '(not captured)') + '</pre></div>' +
+        '<div style="border:1px solid #334155;border-radius:6px;padding:8px;background:#0f172a;"><div class="sub" style="color:#4ade80;margin-bottom:4px;">After (Live)</div><pre style="margin:0;white-space:pre-wrap;font-size:0.78rem;">' + esc(fx.afterSnippet || '(awaiting edit)') + '</pre></div>' +
+        '</div>'
+      : '';
+    const diffHtml = fx.diffPatch
+      ? '<details style="margin-top:8px;"><summary class="sub" style="cursor:pointer;">Live Git Diff' + (fx.diffStat ? ' (' + esc(fx.diffStat) + ')' : '') + '</summary><div style="margin-top:6px;padding:8px;border-radius:6px;background:#0f172a;font-family:monospace;font-size:0.76rem;overflow-x:auto;">' + formatDiffHtml(fx.diffPatch) + '</div></details>'
+      : '';
+    return '<div class="card" style="margin-bottom:12px;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+      '<strong>' + esc(fx.ruleId) + ' · ' + esc(fx.location) + '</strong>' +
+      '<span class="badge ' + badgeCls + '">' + esc(fx.actor === 'ai-agent' ? 'AI Agent / Claude' : 'NEXUS Auto') + ' · ' + esc(resState.toUpperCase()) + '</span>' +
+      '</div>' +
+      '<div><strong>Issue:</strong> ' + esc(fx.issue) + '</div>' +
+      (fx.summary ? '<div style="margin-top:4px;"><strong>Details:</strong> ' + esc(fx.summary) + '</div>' : '') +
+      (Array.isArray(fx.filesChanged) && fx.filesChanged.length ? '<div class="sub" style="margin-top:4px;">Files: ' + esc(fx.filesChanged.join(', ')) + (fx.diffStat ? ' · ' + esc(fx.diffStat) : '') + '</div>' : '') +
+      beforeAfterHtml +
+      diffHtml +
+      fbHtml +
+      '<div style="display:flex;gap:8px;margin-top:10px;">' +
+      '<input id="fb-' + idx + '" type="text" style="flex:1;" placeholder="Not satisfied? Write feedback to send back to the AI agent & re-check..." />' +
+      '<button type="button" onclick="sendRecheck(' + idx + ')">Send to Agent &amp; Re-Check</button>' +
+      '</div>' +
+      '<div id="fb-msg-' + idx + '" class="sub" style="margin-top:4px;"></div>' +
+      '</div>';
+  }).join('');
+}
+renderFixes();
+async function sendRecheck(idx) {
+  const fx = FIXES[idx];
+  const inp = document.getElementById('fb-' + idx);
+  const statusEl = document.getElementById('fb-msg-' + idx);
+  const msg = inp ? inp.value.trim() : '';
+  if (!fx || !msg) return;
+  const prompt = [
+    'Re-check NEXUS fix for ' + fx.ruleId + ' at ' + fx.location,
+    'Issue: ' + fx.issue,
+    fx.beforeSnippet ? 'Before:\\n' + fx.beforeSnippet : '',
+    fx.diffPatch ? 'Current diff:\\n' + fx.diffPatch : (fx.afterSnippet ? 'After:\\n' + fx.afterSnippet : ''),
+    'Reviewer feedback: ' + msg,
+    'Inspect the code, address the feedback, and re-run npm test.'
+  ].filter(Boolean).join('\\n\\n');
+  if (window.location && window.location.protocol && window.location.protocol.startsWith('http')) {
+    try {
+      const resp = await fetch('/api/fixes/recheck', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ root: REPORT_ROOT, fixId: fx.id, message: msg })
+      });
+      if (resp.ok) {
+        fx.feedback = Array.isArray(fx.feedback) ? fx.feedback : [];
+        fx.feedback.push({ ts: new Date().toISOString(), message: msg });
+        fx.status = 'recheck-requested';
+        renderFixes();
+        const nextStatus = document.getElementById('fb-msg-' + idx);
+        if (nextStatus) nextStatus.textContent = 'Sent to NEXUS API & recorded for AI agent re-check.';
+        return;
+      }
+    } catch {}
+  }
+  if (navigator.clipboard) navigator.clipboard.writeText(prompt).catch(() => {});
+  if (statusEl) statusEl.textContent = 'Dynamic Before/After re-check prompt copied! Paste in VS Code NEXUS Review Fixes or Claude Chat.';
+}
 const tbody = document.getElementById('rows');
 const qEl = document.getElementById('q');
 const sevEl = document.getElementById('sev');

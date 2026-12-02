@@ -1,10 +1,155 @@
 'use strict';
 
 const vscode = require('vscode');
-const { existsSync, readdirSync, readFileSync } = require('node:fs');
+const { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
+const { spawnSync } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
 const { resolveCliPath, resolveNodeBin, runNexus } = require('./lib/cli-runner.js');
+
+function readFixHistoryLocal(rootDir) {
+  const file = path.join(rootDir, '.nexus-review', 'fix-history.json');
+  if (!existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    return Array.isArray(parsed.entries) ? parsed.entries : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeFixHistoryLocal(rootDir, entries) {
+  const dir = path.join(rootDir, '.nexus-review');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'fix-history.json'), JSON.stringify({ schema: 1, entries }, null, 2) + '\n', 'utf8');
+}
+
+function parseFixLocationLocal(location) {
+  const first = String(location || '').split(',')[0]?.trim() || '';
+  const match = first.match(/^(.*):(\d+)$/);
+  if (!match) return { file: first, line: 1 };
+  return { file: match[1] || first, line: Math.max(1, Number(match[2]) || 1) };
+}
+
+function sliceLinesWithNumbersLocal(content, line, radius = 4) {
+  const lines = String(content || '').split(/\r?\n/);
+  if (lines.length === 0) return '';
+  const start = Math.max(0, line - 1 - radius);
+  const end = Math.min(lines.length, line + radius);
+  return lines.slice(start, end).map((t, i) => `${start + i + 1}: ${t}`).join('\n');
+}
+
+function captureSnippetLocal(rootDir, relFile, line, radius = 4) {
+  if (!relFile || relFile === 'unknown') return '';
+  const abs = path.isAbsolute(relFile) ? relFile : path.resolve(rootDir, relFile);
+  if (!existsSync(abs)) return '';
+  try {
+    return sliceLinesWithNumbersLocal(readFileSync(abs, 'utf8'), line, radius);
+  } catch {
+    return '';
+  }
+}
+
+function runGitLocal(rootDir, args) {
+  try {
+    const r = spawnSync(
+      'git',
+      ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', ...args],
+      {
+        cwd: rootDir,
+        encoding: 'utf8',
+        timeout: 2500,
+        shell: false,
+        env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' },
+      },
+    );
+    return r.status === 0 ? (r.stdout || '').trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function captureGitDiffLocal(rootDir, files) {
+  const clean = (files || [])
+    .map((f) => (path.isAbsolute(f) ? path.relative(rootDir, f) : f).replace(/\\/g, '/'))
+    .filter((f) => Boolean(f) && f !== 'unknown' && !f.startsWith('..'));
+  const pathArgs = clean.length > 0 ? ['--', ...clean] : [];
+  const diffPatch = runGitLocal(rootDir, ['diff', '-U3', ...pathArgs]);
+  const statOut = runGitLocal(rootDir, ['diff', '--stat', ...pathArgs]);
+  const diffStat = statOut ? statOut.split(/\r?\n/).pop().trim() : '';
+  const nameOut = runGitLocal(rootDir, ['diff', '--name-only', ...pathArgs]);
+  const changedFiles = nameOut ? nameOut.split(/\r?\n/).filter(Boolean) : clean;
+  return { diffPatch, diffStat, changedFiles };
+}
+
+function syncFixHistoryLocal(rootDir, findingsByFileMap) {
+  const entries = readFixHistoryLocal(rootDir);
+  if (entries.length === 0) return entries;
+  const allFindings = [];
+  if (findingsByFileMap && typeof findingsByFileMap.values === 'function') {
+    for (const list of findingsByFileMap.values()) {
+      if (Array.isArray(list)) allFindings.push(...list);
+    }
+  }
+  let dirty = false;
+  for (const entry of entries) {
+    const { file, line } = parseFixLocationLocal(entry.location);
+    const targetFiles = Array.isArray(entry.filesChanged) && entry.filesChanged.length > 0 ? entry.filesChanged : (file ? [file] : []);
+    const liveAfter = captureSnippetLocal(rootDir, file, line);
+    const gitInfo = captureGitDiffLocal(rootDir, targetFiles);
+    if (liveAfter && liveAfter !== entry.afterSnippet) {
+      entry.afterSnippet = liveAfter;
+      dirty = true;
+    }
+    if (!entry.beforeSnippet && file) {
+      const headOut = runGitLocal(rootDir, ['show', `HEAD:${file.replace(/\\/g, '/')}`]);
+      if (headOut) {
+        entry.beforeSnippet = sliceLinesWithNumbersLocal(headOut, line);
+        dirty = true;
+      }
+    }
+    if (gitInfo.diffPatch && gitInfo.diffPatch !== entry.diffPatch) {
+      entry.diffPatch = gitInfo.diffPatch;
+      dirty = true;
+    }
+    if (gitInfo.diffStat && gitInfo.diffStat !== entry.diffStat) {
+      entry.diffStat = gitInfo.diffStat;
+      dirty = true;
+    }
+    if (gitInfo.changedFiles.length > 0 && (!entry.filesChanged || entry.filesChanged.length === 0)) {
+      entry.filesChanged = gitInfo.changedFiles;
+      dirty = true;
+    }
+    const hasCodeChange = Boolean(entry.diffPatch || (entry.beforeSnippet && entry.afterSnippet && entry.beforeSnippet !== entry.afterSnippet));
+    const stillPresent = allFindings.some((f) => f.ruleId === entry.ruleId && f.file === file && Math.abs((f.line || 0) - line) <= 5);
+    const nextRes = !hasCodeChange ? (stillPresent ? 'pending' : 'resolved') : (stillPresent ? 'still-detected' : 'resolved');
+    if (entry.resolutionStatus !== nextRes) {
+      entry.resolutionStatus = nextRes;
+      dirty = true;
+    }
+    if (hasCodeChange && entry.status === 'pending') {
+      entry.status = 'applied';
+      dirty = true;
+    }
+  }
+  if (dirty) writeFixHistoryLocal(rootDir, entries);
+  return entries;
+}
+
+function recordWorkspaceFix(rootDir, entry) {
+  const entries = readFixHistoryLocal(rootDir);
+  const { file, line } = parseFixLocationLocal(entry.location);
+  const beforeSnippet = entry.beforeSnippet || captureSnippetLocal(rootDir, file, line);
+  entries.push({
+    id: `FIX-${String(entries.length + 1).padStart(3, '0')}`,
+    timestamp: new Date().toISOString(),
+    feedback: [],
+    beforeSnippet,
+    ...entry,
+  });
+  writeFixHistoryLocal(rootDir, entries);
+  return entries;
+}
 
 const SAFE_RECIPES = [
   'nexus.util-is-array',
@@ -584,6 +729,19 @@ function activate(context) {
       for (const r of SAFE_RECIPES) args.push('--recipe', r);
       try {
         const res = await runNexus(root, args, log);
+        const changedFiles = (res.changed || []).map((c) => String(c.file || c));
+        const gitInfo = captureGitDiffLocal(root, changedFiles);
+        recordWorkspaceFix(root, {
+          ruleId: 'SAFE-RECIPES',
+          location: changedFiles.join(', ') || root,
+          issue: 'Deterministic SAFE Node.js compatibility rewrites',
+          actor: 'nexus-auto',
+          summary: `Applied ${res.totalEdits} SAFE edit(s) across ${changedFiles.length} file(s).`,
+          filesChanged: gitInfo.changedFiles.length ? gitInfo.changedFiles : changedFiles,
+          diffPatch: gitInfo.diffPatch,
+          diffStat: gitInfo.diffStat,
+          status: 'applied',
+        });
         vscode.window.showInformationMessage(`NEXUS applied ${res.totalEdits} SAFE edits across ${res.changed.length} files.`);
         await refreshDetect();
       } catch (e) {
@@ -689,32 +847,91 @@ function activate(context) {
         `Rules: preserve business logic and formatting, make the minimal safe edit, and run npm test on Node ${targetMajor} to verify.`,
       ].join('\n');
 
-      if (vscode.env?.clipboard) {
-        await vscode.env.clipboard.writeText(prompt);
-      }
-      const aiTarget = vscode.workspace.getConfiguration('nexus').get('aiTarget') || 'both';
-      if (aiTarget === 'chat' || aiTarget === 'both') {
-        try {
-          await vscode.commands.executeCommand('workbench.action.chat.open', { query: prompt });
-        } catch {
-          // Chat command may not exist in all hosts; prompt is on clipboard.
+      const beforeSnippet = captureSnippetLocal(root, targetFile, line);
+      recordWorkspaceFix(root, {
+        ruleId,
+        location: `${targetFile}:${line}`,
+        issue: msg,
+        actor: 'ai-agent',
+        beforeSnippet,
+        filesChanged: targetFile !== 'unknown' ? [targetFile] : [],
+        resolutionStatus: 'pending',
+        status: 'pending',
+      });
+
+      await dispatchPromptToAgent(root, prompt, targetFile, line);
+    }),
+    vscode.commands.registerCommand('nexus.reviewFixes', async () => {
+      const root = getRoot();
+      if (!root) return;
+      const panel = vscode.window.createWebviewPanel(
+        'nexusFixReview',
+        `NEXUS Fix Review & Re-Check (${path.basename(root)})`,
+        vscode.ViewColumn?.One ?? 1,
+        { enableScripts: true, retainContextWhenHidden: true },
+      );
+      const refreshPanel = () => {
+        const synced = syncFixHistoryLocal(root, findingsByFile);
+        panel.webview.html = renderFixReviewHtml(synced, root);
+      };
+      refreshPanel();
+      panel.webview.onDidReceiveMessage(async (msg) => {
+        if (msg?.type === 'refresh') {
+          await refreshDetect();
+          refreshPanel();
+          return;
         }
-      }
-      if ((aiTarget === 'claude-cli' || aiTarget === 'both') && typeof vscode.window.createTerminal === 'function') {
-        const os = require('node:os');
-        const { writeFileSync } = require('node:fs');
-        const promptFile = path.join(os.tmpdir(), `nexus-agent-prompt-${Date.now()}.txt`);
-        writeFileSync(promptFile, prompt, 'utf8');
-        const term = vscode.window.createTerminal({ name: `NEXUS + Claude (${path.basename(root)})`, cwd: root });
-        term.show();
-        const cmdText = process.platform === 'win32'
-          ? `type "${promptFile}" | claude -p -`
-          : `claude -p - < '${promptFile.replace(/'/g, "'\\''")}'`;
-        term.sendText(cmdText);
-      }
-      vscode.window.showInformationMessage(`NEXUS Agent prompt ready (${aiTarget}) for ${targetFile}:${line}`);
+        if (msg?.type === 'recheck' && msg.fixId && String(msg.message || '').trim()) {
+          const synced = syncFixHistoryLocal(root, findingsByFile);
+          const fx = synced.find((e) => e.id === msg.fixId);
+          if (!fx) return;
+          const fbText = String(msg.message).trim();
+          fx.feedback = Array.isArray(fx.feedback) ? fx.feedback : [];
+          fx.feedback.push({ ts: new Date().toISOString(), message: fbText });
+          fx.status = 'recheck-requested';
+          writeFixHistoryLocal(root, synced);
+
+          const targetMajor = getTargetMajor();
+          const followUpPrompt = [
+            `Re-check NEXUS fix ${fx.ruleId} at ${fx.location} in ${path.basename(root)} for Node.js ${targetMajor}.`,
+            `Original issue: ${fx.issue}`,
+            fx.beforeSnippet ? `Before:\n${fx.beforeSnippet}` : '',
+            fx.diffPatch ? `Current diff:\n${fx.diffPatch}` : (fx.afterSnippet ? `After:\n${fx.afterSnippet}` : ''),
+            `Reviewer feedback (not satisfied): ${fbText}`,
+            `Please inspect the current code, address the reviewer's feedback, and re-run npm test on Node ${targetMajor} to verify.`,
+          ].filter(Boolean).join('\n\n');
+          await dispatchPromptToAgent(root, followUpPrompt, fx.location, 1);
+          await refreshDetect();
+          refreshPanel();
+        }
+      });
     })
   );
+
+  async function dispatchPromptToAgent(root, prompt, targetFile, line) {
+    if (vscode.env?.clipboard) {
+      await vscode.env.clipboard.writeText(prompt);
+    }
+    const aiTarget = vscode.workspace.getConfiguration('nexus').get('aiTarget') || 'both';
+    if (aiTarget === 'chat' || aiTarget === 'both') {
+      try {
+        await vscode.commands.executeCommand('workbench.action.chat.open', { query: prompt });
+      } catch {
+        // Chat command may not exist in all hosts; prompt is on clipboard.
+      }
+    }
+    if ((aiTarget === 'claude-cli' || aiTarget === 'both') && typeof vscode.window.createTerminal === 'function') {
+      const promptFile = path.join(os.tmpdir(), `nexus-agent-prompt-${Date.now()}.txt`);
+      writeFileSync(promptFile, prompt, 'utf8');
+      const term = vscode.window.createTerminal({ name: `NEXUS + Claude (${path.basename(root)})`, cwd: root });
+      term.show();
+      const cmdText = process.platform === 'win32'
+        ? `type "${promptFile}" | claude -p -`
+        : `claude -p - < '${promptFile.replace(/'/g, "'\\''")}'`;
+      term.sendText(cmdText);
+    }
+    vscode.window.showInformationMessage(`NEXUS Agent prompt ready (${aiTarget}) for ${targetFile}:${line}`);
+  }
 
   // Real-time auto-refresh when any file inside the active service is saved
   let saveTimer = null;
@@ -806,4 +1023,110 @@ function renderPreviewDiffHtml(report, root) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, resolveCliPath, resolveNodeBin, renderPreviewDiffHtml };
+function formatDiffPatchHtmlLocal(patch) {
+  if (!patch) return '';
+  return String(patch).split(/\r?\n/).map((line) => {
+    const cls = line.startsWith('+') && !line.startsWith('+++') ? 'diff-add'
+      : line.startsWith('-') && !line.startsWith('---') ? 'diff-del'
+      : line.startsWith('@@') ? 'diff-hunk' : 'diff-ctx';
+    return `<div class="${cls}">${escapeHtml(line)}</div>`;
+  }).join('');
+}
+
+function renderFixReviewHtml(entries, root) {
+  const cards = entries.length === 0
+    ? '<p class="summary">No fixes recorded yet. Run <strong>Apply SAFE</strong> or <strong>Ask AI Agent</strong> to track fixes here.</p>'
+    : entries.map((e) => {
+        const resState = e.resolutionStatus || e.status || 'pending';
+        const fbHtml = (e.feedback || []).map((f) =>
+          `<div class="fb-item"><strong>Reviewer:</strong> ${escapeHtml(f.message)} <span class="meta">(${escapeHtml(f.ts)})</span></div>`
+        ).join('');
+        const beforeAfterHtml = (e.beforeSnippet || e.afterSnippet)
+          ? `<div class="diff-grid" style="margin-top:8px;">
+              <div class="code-box"><div class="code-hdr before-hdr">Before</div><pre>${escapeHtml(e.beforeSnippet || '(not captured)')}</pre></div>
+              <div class="code-box"><div class="code-hdr after-hdr">After (Live)</div><pre>${escapeHtml(e.afterSnippet || '(awaiting edit)')}</pre></div>
+            </div>`
+          : '';
+        const patchHtml = e.diffPatch
+          ? `<details style="margin-top:8px;"><summary class="meta" style="cursor:pointer;">Live Git Diff ${e.diffStat ? '(' + escapeHtml(e.diffStat) + ')' : ''}</summary><div class="patch-box">${formatDiffPatchHtmlLocal(e.diffPatch)}</div></details>`
+          : '';
+        return `
+          <section class="file-card" style="padding:12px;">
+            <header style="margin-bottom:8px;">
+              <strong>${escapeHtml(e.ruleId)} &middot; ${escapeHtml(e.location)}</strong>
+              <span class="badge status-${escapeHtml(resState)}">${escapeHtml(e.actor === 'ai-agent' ? 'AI Agent / Claude' : 'NEXUS Auto')} &middot; ${escapeHtml(String(resState).toUpperCase())}</span>
+            </header>
+            <div><strong>Issue:</strong> ${escapeHtml(e.issue)}</div>
+            ${e.summary ? `<div style="margin-top:4px;"><strong>Details:</strong> ${escapeHtml(e.summary)}</div>` : ''}
+            ${Array.isArray(e.filesChanged) && e.filesChanged.length ? `<div class="meta" style="margin-top:4px;">Files: ${escapeHtml(e.filesChanged.join(', '))} ${e.diffStat ? '&middot; ' + escapeHtml(e.diffStat) : ''}</div>` : ''}
+            ${beforeAfterHtml}
+            ${patchHtml}
+            ${fbHtml ? `<div class="fb-list">${fbHtml}</div>` : ''}
+            <div class="chat-row">
+              <textarea id="msg-${escapeHtml(e.id)}" rows="2" placeholder="Not satisfied? Write feedback to send back to the AI agent & re-check..."></textarea>
+              <button type="button" data-fix-id="${escapeHtml(e.id)}">Send to Agent &amp; Re-Check</button>
+            </div>
+          </section>`;
+      }).join('\n');
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
+  <title>NEXUS Fix Review</title>
+  <style>
+    body { font-family: var(--vscode-font-family, sans-serif); padding: 16px; color: var(--vscode-editor-foreground, #eee); background: var(--vscode-editor-background, #1e1e1e); }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .file-card { border: 1px solid var(--vscode-panel-border, #333); border-radius: 8px; margin-bottom: 14px; background: var(--vscode-sideBar-background, #252526); }
+    .file-card header { display: flex; justify-content: space-between; align-items: center; }
+    .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #333; font-weight: 600; }
+    .status-resolved { background: rgba(74, 222, 128, 0.18); color: #4ade80; }
+    .status-still-detected { background: rgba(248, 113, 113, 0.18); color: #f87171; }
+    .status-pending { background: rgba(251, 191, 36, 0.18); color: #fbbf24; }
+    .meta { font-size: 11px; opacity: 0.8; }
+    .diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .code-box { border: 1px solid #333; border-radius: 6px; padding: 8px; background: #141414; overflow-x: auto; }
+    .code-hdr { font-size: 11px; font-weight: 600; margin-bottom: 4px; }
+    .before-hdr { color: #f87171; }
+    .after-hdr { color: #4ade80; }
+    .code-box pre { margin: 0; font-size: 12px; white-space: pre-wrap; }
+    .patch-box { margin-top: 6px; padding: 8px; border-radius: 6px; background: #141414; font-family: monospace; font-size: 11.5px; overflow-x: auto; }
+    .diff-add { color: #4ade80; background: rgba(74, 222, 128, 0.08); }
+    .diff-del { color: #f87171; background: rgba(248, 113, 113, 0.08); }
+    .diff-hunk { color: #38bdf8; }
+    .diff-ctx { opacity: 0.75; }
+    .fb-list { margin-top: 8px; padding: 8px; border-radius: 6px; background: rgba(56, 189, 248, 0.08); font-size: 12px; }
+    .chat-row { display: flex; gap: 8px; margin-top: 10px; align-items: flex-end; }
+    textarea { flex: 1; padding: 6px 8px; border-radius: 6px; background: var(--vscode-input-background, #1e1e1e); color: inherit; border: 1px solid #444; }
+    button { padding: 8px 12px; border-radius: 6px; border: 1px solid #38bdf8; background: #0284c7; color: #fff; cursor: pointer; font-weight: 600; }
+    button.secondary { background: transparent; color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <h1 style="margin:0;font-size:16px;">NEXUS Fix Review &amp; Agent Re-Check (${escapeHtml(path.basename(root || ''))})</h1>
+    <button type="button" id="refreshBtn" class="secondary">Refresh Live Diff &amp; Re-Scan</button>
+  </div>
+  ${cards}
+  <script>
+    const vscode = acquireVsCodeApi();
+    const refreshBtn = document.getElementById('refreshBtn');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
+    }
+    document.querySelectorAll('button[data-fix-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fixId = btn.getAttribute('data-fix-id');
+        const ta = document.getElementById('msg-' + fixId);
+        const message = ta ? ta.value.trim() : '';
+        if (!message) return;
+        vscode.postMessage({ type: 'recheck', fixId, message });
+      });
+    });
+  </script>
+</body>
+</html>`;
+}
+
+module.exports = { activate, deactivate, resolveCliPath, resolveNodeBin, renderPreviewDiffHtml, renderFixReviewHtml, syncFixHistoryLocal };
