@@ -1,27 +1,35 @@
 sequenceDiagram
+  autonumber
   actor Dev as Developer
-  participant CLI as CLI (src/cli/index.ts)
-  participant Scan as Scanner (src/scanner/)
-  participant Det as Detect (src/detect/)
-  participant Run as Runner (src/core/runner.ts)
-  participant Val as Validator (src/healing/)
-  participant Cmp as Compare (src/baseline/, html-report.ts)
-  participant Sug as Suggest (src/commands/suggest.ts)
-  participant Rep as Report (src/commands/report.ts)
-  Dev->>CLI: nexus analyze / run / report
-  CLI->>Scan: scanProject(dir)
-  Scan-->>CLI: ScanReport
-  CLI->>Det: detectInDir(dir)
-  Det-->>CLI: DetectReport (findings, unproven, coverage, verdict)
-  Dev->>CLI: nexus run --type-aware --write
-  CLI->>Run: runRecipes(dir, ids, opts)
-  Run->>Val: verifyReparse / validateTransformation
-  Val-->>Run: Valid / Auto-Restore
-  Run-->>CLI: RunReport
-  Dev->>CLI: nexus suggest --project dir
-  CLI->>Sug: suggest(args)
-  Sug-->>Dev: SuggestReport (REVIEW proposals + fileSha256)
-  Dev->>CLI: nexus compare-report / report
-  CLI->>Cmp: renderCompareHtml(before, after)
-  CLI->>Rep: renderFullHtml(report)
-  Rep-->>Dev: Offline HTML / JSON / SARIF Report
+  participant CLI as CLI (main)
+  participant Rep as report.ts (writeReport)
+  participant Scan as scanner/index.ts
+  participant Cache as FileSystemDetectCache
+  participant Det as detect/index.ts
+  participant Bind as binding.ts / confidence.ts
+  participant HTML as html-report.ts
+
+  Dev->>CLI: nexus report --from 18 --to 24 --out ./out
+  CLI->>Rep: writeReport(root, 18, 24, outDir)
+  Rep->>Rep: Guard !isInsideReal(root, outDir)
+  Rep->>Scan: scanProject(root)
+  Scan-->>Rep: ScanReport
+  Rep->>Det: detectInDir(root, { cache })
+  loop Each discovered source file
+    Det->>Det: readSourceFile(abs) [symlink, <=2MiB, UTF-8]
+    Det->>Cache: get(rel, bytes)
+    alt Cache Hit (sha256 + version + rules match)
+      Cache-->>Det: cached SourceAnalysis
+    else Cache Miss
+      Det->>Bind: analyseSourceFile(sf) + resolveExpression()
+      Bind-->>Det: Finding[] + UnprovenSite[]
+      Det->>Cache: set(rel, bytes, analysis)
+      Det->>Det: project.removeSourceFile(sf)
+    end
+  end
+  Det-->>Rep: DetectReport (verdict, coverage)
+  Rep->>Det: fingerprintSourceFindings(sf, file, findings)
+  Rep->>HTML: renderFullHtml(report)
+  Rep->>Rep: redactSecrets() + write artifacts
+  Rep-->>CLI: MigrationReport
+  CLI-->>Dev: exitCode + summary

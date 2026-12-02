@@ -1,10 +1,22 @@
-# 16 — Future-State Enterprise Architecture
+# 16 — Proposed Enterprise Future-State Architecture
 
 **Diagram:** [24-future-state-architecture.mmd](diagrams/24-future-state-architecture.mmd)
 
-To evolve NEXUS cleanly without over-engineering, prioritize in this order:
-1. **Stable AST Finding Fingerprints (P1):** Compute a normalized AST/scope hash per `Finding` alongside `file:line` so `renderCompareHtml()` and `RegisterItem` track moved findings accurately across edits.
-2. **Incremental Content-Hash Scan Cache (P2):** Cache `(fileSha256, ruleSetVersion) -> { findings, unproven }` so unchanged files skip `ts-morph` parsing on repeat runs.
-3. **Worker-Thread AST Sharding (P2):** Partition `listSourceFiles()` chunks across `node:worker_threads` for 1,000+ file monorepos while keeping deterministic sorted output.
-4. **Built-In Remote Worker CLI (`nexus worker`) (P2):** Connect remote build agents to `POST /api/workers/{register,lease,heartbeat,complete,fail}` on `nexus serve`.
-5. **Cross-File Post-Detect Validator (P3):** Optional suppression/polyfilled-global verification pass after `analyseSourceFile()`.
+Building directly on NEXUS's implemented deterministic core (`detectInDir`, `FileSystemDetectCache`, `fingerprintSourceFindings`, `runRecipes`, `DurableJobQueue`, `runRemoteWorkerOnce`), the target enterprise architecture prioritizes **high-leverage, non-over-engineered** increments:
+
+---
+
+## Phased Evolution Roadmap (Ordered by Developer Impact)
+
+### Phase A — Cold-Scan Throughput & Security Hardening (Highest ROI)
+1. **In-Process `worker_threads` AST Pool (`PROPOSED`):** Partition `listSourceFiles()` chunks across `os.cpus().length - 1` workers on cold `FileSystemDetectCache` misses, merging sorted `SourceAnalysis` results deterministically.
+2. **Single-Pass Fingerprinting (`PROPOSED`):** Compute `fingerprintSourceFindings()` inside `detectInDir()` (or store alongside `SourceAnalysis` in `FileSystemDetectCache`) to eliminate `buildReport()`'s second `ts-morph` pass.
+3. **Non-Loopback Auth Enforcement (`PROPOSED`):** Refuse binding `startNexusServer()` to non-loopback interfaces without `authSecret` unless explicitly overridden.
+
+### Phase B — Validation Depth & Worker Ergonomics
+4. **Post-Detect Cross-File & Suppression Validator (`PROPOSED`):** Add a deterministic stage after `detectInDir()` that resolves barrel re-exports and honors audited `// nexus-ignore <ruleId> -- <reason>` comments with expiration/audit metadata.
+5. **Continuous `nexus worker --loop` Daemon & Dashboard Fix (`PROPOSED`):** Wrap `runRemoteWorkerOnce()` in a graceful `SIGTERM`-aware polling loop with backoff, and align `dashboard.ts` with `WorkerRegistration.activeJobIds` / `maxConcurrency`.
+
+### Phase C — Observability & Explainable Hybrid Suggestions
+6. **Structured Stage Telemetry (`PROPOSED`):** Record per-stage durations (`scan`, `cacheHitRate`, `astParse`, `detect`, `validate`, `fingerprint`, `render`) in `MigrationReport` and Prometheus `/metrics`.
+7. **Deterministic-First + Verified AI Escalation (`IMPLEMENTED` foundation, `PROPOSED` UI polish):** Surface `generateIntelligentFix()`'s `deterministic-auto` vs. `ai-proposed` provenance and `validateTransformation()` pass/fail badges directly in VS Code and `full-report.html`.

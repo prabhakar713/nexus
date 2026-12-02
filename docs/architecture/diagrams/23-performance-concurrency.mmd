@@ -1,4 +1,10 @@
 flowchart TD
-  Seq["Current: Sequential AST Scan (detectInDir / scanProject)"] --> Mem["removeSourceFile(sf) per file to bound RAM"]
-  Camp["Campaign Wave Scheduler (src/control-plane/scheduler.ts)"] --> Batch["Bounded Concurrency (policy.maxConcurrency)"]
-  Future["Proposed: Worker-thread parallel AST parsing + content-hash scan cache"]
+  InProc["detectInDir(): Sequential per-file ts-morph loop\n(removeSourceFile bounds heap; skipLoadingLibFiles)"]
+  Cache["FileSystemDetectCache (IMPLEMENTED): skips AST re-parse on unchanged sha256"]
+  Waves["runCampaignWaves() (IMPLEMENTED): bounded multi-repo wave concurrency"]
+  Workers["nexus worker / runRemoteWorkerOnce() (IMPLEMENTED): distributed HTTP job leasing"]
+  Proposed["PROPOSED: In-process worker_threads pool for cold-cache monorepo scans"]
+
+  InProc --> Cache
+  Waves --> Workers
+  InProc -.-> Proposed

@@ -1,6 +1,11 @@
 flowchart LR
-  C1["nexus compare (src/baseline/compare.ts)"] --> B1["Old & New ScenarioResult JSON"]
-  B1 --> M1["Match by scenario.id (status, headers, bodyHash, timing)"]
-  C2["nexus compare-report (src/core/html-report.ts)"] --> B2["Before & After MigrationReport JSON"]
-  B2 --> M2["Match by ruleId::location (file:line)"]
-  M2 --> Out["resolved | net-new | unchanged"]
+  subgraph Behavioral["Behavioral Baseline Compare (src/baseline/compare.ts)"]
+    OldEv["Old Scenario Results"] --> CmpEv["compareEvidence()"]
+    NewEv["New Scenario Results"] --> CmpEv
+    CmpEv --> EvOut["same | different | missing-* | unknown-scenario"]
+  end
+  subgraph Report["Migration Report Compare (src/core/html-report.ts)"]
+    BeforeRep["before.register (RegisterItem[])"] --> CmpHtml["renderCompareHtml()"]
+    AfterRep["after.register (RegisterItem[])"] --> CmpHtml
+    CmpHtml --> RepOut["unchanged | moved (fingerprint) | resolved | net-new"]
+  end

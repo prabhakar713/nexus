@@ -15,6 +15,10 @@ import { analyseT38Config, T38_CONFIG_GLOB } from './t38-config-rules.js';
 export interface Finding { file: string; line: number; ruleId: string; severity: Severity; message: string; confidence: Confidence }
 /** A place the analysis could not decide. It is never a claim that something is wrong; it stops a scan from saying CLEAN. */
 export interface UnprovenSite { file: string; line: number; reason: UnprovenReason }
+export interface DetectCache {
+  get(fileKey: string, contentBytes: Buffer): SourceAnalysis | null;
+  set(fileKey: string, contentBytes: Buffer, value: SourceAnalysis): void;
+}
 export interface DetectReport {
   dir: string;
   filesScanned: number;
@@ -83,6 +87,44 @@ function refineMember(rule: DetectRule, n: Node): { severity: Severity; confiden
     }
   }
   return null;
+}
+
+function enclosingScopeName(n: Node): string {
+  const fn = n.getFirstAncestor((a) =>
+    Node.isFunctionDeclaration(a) || Node.isMethodDeclaration(a) || Node.isClassDeclaration(a),
+  );
+  if (!fn) return 'top';
+  if (Node.isFunctionDeclaration(fn) || Node.isClassDeclaration(fn)) return fn.getName() ?? 'anon';
+  if (Node.isMethodDeclaration(fn)) return fn.getName();
+  return 'top';
+}
+
+function fnv1aHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+export function fingerprintSourceFindings(sf: SourceFile, file: string, findings: Finding[]): Map<string, string> {
+  const result = new Map<string, string>();
+  const lineScopes = new Map<number, string>();
+  sf.forEachDescendant((n) => {
+    const ln = n.getStartLineNumber();
+    if (!lineScopes.has(ln)) lineScopes.set(ln, enclosingScopeName(n));
+  });
+  const scopeSeq = new Map<string, number>();
+  for (const f of findings) {
+    if (f.file !== file) continue;
+    const scope = lineScopes.get(f.line) ?? 'top';
+    const seqKey = `${f.ruleId}::${scope}`;
+    const idx = (scopeSeq.get(seqKey) ?? 0) + 1;
+    scopeSeq.set(seqKey, idx);
+    result.set(`${f.ruleId}::${f.file}:${f.line}`, `fp-${fnv1aHex(`${file}::${f.ruleId}::${scope}::${idx}`)}`);
+  }
+  return result;
 }
 
 /** Rule hits and unprovable sites for one parsed file. Pure: no file system access. */
@@ -172,7 +214,7 @@ export function detectInSourceFile(sf: SourceFile, file: string): Finding[] {
 
 const newProject = newAnalysisProject;
 
-export async function detectInDir(dir: string): Promise<DetectReport> {
+export async function detectInDir(dir: string, opts: { cache?: DetectCache } = {}): Promise<DetectReport> {
   const root = path.resolve(dir);
   const files = await listSourceFiles(root);
   const unreadGenerated = await listUnreadGenerated(root);
@@ -191,8 +233,16 @@ export async function detectInDir(dir: string): Promise<DetectReport> {
         statuses.push({ file: rel, status: 'skipped', reason: read.reason });
         continue;
       }
+      const cached = opts.cache?.get(rel, read.bytes);
+      if (cached) {
+        findings.push(...cached.findings);
+        unproven.push(...cached.unproven);
+        statuses.push({ file: rel, status: 'ok' });
+        continue;
+      }
       const sf = project.createSourceFile('/' + rel.replace(/\\/g, '/'), read.text, { overwrite: true });
       const a = analyseSourceFile(sf, rel);
+      opts.cache?.set(rel, read.bytes, a);
       findings.push(...a.findings);
       unproven.push(...a.unproven);
       project.removeSourceFile(sf);

@@ -6,7 +6,9 @@ import { renderCompareHtml, renderFullHtml } from '../core/html-report.js';
 import { mdc } from '../core/service-report.js';
 import path from 'node:path';
 import { scanProject, type ScanReport } from '../scanner/index.js';
-import { detectInDir, type DetectReport } from '../detect/index.js';
+import { detectInDir, fingerprintSourceFindings, type DetectReport } from '../detect/index.js';
+import { newAnalysisProject } from '../core/project.js';
+import { readSourceFile } from '../core/files.js';
 import { loadKnowledgeBase, planMigration, type KbEntry, type MigrationPlan } from '../kb/index.js';
 import { isInsideReal } from '../core/inside.js';
 import { assertDetectReadSomething } from '../core/project-dir.js';
@@ -21,6 +23,7 @@ export interface RegisterItem {
   /** SAFE, REVIEW or UNPROVEN: how sure the analysis is that this site is what the rule describes. */
   confidence: Confidence;
   location: string;
+  fingerprint?: string;
   status: 'open';
   owner: null;
   evidence: string;
@@ -50,8 +53,23 @@ export async function buildReport(projectDir: string, from: number, to: number):
   const detect = await detectInDir(root);
   const plan = planMigration(from, to, kb);
   const sorted = [...detect.findings].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.ruleId.localeCompare(b.ruleId));
+  const fpByKey = new Map<string, string>();
+  const uniqueFiles = [...new Set(sorted.map((f) => f.file))];
+  const fpProject = newAnalysisProject();
+  for (const rel of uniqueFiles) {
+    try {
+      const read = readSourceFile(path.join(root, rel));
+      if (read.status !== 'ok') continue;
+      const sf = fpProject.createSourceFile('/' + rel.replace(/\\/g, '/'), read.text, { overwrite: true });
+      for (const [k, v] of fingerprintSourceFindings(sf, rel, sorted)) fpByKey.set(k, v);
+      fpProject.removeSourceFile(sf);
+    } catch {
+      // Non-source or unreadable file; skip fingerprint
+    }
+  }
   const register: RegisterItem[] = sorted.map((f, i) => {
     const location = `${f.file}:${f.line}`;
+    const fp = fpByKey.get(`${f.ruleId}::${location}`);
     return {
       id: `MIG-${String(i + 1).padStart(3, '0')}`,
       kbId: kbForRule(f.ruleId, kb.entries),
@@ -59,6 +77,7 @@ export async function buildReport(projectDir: string, from: number, to: number):
       severity: f.severity,
       confidence: f.confidence,
       location,
+      ...(fp ? { fingerprint: fp } : {}),
       status: 'open',
       owner: null,
       evidence: location,

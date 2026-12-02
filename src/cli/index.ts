@@ -39,6 +39,7 @@ import { generateCiCdTemplate, type CiCdProvider } from '../enterprise/cicd.js';
 import { MultiAgentCoordinator } from '../ai/agents.js';
 import { createAiProvider, type AiProviderKind } from '../ai/provider.js';
 import { startNexusServer } from '../api/server.js';
+import { runRemoteWorkerOnce } from '../control-plane/worker-client.js';
 import { makeCliContext } from './context.js';
 import { registerExplain } from './register-explain.js';
 import { registerInit } from './register-init.js';
@@ -655,6 +656,24 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         ...(authSecret ? { authSecret } : {}),
       });
       print({ status: 'listening', url: handle.url, port: handle.port, authRequired: Boolean(authSecret), stateDir: opts.stateDir, campaignRoot });
+    });
+
+  program.command('worker').description('Run a remote NEXUS worker against a Control-Plane server (`nexus serve`).')
+    .requiredOption('--server <url>', 'Control-Plane base URL (e.g. http://127.0.0.1:4310)')
+    .option('--id <workerId>', 'unique worker identifier', `worker-${process.pid}`)
+    .option('--token-env <var>', 'environment variable holding the Bearer token')
+    .option('--write', 'apply SAFE writes on leased jobs (default: read-only detect)')
+    .option('--once', 'process at most one leased job and exit', true)
+    .action(async (opts: { server: string; id: string; tokenEnv?: string; write?: boolean; once?: boolean }) => {
+      const token = opts.tokenEnv ? process.env[opts.tokenEnv] : undefined;
+      const res = await runRemoteWorkerOnce({
+        serverUrl: opts.server,
+        workerId: opts.id,
+        token,
+        write: Boolean(opts.write),
+      });
+      print(res);
+      if (res.status === 'failed') process.exitCode = 1;
     });
 
   program.command('completion <shell>').description('Print shell completion script for bash or zsh.')

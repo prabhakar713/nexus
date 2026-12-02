@@ -1,8 +1,18 @@
-flowchart LR
-  subgraph Proposed["PROPOSED Future-State Enhancements"]
-    Cache["Content-Hash AST Cache"]
-    FP["AST Structural Fingerprints (for moved-line matching)"]
-    Val["Dedicated Post-Detect False-Positive Validator"]
-    Dist["Multi-Node Distributed Worker Execution"]
+flowchart TD
+  subgraph Implemented["IMPLEMENTED Foundation"]
+    Core["detectInDir + FileSystemDetectCache + fingerprintSourceFindings"]
+    Comp["renderCompareHtml ('moved') + compareEvidence"]
+    Dist["DurableJobQueue + WorkerPool + nexus worker CLI"]
   end
-  Existing["Implemented Core (Scanner -> Detect -> Runner -> Validator -> Compare -> Suggest)"] --> Proposed
+  subgraph Proposed["PROPOSED Enterprise Enhancements"]
+    WT["In-Process worker_threads AST Pool (P1)"]
+    Auth["Non-Loopback Serve Auth Enforcement (P1)"]
+    XFile["Cross-File Re-Export & Suppression Validator (P2)"]
+    SinglePass["Single-Pass Fingerprinting + Worker --loop Daemon (P2)"]
+    OTel["OpenTelemetry Stage Metrics (P3)"]
+  end
+  Core --> WT
+  Core --> SinglePass
+  Core --> XFile
+  Dist --> SinglePass
+  Implemented --> OTel

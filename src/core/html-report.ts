@@ -212,7 +212,7 @@ render();
 }
 
 export interface CompareEntry {
-  status: 'resolved' | 'net-new' | 'unchanged';
+  status: 'resolved' | 'net-new' | 'unchanged' | 'moved';
   ruleId: string;
   kbId: string;
   severity: string;
@@ -230,33 +230,76 @@ export function renderCompareHtml(before: MigrationReport, after: MigrationRepor
   const afterMap = new Map(after.register.map((r) => [keyOf(r), r]));
 
   const entries: CompareEntry[] = [];
+  const unmatchedBefore: RegisterItem[] = [];
+  const unmatchedAfter = new Map<string, RegisterItem>();
+
   for (const [k, b] of beforeMap) {
     const a = afterMap.get(k);
-    entries.push({
-      status: a ? 'unchanged' : 'resolved',
-      ruleId: (a ?? b).ruleId,
-      kbId: (a ?? b).kbId ?? '-',
-      severity: (a ?? b).severity,
-      confidence: (a ?? b).confidence,
-      location: (a ?? b).location,
-    });
-  }
-  for (const [k, a] of afterMap) {
-    if (!beforeMap.has(k)) {
+    if (a) {
       entries.push({
-        status: 'net-new',
+        status: 'unchanged',
         ruleId: a.ruleId,
         kbId: a.kbId ?? '-',
         severity: a.severity,
         confidence: a.confidence,
         location: a.location,
       });
+    } else {
+      unmatchedBefore.push(b);
     }
+  }
+  for (const [k, a] of afterMap) {
+    if (!beforeMap.has(k)) {
+      unmatchedAfter.set(k, a);
+    }
+  }
+
+  // Secondary pass: match moved findings by stable AST fingerprint
+  const afterByFp = new Map<string, { key: string; item: RegisterItem }>();
+  for (const [k, a] of unmatchedAfter) {
+    if (a.fingerprint && !afterByFp.has(a.fingerprint)) {
+      afterByFp.set(a.fingerprint, { key: k, item: a });
+    }
+  }
+  for (const b of unmatchedBefore) {
+    const fpMatch = b.fingerprint ? afterByFp.get(b.fingerprint) : undefined;
+    if (fpMatch) {
+      unmatchedAfter.delete(fpMatch.key);
+      afterByFp.delete(b.fingerprint!);
+      entries.push({
+        status: 'moved',
+        ruleId: fpMatch.item.ruleId,
+        kbId: fpMatch.item.kbId ?? '-',
+        severity: fpMatch.item.severity,
+        confidence: fpMatch.item.confidence,
+        location: `${b.location} → ${fpMatch.item.location}`,
+      });
+    } else {
+      entries.push({
+        status: 'resolved',
+        ruleId: b.ruleId,
+        kbId: b.kbId ?? '-',
+        severity: b.severity,
+        confidence: b.confidence,
+        location: b.location,
+      });
+    }
+  }
+  for (const a of unmatchedAfter.values()) {
+    entries.push({
+      status: 'net-new',
+      ruleId: a.ruleId,
+      kbId: a.kbId ?? '-',
+      severity: a.severity,
+      confidence: a.confidence,
+      location: a.location,
+    });
   }
 
   const resolvedCount = entries.filter((e) => e.status === 'resolved').length;
   const netNewCount = entries.filter((e) => e.status === 'net-new').length;
   const unchangedCount = entries.filter((e) => e.status === 'unchanged').length;
+  const movedCount = entries.filter((e) => e.status === 'moved').length;
 
   return `<!doctype html>
 <html lang="en">
@@ -279,6 +322,7 @@ export function renderCompareHtml(before: MigrationReport, after: MigrationRepor
   <div class="cards">
     <div class="card"><div class="label">Resolved</div><div class="val diff-resolved">${resolvedCount}</div></div>
     <div class="card"><div class="label">Net-New</div><div class="val diff-new">${netNewCount}</div></div>
+    <div class="card"><div class="label">Moved</div><div class="val">${movedCount}</div></div>
     <div class="card"><div class="label">Unchanged</div><div class="val diff-unchanged">${unchangedCount}</div></div>
   </div>
 
@@ -287,6 +331,7 @@ export function renderCompareHtml(before: MigrationReport, after: MigrationRepor
       <option value="">All statuses</option>
       <option value="resolved">Resolved</option>
       <option value="net-new">Net-New</option>
+      <option value="moved">Moved</option>
       <option value="unchanged">Unchanged</option>
     </select>
     <input id="q" type="search" placeholder="Filter by rule or location..." aria-label="Search compare" />

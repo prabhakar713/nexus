@@ -1,6 +1,10 @@
 stateDiagram-v2
-  [*] --> Created: Finding in analyseSourceFile()
-  Created --> Normalized: DetectReport.findings[] sorted by file, line, ruleId
-  Normalized --> Registered: RegisterItem (MIG-001..N + kbId) in report.ts
-  Registered --> Compared: renderCompareHtml() via ruleId::location
-  Registered --> Exported: JSON / SARIF / HTML / CSV (no source snippets)
+  [*] --> RawFinding: analyseSourceFile() -> Finding (6 keys)
+  RawFinding --> TypeChecked: Optional applyTypeAwarePass()
+  TypeChecked --> Fingerprinted: buildReport() -> RegisterItem (+fingerprint, MIG-NNN)
+  Fingerprinted --> Serialized: report.json / SARIF / CSV / full-report.html
+  Fingerprinted --> Compared: renderCompareHtml(before, after)
+  Compared --> Unchanged: ruleId::location match
+  Compared --> Moved: fingerprint match across line shift
+  Compared --> Resolved: only in before
+  Compared --> NetNew: only in after

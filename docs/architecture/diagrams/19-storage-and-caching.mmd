@@ -1,10 +1,10 @@
-flowchart LR
-  StateDir["--state-dir (.nexus-control-plane)"] --> Q["job-queue.json (DurableJobQueue)"]
+flowchart TD
+  StateDir["--state-dir (src/api/server.ts)"] --> Q["job-queue.json (DurableJobQueue)"]
   StateDir --> W["workers.json (WorkerPool)"]
-  StateDir --> P["portfolio.json (PortfolioCatalog)"]
-  StateDir --> PP["portfolio-progress.json"]
-  StateDir --> RC["release-collector.json"]
-  StateDir --> WL["watchlist.json"]
-  StateDir --> FI["failure-intel.json"]
-  StateDir --> RG["recipe-governance.json"]
-  Note["All stores use writeOutputAtomic() (temp + fsync + rename); no AST disk cache yet"]
+  StateDir --> P["portfolio.json & portfolio-progress.json"]
+  StateDir --> I["release-collector, compat-graph, watchlist, failure-intel, recipe-governance"]
+
+  ScanCache["FileSystemDetectCache (src/core/scan-cache.ts)"] -->|"key: (fileKey, sha256, NEXUS_VERSION:RULES.length)"| Atomic["writeOutputAtomic() (src/core/safe-write.ts)"]
+  StateDir --> Atomic
+  Mod["Codemod --write (src/core/runner.ts)"] --> Journal["beginJournal() / finishJournal() + writeAtomic()"]
+  Base["Baseline Evidence (src/baseline/record.ts)"] -->|"flag: 'wx' (immutable)"| Disk["baseline/*.json"]
