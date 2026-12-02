@@ -53,6 +53,11 @@ import { PluginManager } from '../plugins/manager.js';
 import { PortfolioCatalog } from '../portfolio/catalog.js';
 import { prioritizePortfolio } from '../portfolio/prioritizer.js';
 import { exportPortfolioReport, PortfolioProgressTracker, type ProgressLifecycleStage } from '../portfolio/progress.js';
+import { moduleGraphToDiagram, dependencyGraphToDiagram, hopsToDiagram, findingsHeatmapToDiagram } from '../visuals/generators.js';
+import { renderMermaid, renderDot, renderSvg } from '../visuals/render.js';
+import { buildModuleSymbolGraph } from '../intelligence/module-graph.js';
+import { buildDependencyGraph } from '../deps/graph.js';
+import { buildHops } from '../upgrade/hops.js';
 import { renderDashboardHtml } from './dashboard.js';
 
 export interface NexusServerOptions {
@@ -201,6 +206,8 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
   const maxReqs = opts.rateLimitPerMin ?? 120;
   const rateBuckets = new Map<string, { count: number; resetAt: number }>();
   let totalRequests = 0;
+  let totalScans = 0;
+  let lastScanDurationMs = 0;
   let draining = false;
   const startedAt = Date.now();
   const sseClients = new Set<ServerResponse>();
@@ -311,6 +318,12 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
           '# HELP nexus_workers_healthy Healthy registered workers',
           '# TYPE nexus_workers_healthy gauge',
           `nexus_workers_healthy ${wUtil?.healthyWorkers ?? 0}`,
+          '# HELP nexus_scans_total Total /api/detect scans executed',
+          '# TYPE nexus_scans_total counter',
+          `nexus_scans_total ${totalScans}`,
+          '# HELP nexus_last_scan_duration_ms Duration of the latest /api/detect scan in milliseconds',
+          '# TYPE nexus_last_scan_duration_ms gauge',
+          `nexus_last_scan_duration_ms ${lastScanDurationMs}`,
         ];
         res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
         res.end(lines.join('\n') + '\n');
@@ -542,8 +555,42 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
           return;
         }
         assertDirWithinAllowedRoots(body.dir, allowedRoots);
+        const t0 = Date.now();
         const report = await detectInDir(body.dir);
+        totalScans++;
+        lastScanDurationMs = Date.now() - t0;
         sendJson(res, 200, report);
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/visualize') {
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        const body = await readJsonBody(req);
+        if (typeof body.dir !== 'string' || !body.dir) {
+          sendJson(res, 400, { error: 'Missing required "dir" string.' });
+          return;
+        }
+        assertDirWithinAllowedRoots(body.dir, allowedRoots);
+        const kind = typeof body.kind === 'string' ? body.kind : 'module-graph';
+        const format = typeof body.format === 'string' ? body.format : 'svg';
+        const fromMajor = typeof body.fromMajor === 'number' ? body.fromMajor : 18;
+        const toMajor = typeof body.toMajor === 'number' ? body.toMajor : 24;
+
+        const model = kind === 'deps-graph'
+          ? dependencyGraphToDiagram(buildDependencyGraph(path.resolve(body.dir)))
+          : kind === 'hops'
+            ? hopsToDiagram(buildHops(fromMajor, 'stepwise', {}, toMajor))
+            : kind === 'findings'
+              ? findingsHeatmapToDiagram(await detectInDir(body.dir))
+              : moduleGraphToDiagram(await buildModuleSymbolGraph(path.resolve(body.dir)));
+
+        const content = format === 'mermaid'
+          ? renderMermaid(model)
+          : format === 'dot'
+            ? renderDot(model)
+            : renderSvg(model);
+
+        sendJson(res, 200, { schema: 1, kind, format, content, model });
         return;
       }
 

@@ -2,12 +2,16 @@
 
 **Diagram:** [24-future-state-architecture.mmd](diagrams/24-future-state-architecture.mmd)
 
-With Phases 1–7 complete (`SEC-1` auth-by-default, `FileSystemDetectCache`, single-pass fingerprinting, `parallelAstRunner()`, `runRemoteWorkerLoop()`, `Nexus Visuals` Mermaid/DOT/SVG, `createEvidencePack()`, and `verifyDifferentialEquivalence()`), the remaining enterprise roadmap focuses on two targeted enhancements:
+All core and Phase 1–9 enterprise roadmap increments are now **`IMPLEMENTED`**:
+- `SEC-1` auth-by-default (`Host`, `Content-Type`, `allowedRoots`, non-loopback guard)
+- `FileSystemDetectCache` + single-pass fingerprinting + `parallelAstRunner()` (`worker_threads`)
+- `runRemoteWorkerLoop()` (`nexus worker --loop`) & `dashboard.ts` `activeJobIds` alignment
+- `Nexus Visuals` (`src/visuals/`, `nexus visualize`, `POST /api/visualize`, Dashboard **Visuals** tab)
+- `createEvidencePack()`, `verifyDifferentialEquivalence()`, `applyInlineSuppressions()`, and `MigrationReport.telemetry` + `/metrics`
 
 ---
 
-## Remaining High-ROI Increments
+## Optional Future Enhancements (On Demand Only)
 
-1. **Post-Detect Cross-File & Suppression Validator (`PROPOSED`):** Add a deterministic stage after `detectInDir()` that resolves barrel re-exports and honors audited `// nexus-ignore <ruleId> -- <reason>` comments with expiration/audit metadata.
-2. **Structured Stage Telemetry (`PROPOSED`):** Record per-stage durations (`scan`, `cacheHitRate`, `astParse`, `detect`, `validate`, `fingerprint`, `render`) in `MigrationReport` and Prometheus `/metrics`.
-3. **Interactive Dashboard Graph Viewer (`PROPOSED` — Option B):** Upgrade `src/api/dashboard.ts` to render interactive pan/zoom/filter views over `DiagramModel` (`src/visuals/schema.ts`) offline.
+1. **Cross-File Barrel Re-Export Pass (`PROPOSED`):** Track multi-hop `export * from '...'` re-exports in `src/core/binding.ts` if customer monorepos rely heavily on barrel wrappers around deprecated Node APIs.
+2. **External OpenTelemetry Exporter (`PROPOSED`):** Forward `MigrationReport.telemetry` and HTTP trace IDs (`X-Correlation-Id`) to an OTLP collector when enterprise APM integration is requested.

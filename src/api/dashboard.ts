@@ -116,6 +116,7 @@ export function renderDashboardHtml(): string {
     <button type="button" class="tab-btn" data-tab="copilot">AI Copilot</button>
     <button type="button" class="tab-btn" data-tab="portfolio">Portfolio &amp; Campaigns</button>
     <button type="button" class="tab-btn" data-tab="ops">Workers, Coverage &amp; Plugins</button>
+    <button type="button" class="tab-btn" data-tab="visuals">Visuals</button>
     <button type="button" class="tab-btn" data-tab="raw">Raw JSON</button>
   </nav>
 
@@ -202,6 +203,29 @@ export function renderDashboardHtml(): string {
       </div>
       <div id="opsCards" class="cards"></div>
       <div id="opsBody" class="empty">Inspect Workers &amp; Queue, Migration Coverage, or Registered Plugins.</div>
+    </div>
+  </section>
+
+  <!-- TAB 5.5: VISUALS -->
+  <section id="tab-visuals" class="tab-pane">
+    <div class="panel">
+      <div class="toolbar">
+        <select id="visualKind">
+          <option value="module-graph">Module Graph</option>
+          <option value="deps-graph">Dependency Graph</option>
+          <option value="hops">Upgrade Hop Plan</option>
+          <option value="findings">Findings Heatmap</option>
+        </select>
+        <select id="visualFormat">
+          <option value="svg">SVG</option>
+          <option value="mermaid">Mermaid</option>
+          <option value="dot">Graphviz DOT</option>
+        </select>
+        <button type="button" class="primary" id="renderVisualBtn">Render Diagram</button>
+        <button type="button" id="zoomInBtn">+</button>
+        <button type="button" id="zoomOutBtn">-</button>
+      </div>
+      <div id="visualStage" class="empty" style="overflow:auto;min-height:240px;">Choose a diagram kind and click Render Diagram (/api/visualize).</div>
     </div>
   </section>
 
@@ -632,6 +656,49 @@ export function renderDashboardHtml(): string {
       setStatus('Export error: ' + e.message);
     }
   }
+
+  let visualZoom = 1;
+  async function renderVisualDiagram() {
+    const stage = document.getElementById('visualStage');
+    const kind = document.getElementById('visualKind').value;
+    const format = document.getElementById('visualFormat').value;
+    const dir = document.getElementById('dir').value.trim();
+    const fromMajor = Number(document.getElementById('fromMajor').value || 18);
+    const toMajor = Number(document.getElementById('toMajor').value || 24);
+    try {
+      const res = await fetch('/api/visualize', {
+        method: 'POST',
+        headers: buildHeaders(true),
+        body: JSON.stringify({ dir, kind, format, fromMajor, toMajor }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      clearNode(stage);
+      if (format === 'svg') {
+        const parsed = new DOMParser().parseFromString(data.content, 'image/svg+xml');
+        const svgEl = document.importNode(parsed.documentElement, true);
+        svgEl.style.transformOrigin = 'top left';
+        svgEl.style.transform = 'scale(' + visualZoom + ')';
+        stage.appendChild(svgEl);
+      } else {
+        stage.appendChild(el('pre', null, data.content));
+      }
+      setStatus('Rendered ' + kind + ' (' + format + ')');
+    } catch (e) {
+      setStatus('Visual error: ' + e.message);
+    }
+  }
+  document.getElementById('renderVisualBtn').addEventListener('click', renderVisualDiagram);
+  document.getElementById('zoomInBtn').addEventListener('click', () => {
+    visualZoom = Math.min(2.5, visualZoom + 0.2);
+    const svg = document.querySelector('#visualStage svg');
+    if (svg) svg.style.transform = 'scale(' + visualZoom + ')';
+  });
+  document.getElementById('zoomOutBtn').addEventListener('click', () => {
+    visualZoom = Math.max(0.4, visualZoom - 0.2);
+    const svg = document.querySelector('#visualStage svg');
+    if (svg) svg.style.transform = 'scale(' + visualZoom + ')';
+  });
 
   document.getElementById('exportCsvBtn').addEventListener('click', () => downloadPortfolio('csv'));
   document.getElementById('exportJsonBtn').addEventListener('click', () => downloadPortfolio('json'));

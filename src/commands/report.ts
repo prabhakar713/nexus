@@ -14,6 +14,7 @@ import { isInsideReal } from '../core/inside.js';
 import { assertDetectReadSomething } from '../core/project-dir.js';
 import type { Severity } from '../detect/rules.js';
 import type { Confidence } from '../core/confidence.js';
+import { applyInlineSuppressions, type SuppressedFinding } from '../core/suppression.js';
 
 export interface RegisterItem {
   id: string;
@@ -29,6 +30,13 @@ export interface RegisterItem {
   evidence: string;
 }
 
+export interface ReportTelemetry {
+  scanMs: number;
+  detectMs: number;
+  planMs: number;
+  totalMs: number;
+}
+
 export interface MigrationReport {
   projectDir: string;
   from: number;
@@ -37,6 +45,8 @@ export interface MigrationReport {
   plan: MigrationPlan;
   detect: DetectReport;
   register: RegisterItem[];
+  suppressed?: SuppressedFinding[];
+  telemetry?: ReportTelemetry;
   stagesNotRun: Array<{ stage: string; status: 'not run' }>;
 }
 
@@ -47,12 +57,24 @@ function kbForRule(ruleId: string, entries: KbEntry[]): string | null {
 }
 
 export async function buildReport(projectDir: string, from: number, to: number): Promise<MigrationReport> {
+  const totalStart = Date.now();
   const root = path.resolve(projectDir);
   const kb = loadKnowledgeBase();
+
+  const tScan = Date.now();
   const scan = await scanProject(root);
+  const scanMs = Date.now() - tScan;
+
+  const tDetect = Date.now();
   const detect = await detectInDir(root, { includeFingerprints: true });
+  const detectMs = Date.now() - tDetect;
+
+  const tPlan = Date.now();
   const plan = planMigration(from, to, kb);
-  const sorted = [...detect.findings].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.ruleId.localeCompare(b.ruleId));
+  const planMs = Date.now() - tPlan;
+
+  const { active, suppressed } = applyInlineSuppressions(root, detect.findings);
+  const sorted = [...active].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.ruleId.localeCompare(b.ruleId));
   const register: RegisterItem[] = sorted.map((f, i) => {
     const location = `${f.file}:${f.line}`;
     const fp = detect.fingerprints?.[`${f.ruleId}::${location}`];
@@ -70,7 +92,15 @@ export async function buildReport(projectDir: string, from: number, to: number):
     };
   });
   return {
-    projectDir: root, from, to, scan, plan, detect, register,
+    projectDir: root,
+    from,
+    to,
+    scan,
+    plan,
+    detect,
+    register,
+    suppressed,
+    telemetry: { scanMs, detectMs, planMs, totalMs: Date.now() - totalStart },
     stagesNotRun: NOT_RUN.map((stage) => ({ stage, status: 'not run' as const })),
   };
 }
