@@ -82,6 +82,76 @@ function captureGitDiffLocal(rootDir, files) {
   return { diffPatch, diffStat, changedFiles };
 }
 
+function readScanBaselineLocal(rootDir) {
+  const file = path.join(rootDir, '.nexus-review', 'last-scan.json');
+  if (!existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    return Array.isArray(parsed.findings) ? parsed.findings : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveScanBaselineLocal(rootDir, findings) {
+  const dir = path.join(rootDir, '.nexus-review');
+  mkdirSync(dir, { recursive: true });
+  const payload = {
+    schema: 1,
+    timestamp: new Date().toISOString(),
+    findings: (findings || []).map((f) => ({
+      ruleId: f.ruleId,
+      file: f.file,
+      line: f.line,
+      ...(f.message ? { message: f.message } : {}),
+    })),
+  };
+  writeFileSync(path.join(dir, 'last-scan.json'), JSON.stringify(payload, null, 2) + '\n', 'utf8');
+}
+
+function detectExternalFixesLocal(rootDir, currentFindings) {
+  const baseline = readScanBaselineLocal(rootDir);
+  if (baseline.length === 0) return readFixHistoryLocal(rootDir);
+  const entries = readFixHistoryLocal(rootDir);
+  const gitChangedRaw = runGitLocal(rootDir, ['diff', '--name-only']);
+  const gitChanged = new Set(gitChangedRaw ? gitChangedRaw.split(/\r?\n/).filter(Boolean) : []);
+  if (gitChanged.size === 0) return entries;
+  let added = false;
+  for (const prev of baseline) {
+    const stillExists = (currentFindings || []).some(
+      (f) => f.ruleId === prev.ruleId && f.file === prev.file && Math.abs((f.line || 0) - (prev.line || 0)) <= 5,
+    );
+    if (stillExists || !gitChanged.has(prev.file)) continue;
+    const alreadyTracked = entries.some(
+      (e) => e.ruleId === prev.ruleId && parseFixLocationLocal(e.location).file === prev.file,
+    );
+    if (alreadyTracked) continue;
+    const headOut = runGitLocal(rootDir, ['show', `HEAD:${String(prev.file).replace(/\\/g, '/')}`]);
+    const beforeSnippet = headOut ? sliceLinesWithNumbersLocal(headOut, prev.line || 1) : '';
+    const afterSnippet = captureSnippetLocal(rootDir, prev.file, prev.line || 1);
+    const gitInfo = captureGitDiffLocal(rootDir, [prev.file]);
+    entries.push({
+      id: `FIX-${String(entries.length + 1).padStart(3, '0')}`,
+      timestamp: new Date().toISOString(),
+      ruleId: prev.ruleId,
+      location: `${prev.file}:${prev.line || 1}`,
+      issue: prev.message || `Compatibility finding ${prev.ruleId} at ${prev.file}:${prev.line || 1}`,
+      actor: 'ai-agent',
+      beforeSnippet,
+      afterSnippet,
+      diffPatch: gitInfo.diffPatch,
+      diffStat: gitInfo.diffStat,
+      filesChanged: gitInfo.changedFiles,
+      resolutionStatus: 'resolved',
+      status: 'applied',
+      feedback: [],
+    });
+    added = true;
+  }
+  if (added) writeFixHistoryLocal(rootDir, entries);
+  return entries;
+}
+
 function syncFixHistoryLocal(rootDir, findingsByFileMap) {
   const entries = readFixHistoryLocal(rootDir);
   if (entries.length === 0) return entries;
@@ -442,6 +512,16 @@ class NexusTreeProvider {
         { label: '8. Verify Runtime', desc: 'startup + RSS', cmd: 'nexus.runtimeVerify', icon: 'debug-start' },
         { label: '9. Open HTML Report', desc: 'full-report.html', cmd: 'nexus.openReport', icon: 'file-code' },
         { label: '10. Rollback Manifest', desc: 'restore snapshot', cmd: 'nexus.rollback', icon: 'discard' },
+        (() => {
+          const fixes = this.root ? readFixHistoryLocal(this.root) : [];
+          const resolved = fixes.filter((f) => f.resolutionStatus === 'resolved').length;
+          return {
+            label: '11. Review Fixes & Agent Chat',
+            desc: fixes.length > 0 ? `${fixes.length} tracked · ${resolved} resolved` : 'before/after + chat',
+            cmd: 'nexus.reviewFixes',
+            icon: 'comment-discussion',
+          };
+        })(),
       ];
       return steps.map((s) => {
         const t = new vscode.TreeItem(s.label, vscode.TreeItemCollapsibleState.None);
@@ -505,6 +585,7 @@ function activate(context) {
   const provider = new NexusTreeProvider();
   const diagnostics = vscode.languages.createDiagnosticCollection('nexus');
   const findingsByFile = new Map();
+  let activeReviewPanel = null;
   let activeRoot = resolveDefaultRoot(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath);
 
   context.subscriptions.push(log, diagnostics);
@@ -555,6 +636,12 @@ function activate(context) {
         byUri.set(key, list);
       }
       for (const { uri, items } of byUri.values()) diagnostics.set(uri, items);
+      detectExternalFixesLocal(root, report.findings);
+      const syncedFixes = syncFixHistoryLocal(root, findingsByFile);
+      saveScanBaselineLocal(root, report.findings);
+      if (activeReviewPanel) {
+        activeReviewPanel.webview.html = renderFixReviewHtml(syncedFixes, root);
+      }
     } catch (e) {
       log.appendLine(`Error: ${e.message}`);
       provider.setError(e.message);
@@ -767,7 +854,7 @@ function activate(context) {
       if (!root) return;
       const fromMajor = detectSourceMajor(root);
       const targetMajor = getTargetMajor();
-      const outDir = path.join(os.tmpdir(), 'nexus-vscode-report');
+      const outDir = path.join(os.tmpdir(), 'nexus-vscode-report', path.basename(root));
       try {
         const res = await runNexus(root, ['report', root, '--from', fromMajor, '--to', targetMajor, '--out', outDir, '--format', 'full-html'], log);
         await vscode.env.openExternal(vscode.Uri.file(res.file));
@@ -864,20 +951,52 @@ function activate(context) {
     vscode.commands.registerCommand('nexus.reviewFixes', async () => {
       const root = getRoot();
       if (!root) return;
+      if (activeReviewPanel) {
+        activeReviewPanel.reveal(vscode.ViewColumn?.One ?? 1);
+        activeReviewPanel.webview.html = renderFixReviewHtml(syncFixHistoryLocal(root, findingsByFile), root);
+        return;
+      }
       const panel = vscode.window.createWebviewPanel(
         'nexusFixReview',
         `NEXUS Fix Review & Re-Check (${path.basename(root)})`,
         vscode.ViewColumn?.One ?? 1,
         { enableScripts: true, retainContextWhenHidden: true },
       );
-      const refreshPanel = () => {
-        const synced = syncFixHistoryLocal(root, findingsByFile);
+      activeReviewPanel = panel;
+      panel.onDidDispose(() => {
+        if (activeReviewPanel === panel) activeReviewPanel = null;
+      });
+      const refreshPanel = async () => {
+        let synced = syncFixHistoryLocal(root, findingsByFile);
+        if (synced.length === 0 && runGitLocal(root, ['diff', '--name-only'])) {
+          try {
+            const outDir = path.join(os.tmpdir(), 'nexus-vscode-report', path.basename(root));
+            const rep = await runNexus(root, ['report', root, '--from', detectSourceMajor(root), '--to', String(getTargetMajor()), '--out', outDir, '--format', 'json'], log);
+            const reportJsonPath = rep?.file || path.join(outDir, 'report.json');
+            if (existsSync(reportJsonPath)) {
+              const parsed = JSON.parse(readFileSync(reportJsonPath, 'utf8'));
+              if (Array.isArray(parsed?.fixesApplied) && parsed.fixesApplied.length > 0) {
+                writeFixHistoryLocal(root, parsed.fixesApplied);
+                synced = parsed.fixesApplied;
+              }
+            }
+          } catch { /* ignore */ }
+        }
         panel.webview.html = renderFixReviewHtml(synced, root);
       };
-      refreshPanel();
+      void refreshPanel();
       panel.webview.onDidReceiveMessage(async (msg) => {
         if (msg?.type === 'refresh') {
           await refreshDetect();
+          refreshPanel();
+          return;
+        }
+        if (msg?.type === 'verify' && msg.fixId) {
+          const synced = syncFixHistoryLocal(root, findingsByFile);
+          const fx = synced.find((e) => e.id === msg.fixId);
+          if (!fx) return;
+          fx.status = 'verified';
+          writeFixHistoryLocal(root, synced);
           refreshPanel();
           return;
         }
@@ -1034,10 +1153,17 @@ function formatDiffPatchHtmlLocal(patch) {
 }
 
 function renderFixReviewHtml(entries, root) {
-  const cards = entries.length === 0
+  const list = Array.isArray(entries) ? entries : [];
+  const resolvedCount = list.filter((e) => (e.resolutionStatus || e.status) === 'resolved').length;
+  const stillCount = list.filter((e) => (e.resolutionStatus || e.status) === 'still-detected').length;
+  const pendingCount = list.filter((e) => (e.resolutionStatus || e.status || 'pending') === 'pending').length;
+  const verifiedCount = list.filter((e) => e.status === 'verified').length;
+
+  const cards = list.length === 0
     ? '<p class="summary">No fixes recorded yet. Run <strong>Apply SAFE</strong> or <strong>Ask AI Agent</strong> to track fixes here.</p>'
-    : entries.map((e) => {
+    : list.map((e) => {
         const resState = e.resolutionStatus || e.status || 'pending';
+        const isVerified = e.status === 'verified';
         const fbHtml = (e.feedback || []).map((f) =>
           `<div class="fb-item"><strong>Reviewer:</strong> ${escapeHtml(f.message)} <span class="meta">(${escapeHtml(f.ts)})</span></div>`
         ).join('');
@@ -1048,23 +1174,30 @@ function renderFixReviewHtml(entries, root) {
             </div>`
           : '';
         const patchHtml = e.diffPatch
-          ? `<details style="margin-top:8px;"><summary class="meta" style="cursor:pointer;">Live Git Diff ${e.diffStat ? '(' + escapeHtml(e.diffStat) + ')' : ''}</summary><div class="patch-box">${formatDiffPatchHtmlLocal(e.diffPatch)}</div></details>`
+          ? `<details open style="margin-top:8px;"><summary class="meta" style="cursor:pointer;">Live Git Diff ${e.diffStat ? '(' + escapeHtml(e.diffStat) + ')' : ''}</summary><div class="patch-box">${formatDiffPatchHtmlLocal(e.diffPatch)}</div></details>`
           : '';
         return `
-          <section class="file-card" style="padding:12px;">
+          <section class="file-card" data-status="${escapeHtml(resState)}" style="padding:12px;">
             <header style="margin-bottom:8px;">
-              <strong>${escapeHtml(e.ruleId)} &middot; ${escapeHtml(e.location)}</strong>
-              <span class="badge status-${escapeHtml(resState)}">${escapeHtml(e.actor === 'ai-agent' ? 'AI Agent / Claude' : 'NEXUS Auto')} &middot; ${escapeHtml(String(resState).toUpperCase())}</span>
+              <div>
+                <strong>${escapeHtml(e.ruleId)} &middot; ${escapeHtml(e.location)}</strong>
+                ${e.timestamp ? `<span class="meta" style="margin-left:8px;">${escapeHtml(e.timestamp)}</span>` : ''}
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                ${isVerified ? '<span class="badge status-resolved">VERIFIED</span>' : ''}
+                <span class="badge status-${escapeHtml(resState)}">${escapeHtml(e.actor === 'ai-agent' ? 'AI Agent / Claude' : 'NEXUS Auto')} &middot; ${escapeHtml(String(resState).toUpperCase())}</span>
+              </div>
             </header>
             <div><strong>Issue:</strong> ${escapeHtml(e.issue)}</div>
-            ${e.summary ? `<div style="margin-top:4px;"><strong>Details:</strong> ${escapeHtml(e.summary)}</div>` : ''}
+            ${e.summary ? `<div style="margin-top:6px;padding:8px 10px;border-radius:6px;background:rgba(74,222,128,0.08);border-left:3px solid #4ade80;"><strong>What AI Agent Did:</strong> ${escapeHtml(e.summary)}</div>` : ''}
             ${Array.isArray(e.filesChanged) && e.filesChanged.length ? `<div class="meta" style="margin-top:4px;">Files: ${escapeHtml(e.filesChanged.join(', '))} ${e.diffStat ? '&middot; ' + escapeHtml(e.diffStat) : ''}</div>` : ''}
             ${beforeAfterHtml}
             ${patchHtml}
             ${fbHtml ? `<div class="fb-list">${fbHtml}</div>` : ''}
             <div class="chat-row">
-              <textarea id="msg-${escapeHtml(e.id)}" rows="2" placeholder="Not satisfied? Write feedback to send back to the AI agent & re-check..."></textarea>
+              <textarea id="msg-${escapeHtml(e.id)}" rows="2" placeholder="Not satisfied? Write feedback to send back to the AI agent & re-check... (Ctrl/Cmd+Enter)"></textarea>
               <button type="button" data-fix-id="${escapeHtml(e.id)}">Send to Agent &amp; Re-Check</button>
+              ${!isVerified ? `<button type="button" class="verify-btn" data-verify-id="${escapeHtml(e.id)}">Approve &amp; Mark Verified</button>` : ''}
             </div>
           </section>`;
       }).join('\n');
@@ -1077,9 +1210,16 @@ function renderFixReviewHtml(entries, root) {
   <title>NEXUS Fix Review</title>
   <style>
     body { font-family: var(--vscode-font-family, sans-serif); padding: 16px; color: var(--vscode-editor-foreground, #eee); background: var(--vscode-editor-background, #1e1e1e); }
-    .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(90px, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .kpi { border: 1px solid var(--vscode-panel-border, #333); border-radius: 6px; padding: 8px 10px; background: var(--vscode-sideBar-background, #252526); }
+    .kpi .lbl { font-size: 10px; text-transform: uppercase; opacity: 0.75; }
+    .kpi .val { font-size: 18px; font-weight: 700; margin-top: 2px; }
+    .filter-bar { display: flex; gap: 6px; margin-bottom: 12px; }
+    .filter-btn { padding: 4px 10px; border-radius: 999px; border: 1px solid #444; background: transparent; color: inherit; font-size: 11px; cursor: pointer; }
+    .filter-btn.active { border-color: #38bdf8; background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
     .file-card { border: 1px solid var(--vscode-panel-border, #333); border-radius: 8px; margin-bottom: 14px; background: var(--vscode-sideBar-background, #252526); }
-    .file-card header { display: flex; justify-content: space-between; align-items: center; }
+    .file-card header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #333; font-weight: 600; }
     .status-resolved { background: rgba(74, 222, 128, 0.18); color: #4ade80; }
     .status-still-detected { background: rgba(248, 113, 113, 0.18); color: #f87171; }
@@ -1097,10 +1237,11 @@ function renderFixReviewHtml(entries, root) {
     .diff-hunk { color: #38bdf8; }
     .diff-ctx { opacity: 0.75; }
     .fb-list { margin-top: 8px; padding: 8px; border-radius: 6px; background: rgba(56, 189, 248, 0.08); font-size: 12px; }
-    .chat-row { display: flex; gap: 8px; margin-top: 10px; align-items: flex-end; }
-    textarea { flex: 1; padding: 6px 8px; border-radius: 6px; background: var(--vscode-input-background, #1e1e1e); color: inherit; border: 1px solid #444; }
+    .chat-row { display: flex; gap: 8px; margin-top: 10px; align-items: flex-end; flex-wrap: wrap; }
+    textarea { flex: 1; min-width: 240px; padding: 6px 8px; border-radius: 6px; background: var(--vscode-input-background, #1e1e1e); color: inherit; border: 1px solid #444; }
     button { padding: 8px 12px; border-radius: 6px; border: 1px solid #38bdf8; background: #0284c7; color: #fff; cursor: pointer; font-weight: 600; }
     button.secondary { background: transparent; color: #38bdf8; }
+    button.verify-btn { border-color: #4ade80; background: rgba(74, 222, 128, 0.16); color: #4ade80; }
   </style>
 </head>
 <body>
@@ -1108,21 +1249,47 @@ function renderFixReviewHtml(entries, root) {
     <h1 style="margin:0;font-size:16px;">NEXUS Fix Review &amp; Agent Re-Check (${escapeHtml(path.basename(root || ''))})</h1>
     <button type="button" id="refreshBtn" class="secondary">Refresh Live Diff &amp; Re-Scan</button>
   </div>
+  <div class="kpi-grid">
+    <div class="kpi"><div class="lbl">Total Fixes</div><div class="val">${list.length}</div></div>
+    <div class="kpi"><div class="lbl">Resolved</div><div class="val" style="color:#4ade80;">${resolvedCount}</div></div>
+    <div class="kpi"><div class="lbl">Still Detected</div><div class="val" style="color:#f87171;">${stillCount}</div></div>
+    <div class="kpi"><div class="lbl">Pending</div><div class="val" style="color:#fbbf24;">${pendingCount}</div></div>
+    <div class="kpi"><div class="lbl">Verified</div><div class="val" style="color:#38bdf8;">${verifiedCount}</div></div>
+  </div>
+  <div class="filter-bar">
+    <button type="button" class="filter-btn active" data-filter="all">All (${list.length})</button>
+    <button type="button" class="filter-btn" data-filter="resolved">Resolved (${resolvedCount})</button>
+    <button type="button" class="filter-btn" data-filter="still-detected">Still Detected (${stillCount})</button>
+    <button type="button" class="filter-btn" data-filter="pending">Pending (${pendingCount})</button>
+  </div>
   ${cards}
   <script>
     const vscode = acquireVsCodeApi();
     const refreshBtn = document.getElementById('refreshBtn');
-    if (refreshBtn) {
-      refreshBtn.addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
-    }
-    document.querySelectorAll('button[data-fix-id]').forEach((btn) => {
+    if (refreshBtn) refreshBtn.addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
+    document.querySelectorAll('.filter-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const fixId = btn.getAttribute('data-fix-id');
-        const ta = document.getElementById('msg-' + fixId);
+        document.querySelectorAll('.filter-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const target = btn.getAttribute('data-filter');
+        document.querySelectorAll('.file-card[data-status]').forEach((card) => {
+          card.style.display = (target === 'all' || card.getAttribute('data-status') === target) ? '' : 'none';
+        });
+      });
+    });
+    document.querySelectorAll('button[data-fix-id]').forEach((btn) => {
+      const fixId = btn.getAttribute('data-fix-id');
+      const ta = document.getElementById('msg-' + fixId);
+      const send = () => {
         const message = ta ? ta.value.trim() : '';
         if (!message) return;
         vscode.postMessage({ type: 'recheck', fixId, message });
-      });
+      };
+      btn.addEventListener('click', send);
+      if (ta) ta.addEventListener('keydown', (ev) => { if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') send(); });
+    });
+    document.querySelectorAll('button[data-verify-id]').forEach((btn) => {
+      btn.addEventListener('click', () => vscode.postMessage({ type: 'verify', fixId: btn.getAttribute('data-verify-id') }));
     });
   </script>
 </body>

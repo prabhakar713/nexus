@@ -173,9 +173,11 @@ if (!module.parent) { enc('ok'); }
       expect(roots[2]!.label).toBe('Migration Workflow');
 
       const wfSteps = treeProvider!.getChildren(roots[2]);
-      expect(wfSteps.length).toBe(10);
+      expect(wfSteps.length).toBe(11);
       expect(wfSteps[1]!.label).toBe('2. Diagnose & Risk');
+      expect(wfSteps[10]!.label).toBe('11. Review Fixes & Agent Chat');
       expect(commands.has('nexus.diagnose')).toBe(true);
+      expect(commands.has('nexus.reviewFixes')).toBe(true);
       expect(commands.has('nexus.runtimeVerify')).toBe(true);
 
       const appGroup = roots.find((r) => r.label?.startsWith('Application Code'));
@@ -250,7 +252,9 @@ if (!module.parent) { enc('ok'); }
       await commands.get('nexus.openReport')!();
       expect(openedExternal.length).toBe(1);
       expect(openedExternal[0]).toMatch(/full-report\.html$/);
+      expect(openedExternal[0]).toContain(path.basename(pilotDir));
       expect(existsSync(openedExternal[0]!)).toBe(true);
+      temps.push(path.dirname(openedExternal[0]!));
 
       // 4. Run nexus.previewDryRun and nexus.plan against latest CLI
       const previewRes = (await commands.get('nexus.previewDryRun')!()) as { mode: string; totalEdits: number; sites: unknown[] };

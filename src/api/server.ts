@@ -578,8 +578,8 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
         }
         assertDirWithinAllowedRoots(dir, allowedRoots);
         const detect = await detectInDir(dir);
-        detectExternalFixes(dir, detect.findings);
-        const entries = syncFixHistoryWithWorkspace(dir, detect.findings);
+        const discovered = detectExternalFixes(dir, detect.findings);
+        const entries = syncFixHistoryWithWorkspace(dir, detect.findings, discovered);
         sendJson(res, 200, { schema: 1, root: path.resolve(dir), entries });
         return;
       }

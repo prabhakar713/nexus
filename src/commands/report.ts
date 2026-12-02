@@ -99,8 +99,8 @@ export async function buildReport(projectDir: string, from: number, to: number):
       evidence: location,
     };
   });
-  detectExternalFixes(root, detect.findings);
-  const fixesApplied = syncFixHistoryWithWorkspace(root, detect.findings);
+  const discoveredFixes = detectExternalFixes(root, detect.findings);
+  const fixesApplied = syncFixHistoryWithWorkspace(root, detect.findings, discoveredFixes);
   if (existsSync(path.join(root, '.nexus-review'))) {
     saveScanBaseline(root, detect.findings);
   }

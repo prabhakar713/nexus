@@ -8,6 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { detectInConfigText, detectInText } from '../detect/index.js';
 import { writeOutputAtomic } from './safe-write.js';
 
 export interface FixFeedbackItem {
@@ -114,6 +115,7 @@ export function captureGitHeadSnippet(
 }
 
 function runGit(rootDir: string, args: string[]): string {
+  if (!existsSync(path.join(path.resolve(rootDir), '.git'))) return '';
   try {
     return execFileSync(
       'git',
@@ -122,6 +124,8 @@ function runGit(rootDir: string, args: string[]): string {
         cwd: rootDir,
         encoding: 'utf8',
         timeout: 3000,
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' },
       },
     ).trim();
@@ -185,6 +189,15 @@ export function appendFixFeedback(rootDir: string, fixId: string, message: strin
   return target;
 }
 
+export function verifyFixEntry(rootDir: string, fixId: string): FixHistoryEntry | null {
+  const entries = readFixHistory(rootDir);
+  const target = entries.find((e) => e.id === fixId);
+  if (!target) return null;
+  target.status = 'verified';
+  writeFixHistory(rootDir, entries);
+  return target;
+}
+
 export function saveScanBaseline(rootDir: string, findings: FixFindingRef[]): void {
   const payload: ScanBaselineFile = {
     schema: 1,
@@ -210,32 +223,210 @@ export function readScanBaseline(rootDir: string): FixFindingRef[] {
   }
 }
 
-function isFindingStillPresent(entry: FixHistoryEntry, currentFindings: FixFindingRef[]): boolean {
+interface DiffHunk {
+  header: string;
+  oldStart: number;
+  oldCount: number;
+  newStart: number;
+  newCount: number;
+  lines: string[];
+}
+
+function parseDiffHunks(diffPatch: string): { fileHeader: string[]; hunks: DiffHunk[] } {
+  if (!diffPatch) return { fileHeader: [], hunks: [] };
+  const rawLines = diffPatch.split(/\r?\n/);
+  const fileHeader: string[] = [];
+  const hunks: DiffHunk[] = [];
+  let current: DiffHunk | null = null;
+  for (const line of rawLines) {
+    const m = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (m) {
+      if (current) hunks.push(current);
+      current = {
+        header: line,
+        oldStart: Number(m[1]),
+        oldCount: m[2] !== undefined ? Number(m[2]) : 1,
+        newStart: Number(m[3]),
+        newCount: m[4] !== undefined ? Number(m[4]) : 1,
+        lines: [],
+      };
+    } else if (current) {
+      current.lines.push(line);
+    } else {
+      fileHeader.push(line);
+    }
+  }
+  if (current) hunks.push(current);
+  return { fileHeader, hunks };
+}
+
+export function mapOldLineToNewLine(diffPatch: string, oldLine: number): number {
+  const { hunks } = parseDiffHunks(diffPatch);
+  if (hunks.length === 0) return oldLine;
+  let delta = 0;
+  for (const h of hunks) {
+    const oldEnd = h.oldStart + Math.max(1, h.oldCount);
+    if (oldEnd <= oldLine) {
+      delta += h.newCount - h.oldCount;
+      continue;
+    }
+    if (oldLine >= h.oldStart && oldLine < oldEnd) {
+      let curOld = h.oldStart;
+      let curNew = h.newStart;
+      for (const l of h.lines) {
+        if (l.startsWith('-')) {
+          if (curOld === oldLine) return curNew;
+          curOld++;
+        } else if (l.startsWith('+')) {
+          curNew++;
+        } else if (!l.startsWith('\\')) {
+          if (curOld === oldLine) return curNew;
+          curOld++;
+          curNew++;
+        }
+      }
+      return curNew;
+    }
+    break;
+  }
+  return Math.max(1, oldLine + delta);
+}
+
+export function extractRelevantDiffHunk(diffPatch: string, oldLine: number, radius = 4): string {
+  const { fileHeader, hunks } = parseDiffHunks(diffPatch);
+  if (hunks.length === 0) return '';
+  const winStart = Math.max(1, oldLine - radius);
+  const winEnd = oldLine + radius;
+  const matching = hunks.filter((h) => {
+    const hEnd = h.oldStart + Math.max(1, h.oldCount) - 1;
+    return h.oldStart <= winEnd && hEnd >= winStart;
+  });
+  if (matching.length === 0) return '';
+  return [
+    ...fileHeader,
+    ...matching.flatMap((h) => [h.header, ...h.lines]),
+  ].join('\n');
+}
+
+export function summarizeFixFromDiff(scopedPatch: string, ruleId: string, targetOldLine?: number): string {
+  if (!scopedPatch) return '';
+  const removed: Array<{ line: number; text: string }> = [];
+  const added: string[] = [];
+  let curOld = 0;
+  for (const raw of scopedPatch.split(/\r?\n/)) {
+    const hm = raw.match(/^@@ -(\d+)/);
+    if (hm) {
+      curOld = Number(hm[1]);
+      continue;
+    }
+    if (raw.startsWith('-') && !raw.startsWith('---')) {
+      const t = raw.slice(1).trim();
+      if (t && !t.startsWith('//')) removed.push({ line: curOld, text: t });
+      curOld++;
+    } else if (raw.startsWith('+') && !raw.startsWith('+++')) {
+      const t = raw.slice(1).trim();
+      if (t && !t.startsWith('//')) added.push(t);
+    } else if (!raw.startsWith('\\') && !raw.startsWith('diff ') && !raw.startsWith('index ') && !raw.startsWith('---') && !raw.startsWith('+++')) {
+      curOld++;
+    }
+  }
+  if (removed.length === 0 && added.length === 0) return '';
+  const trunc = (s: string) => (s.length > 72 ? s.slice(0, 69) + '...' : s);
+  const nearest = targetOldLine !== undefined
+    ? [...removed].sort((a, b) => Math.abs(a.line - targetOldLine) - Math.abs(b.line - targetOldLine))[0]
+    : removed[0];
+  const beforeSample = nearest ? `"${trunc(nearest.text)}"` : `${removed.length} line(s)`;
+  const afterSample = added[0] ? `"${trunc(added[0])}"` : `${added.length} line(s)`;
+  if (removed.length <= 2 && added.length <= 2) {
+    return `For ${ruleId}, replaced ${beforeSample} with ${afterSample} (+${added.length}/-${removed.length} lines).`;
+  }
+  return `For ${ruleId}, replaced ${beforeSample} and updated ${removed.length} -> ${added.length} line(s) (starting with ${afterSample}).`;
+}
+
+function isFindingStillPresent(
+  entry: FixHistoryEntry,
+  currentFindings: FixFindingRef[],
+  fullFilePatch = '',
+): boolean {
   const { file, line } = parseFixLocation(entry.location);
   if (!file) return false;
+  const mappedLine = fullFilePatch ? mapOldLineToNewLine(fullFilePatch, line) : line;
   return currentFindings.some(
-    (f) => f.ruleId === entry.ruleId && f.file === file && Math.abs(f.line - line) <= 5,
+    (f) =>
+      f.ruleId === entry.ruleId &&
+      f.file === file &&
+      (Math.abs(f.line - mappedLine) <= 5 || Math.abs(f.line - line) <= 5),
   );
+}
+
+const CODE_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.jsx', '.tsx']);
+const CONFIG_BASENAMES = new Set(['package.json', 'Dockerfile']);
+
+function detectHeadFindingsForFile(rootDir: string, relFile: string): FixFindingRef[] {
+  const norm = relFile.replace(/\\/g, '/');
+  if (norm.includes('node_modules/') || norm.endsWith('package-lock.json')) return [];
+  const ext = path.extname(norm);
+  const base = path.basename(norm);
+  const isCode = CODE_EXTS.has(ext);
+  const isConfig = CONFIG_BASENAMES.has(base) || ext === '.yml' || ext === '.yaml';
+  if (!isCode && !isConfig) return [];
+  const headText = runGit(rootDir, ['show', `HEAD:${norm}`]);
+  if (!headText) return [];
+  try {
+    const raw = isCode ? detectInText(norm, headText) : detectInConfigText(norm, headText);
+    return raw.map((f) => ({ ruleId: f.ruleId, file: f.file, line: f.line, message: f.message }));
+  } catch {
+    return [];
+  }
 }
 
 export function detectExternalFixes(
   rootDir: string,
   currentFindings: FixFindingRef[],
 ): FixHistoryEntry[] {
-  const baseline = readScanBaseline(rootDir);
-  if (baseline.length === 0) return readFixHistory(rootDir);
-
   const entries = readFixHistory(rootDir);
   const gitChangedRaw = runGit(rootDir, ['diff', '--name-only']);
   const gitChanged = new Set(gitChangedRaw ? gitChangedRaw.split(/\r?\n/).filter(Boolean) : []);
   if (gitChanged.size === 0) return entries;
 
+  const baseline = readScanBaseline(rootDir);
+  const beforeMap = new Map<string, FixFindingRef>();
+  for (const b of baseline) beforeMap.set(`${b.ruleId}::${b.file}::${b.line}`, b);
+  for (const rel of gitChanged) {
+    for (const hf of detectHeadFindingsForFile(rootDir, rel)) {
+      const key = `${hf.ruleId}::${hf.file}::${hf.line}`;
+      if (!beforeMap.has(key)) beforeMap.set(key, hf);
+    }
+  }
+  if (beforeMap.size === 0) return entries;
+
+  const beforeCounts = new Map<string, number>();
+  for (const prev of beforeMap.values()) {
+    const k = `${prev.ruleId}::${prev.file}`;
+    beforeCounts.set(k, (beforeCounts.get(k) ?? 0) + 1);
+  }
+  const afterCounts = new Map<string, number>();
+  for (const cur of currentFindings) {
+    const k = `${cur.ruleId}::${cur.file}`;
+    afterCounts.set(k, (afterCounts.get(k) ?? 0) + 1);
+  }
+
   let added = false;
-  for (const prev of baseline) {
-    const stillExists = currentFindings.some(
-      (f) => f.ruleId === prev.ruleId && f.file === prev.file && Math.abs(f.line - prev.line) <= 5,
+  for (const prev of beforeMap.values()) {
+    if (!gitChanged.has(prev.file)) continue;
+    const gitInfo = captureGitDiffForFiles(rootDir, [prev.file]);
+    const mappedLine = mapOldLineToNewLine(gitInfo.diffPatch, prev.line);
+    const stillAtMapped = currentFindings.some(
+      (f) => f.ruleId === prev.ruleId && f.file === prev.file && Math.abs(f.line - mappedLine) <= 5,
     );
-    if (stillExists || !gitChanged.has(prev.file)) continue;
+    if (stillAtMapped) continue;
+
+    // Guard against shifted findings when lines were inserted/removed above without fixing the site
+    const scopedPatch = extractRelevantDiffHunk(gitInfo.diffPatch, prev.line, 2);
+    const countKey = `${prev.ruleId}::${prev.file}`;
+    const bCount = beforeCounts.get(countKey) ?? 0;
+    const aCount = afterCounts.get(countKey) ?? 0;
+    if (!scopedPatch && aCount >= bCount) continue;
 
     const alreadyTracked = entries.some(
       (e) => e.ruleId === prev.ruleId && parseFixLocation(e.location).file === prev.file,
@@ -243,18 +434,21 @@ export function detectExternalFixes(
     if (alreadyTracked) continue;
 
     const beforeSnippet = captureGitHeadSnippet(rootDir, prev.file, prev.line);
-    const afterSnippet = captureFileContextSnippet(rootDir, prev.file, prev.line);
-    const gitInfo = captureGitDiffForFiles(rootDir, [prev.file]);
+    const afterSnippet = captureFileContextSnippet(rootDir, prev.file, mappedLine);
+    const hunkForCard = extractRelevantDiffHunk(gitInfo.diffPatch, prev.line, 4) || gitInfo.diffPatch;
+    const summary = summarizeFixFromDiff(hunkForCard, prev.ruleId, prev.line);
+
     entries.push({
-      id: `fix-ext-${Date.now()}-${entries.length}`,
+      id: `FIX-${String(entries.length + 1).padStart(3, '0')}`,
       timestamp: new Date().toISOString(),
       ruleId: prev.ruleId,
       location: `${prev.file}:${prev.line}`,
       issue: prev.message || `Compatibility finding ${prev.ruleId} at ${prev.file}:${prev.line}`,
       actor: 'ai-agent',
+      ...(summary ? { summary } : {}),
       beforeSnippet,
       afterSnippet,
-      diffPatch: gitInfo.diffPatch,
+      diffPatch: hunkForCard,
       diffStat: gitInfo.diffStat,
       filesChanged: gitInfo.changedFiles,
       resolutionStatus: 'resolved',
@@ -264,23 +458,28 @@ export function detectExternalFixes(
     added = true;
   }
 
-  if (added) writeFixHistory(rootDir, entries);
+  if (added && existsSync(path.join(path.resolve(rootDir), '.nexus-review'))) {
+    writeFixHistory(rootDir, entries);
+  }
   return entries;
 }
 
 export function syncFixHistoryWithWorkspace(
   rootDir: string,
   currentFindings: FixFindingRef[],
+  initialEntries?: FixHistoryEntry[],
 ): FixHistoryEntry[] {
-  const entries = readFixHistory(rootDir);
+  const entries = initialEntries ?? readFixHistory(rootDir);
   if (entries.length === 0) return entries;
 
   let dirty = false;
   for (const entry of entries) {
     const { file, line } = parseFixLocation(entry.location);
     const targetFiles = entry.filesChanged?.length ? entry.filesChanged : file ? [file] : [];
-    const liveAfter = captureFileContextSnippet(rootDir, file, line);
     const gitInfo = captureGitDiffForFiles(rootDir, targetFiles);
+    const mappedLine = gitInfo.diffPatch ? mapOldLineToNewLine(gitInfo.diffPatch, line) : line;
+    const liveAfter = captureFileContextSnippet(rootDir, file, mappedLine);
+    const hunkForCard = (gitInfo.diffPatch && extractRelevantDiffHunk(gitInfo.diffPatch, line, 4)) || gitInfo.diffPatch;
 
     if (liveAfter && liveAfter !== entry.afterSnippet) {
       entry.afterSnippet = liveAfter;
@@ -293,9 +492,16 @@ export function syncFixHistoryWithWorkspace(
         dirty = true;
       }
     }
-    if (gitInfo.diffPatch && gitInfo.diffPatch !== entry.diffPatch) {
-      entry.diffPatch = gitInfo.diffPatch;
+    if (hunkForCard && hunkForCard !== entry.diffPatch) {
+      entry.diffPatch = hunkForCard;
       dirty = true;
+    }
+    if (!entry.summary && hunkForCard) {
+      const computedSummary = summarizeFixFromDiff(hunkForCard, entry.ruleId, line);
+      if (computedSummary) {
+        entry.summary = computedSummary;
+        dirty = true;
+      }
     }
     if (gitInfo.diffStat && gitInfo.diffStat !== entry.diffStat) {
       entry.diffStat = gitInfo.diffStat;
@@ -310,7 +516,7 @@ export function syncFixHistoryWithWorkspace(
       entry.diffPatch ||
       (entry.beforeSnippet && entry.afterSnippet && entry.beforeSnippet !== entry.afterSnippet),
     );
-    const stillPresent = isFindingStillPresent(entry, currentFindings);
+    const stillPresent = isFindingStillPresent(entry, currentFindings, gitInfo.diffPatch);
     const nextResolution: FixHistoryEntry['resolutionStatus'] = !hasCodeChange
       ? (stillPresent ? 'pending' : 'resolved')
       : (stillPresent ? 'still-detected' : 'resolved');
@@ -325,7 +531,9 @@ export function syncFixHistoryWithWorkspace(
     }
   }
 
-  if (dirty) writeFixHistory(rootDir, entries);
+  if (dirty && existsSync(path.join(path.resolve(rootDir), '.nexus-review'))) {
+    writeFixHistory(rootDir, entries);
+  }
   return entries;
 }
 
