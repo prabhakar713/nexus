@@ -92,7 +92,7 @@ describe('Phase 2: Transaction Safety, Concurrency & Recovery', () => {
     const { manifestPath } = commitTransaction(tx, [
       { rel: 'src/a.ts', before: Buffer.from('const before = true;\n', 'utf8'), after: afterBuf },
     ]);
-    const rb = executeRollback(manifestPath);
+    const rb = executeRollback(manifestPath, { projectDir: dir });
     expect(rb.restored).toEqual(['src/a.ts']);
     expect(readFileSync(path.join(dir, 'src/a.ts'), 'utf8')).toBe('const before = true;\n');
     rmSync(dir, { recursive: true, force: true });

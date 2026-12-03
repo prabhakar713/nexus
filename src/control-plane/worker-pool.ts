@@ -7,6 +7,7 @@
 
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { withExclusiveLock } from '../core/file-lock.js';
 import { writeOutputAtomic } from '../core/safe-write.js';
 import type { DurableJobQueue, QueuedMigrationJob } from './job-queue.js';
 
@@ -37,7 +38,8 @@ export class WorkerPool {
     if (!this.storePath) return;
     const abs = path.resolve(this.storePath);
     mkdirSync(path.dirname(abs), { recursive: true });
-    writeOutputAtomic(abs, Buffer.from(JSON.stringify([...this.workers.values()], null, 2) + '\n', 'utf8'));
+    const body = Buffer.from(JSON.stringify([...this.workers.values()], null, 2) + '\n', 'utf8');
+    withExclusiveLock(`${abs}.lock`, () => writeOutputAtomic(abs, body));
   }
 
   registerWorker(workerId: string, capabilities: string[] = ['node24', 'ast'], maxConcurrency = 2, now = Date.now()): WorkerRegistration {

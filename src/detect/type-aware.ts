@@ -70,6 +70,18 @@ export function applyTypeAwarePass(projectDir: string, report: DetectReport): De
             suppressedKeys.add(`${rel}:${line}`);
             suppressedNonNode++;
           }
+        } else if (prop === 'createCipher' || prop === 'createDecipher') {
+          const recvType = pa.getExpression().getType().getText();
+          if (recvType && recvType !== 'any' && recvType !== 'unknown' && !/crypto/i.test(recvType)) {
+            suppressedKeys.add(`NX-R001:${rel}:${line}`);
+            suppressedNonNode++;
+          }
+        } else if (prop === 'assert') {
+          const recvType = pa.getExpression().getType().getText();
+          if (recvType && recvType !== 'any' && recvType !== 'unknown' && !/Process/.test(recvType)) {
+            suppressedKeys.add(`NX-R006:${rel}:${line}`);
+            suppressedNonNode++;
+          }
         } else if (prop === 'parse' && pa.getExpression().getText() !== 'url') {
           const recvType = pa.getExpression().getType().getText();
           if (recvType && recvType !== 'any' && recvType !== 'unknown' && !/Url|typeof import\(["'](?:node:)?url["']\)/i.test(recvType)) {
@@ -97,7 +109,7 @@ export function applyTypeAwarePass(projectDir: string, report: DetectReport): De
     .filter((f) => {
       const k = `${f.file.replace(/\\/g, '/')}:${f.line}`;
       if (f.ruleId === 'NX-R011' && suppressedKeys.has(k)) return false;
-      if ((f.ruleId === 'NX-R012' || f.ruleId === 'NX-R003') && suppressedKeys.has(`${f.ruleId}:${k}`)) return false;
+      if ((f.ruleId === 'NX-R012' || f.ruleId === 'NX-R003' || f.ruleId === 'NX-R001' || f.ruleId === 'NX-R006') && suppressedKeys.has(`${f.ruleId}:${k}`)) return false;
       return true;
     })
     .map((f) =>

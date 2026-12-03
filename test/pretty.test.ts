@@ -22,6 +22,8 @@ describe('pretty formatters', () => {
       verdict: 'FINDINGS',
       complete: false,
       files: [],
+      duplicatesCollapsed: 0,
+      stats: { filesDiscovered: 3, parseFailures: 0 },
     };
     const out = renderDetectPretty(report);
     expect(out).toContain('=== Application Code (1 files) ===');

@@ -256,7 +256,7 @@ describe('Phase 7 Enterprise Stress Tests (Tests A–E)', () => {
     const corrupted = '{"corrupted":true}';
     const { manifestPath } = createRollbackManifest('stress-e-mig', dir, [{ rel: 'package.json', before: Buffer.from(origPkg), after: Buffer.from(corrupted) }], rbOut);
     writeFileSync(pkgPath, corrupted);
-    const rb = executeRollback(manifestPath);
+    const rb = executeRollback(manifestPath, { projectDir: dir });
     expect(rb.errors).toEqual([]);
     expect(rb.skippedDeveloperModified).toEqual([]);
     expect(rb.restored).toEqual(['package.json']);

@@ -126,8 +126,8 @@ describe('Phase 18: Continuous Product Evolution, Freshness, Watchlists, Failure
     const secret = 'phase18-continuous-intel-secret-123';
     const handle = await startNexusServer({ port: 0, authSecret: secret, stateDir });
     try {
-      const adminTok = issueAuthToken('admin@bank.local', 'platform-admin', secret, 120);
-      const auditorTok = issueAuthToken('auditor@bank.local', 'auditor', secret, 120);
+      const adminTok = issueAuthToken('admin@bank.local', 'platform-admin', secret, 120, { orgId: 'org-18' });
+      const auditorTok = issueAuthToken('auditor@bank.local', 'auditor', secret, 120, { orgId: 'org-18' });
 
       const postWl = await fetch(`${handle.url}/api/intelligence/watchlist`, {
         method: 'POST',

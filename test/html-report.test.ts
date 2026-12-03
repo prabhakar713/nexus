@@ -22,6 +22,9 @@ function makeReport(overrides: Partial<MigrationReport> = {}): MigrationReport {
       packageManager: 'npm',
       files: ['src/app.js'],
       moduleType: null,
+      scriptNames: [],
+      workspaces: [],
+      lockfiles: [],
       ci: [],
       processManagers: [],
       nativeHints: [],
@@ -60,6 +63,8 @@ function makeReport(overrides: Partial<MigrationReport> = {}): MigrationReport {
       verdict: 'FINDINGS',
       complete: true,
       files: [{ file: 'src/app.js', status: 'ok' }],
+      duplicatesCollapsed: 0,
+      stats: { filesDiscovered: 1, parseFailures: 0 },
     },
     register: [
       { id: 'MIG-001', kbId: 'KB-045', ruleId: 'NX-R016', severity: 'must-fix', confidence: 'SAFE', location: 'src/app.js:10', status: 'open', owner: null, evidence: 'src/app.js:10' },

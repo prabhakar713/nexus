@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { runRecipes } from '../src/core/runner.js';
+import { executeRollback } from '../src/enterprise/rollback.js';
 import { makeDir, makeRepo, git } from './helpers.js';
 
 const SRC = "import util from 'util';\nexport const f = (v) => util.isArray(v);\n";
@@ -65,5 +66,63 @@ describe('runRecipes', () => {
     execFileSync('git', ['-C', d, '-c', 'core.autocrlf=false', 'apply', patchFile], { encoding: 'utf8' });
     expect(readFileSync(path.join(d, 'src/a.js'), 'utf8')).toBe(fixed);
     expect(readFileSync(path.join(d, 'src/note.js'), 'utf8')).toBe(note);
+  });
+});
+
+describe('rollback manifest from a successful write', () => {
+  function store(dir: string): string {
+    const raw = git(dir, 'rev-parse', '--git-dir').trim();
+    return path.join(path.resolve(dir, raw), 'nexus-rollback');
+  }
+
+  it('dry run writes no manifest', async () => {
+    const d = makeRepo({ 'src/a.js': SRC });
+    const r = await runRecipes(d, R, { write: false });
+    expect(r.rollbackManifest).toBeUndefined();
+    expect(existsSync(store(d))).toBe(false);
+  });
+
+  it('a successful write stores a manifest outside the working tree and nexus rollback restores the bytes', async () => {
+    const d = makeRepo({ 'src/a.js': SRC });
+    const r = await runRecipes(d, R, { write: true });
+    expect(r.rollbackManifest).toBeTruthy();
+    expect(r.rollbackManifest!.startsWith(store(d))).toBe(true);
+    expect(git(d, 'status', '--porcelain').trim()).toBe('M src/a.js');
+    const back = executeRollback(r.rollbackManifest!, { projectDir: d });
+    expect(back.errors).toEqual([]);
+    expect(back.restored).toEqual(['src/a.js']);
+    expect(readFileSync(path.join(d, 'src/a.js'), 'utf8')).toBe(SRC);
+  });
+
+  it('a failed write does not publish a manifest', async () => {
+    const d = makeRepo({ 'src/a.js': SRC });
+    const r = await runRecipes(d, R, { write: true, afterFile: () => { throw new Error('disk full'); } });
+    expect(r.rolledBack).toBe(true);
+    expect(r.rollbackManifest).toBeUndefined();
+    expect(readFileSync(path.join(d, 'src/a.js'), 'utf8')).toBe(SRC);
+    expect(existsSync(store(d))).toBe(false);
+  });
+
+  it('leaves a file a developer changed after the write, unless force is set', async () => {
+    const d = makeRepo({ 'src/a.js': SRC });
+    const r = await runRecipes(d, R, { write: true });
+    writeFileSync(path.join(d, 'src/a.js'), FIXED + '/* developer */\n');
+    const skipped = executeRollback(r.rollbackManifest!, { projectDir: d });
+    expect(skipped.restored).toEqual([]);
+    expect(skipped.skippedDeveloperModified).toEqual(['src/a.js']);
+    expect(readFileSync(path.join(d, 'src/a.js'), 'utf8')).toContain('developer');
+    const forced = executeRollback(r.rollbackManifest!, { force: true, projectDir: d });
+    expect(forced.restored).toEqual(['src/a.js']);
+    expect(readFileSync(path.join(d, 'src/a.js'), 'utf8')).toBe(SRC);
+  });
+
+  it('a forced write outside git stores the manifest beside the project', async () => {
+    const d = makeDir({ 'a.js': SRC });
+    const r = await runRecipes(d, R, { write: true, force: true });
+    expect(r.rollbackManifest).toBeTruthy();
+    expect(path.resolve(r.rollbackManifest!).startsWith(d + path.sep)).toBe(false);
+    expect(readdirSync(path.dirname(r.rollbackManifest!)).some((n) => n.startsWith('rollback-'))).toBe(true);
+    executeRollback(r.rollbackManifest!, { projectDir: d });
+    expect(readFileSync(path.join(d, 'a.js'), 'utf8')).toBe(SRC);
   });
 });

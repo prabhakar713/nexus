@@ -56,7 +56,7 @@ describe('Phase 14: MV3 Browser Extension & Backend Integration', () => {
     const secret = 'browser-ext-test-secret-12345';
     const handle = await startNexusServer({ port: 0, authSecret: secret, portfolioCatalog: catalog });
     try {
-      const token = issueAuthToken('dev@bank.local', 'auditor', secret, 120);
+      const token = issueAuthToken('dev@bank.local', 'auditor', secret, 120, { orgId: 'bank-ext' });
       const client = new NexusExtensionApiClient({
         serverUrl: handle.url,
         token,
@@ -73,10 +73,9 @@ describe('Phase 14: MV3 Browser Extension & Backend Integration', () => {
       const summary = await client.getPortfolioSummary();
       expect(summary.totalRepos).toBe(1);
 
-      // Switching org invalidates cache & isolates tenant
+      // A token bound to bank-ext cannot read another tenant by changing the header
       client.setAuth({ orgId: 'other-org' });
-      const otherSummary = await client.getPortfolioSummary();
-      expect(otherSummary.totalRepos).toBe(0);
+      await expect(client.getPortfolioSummary()).rejects.toThrow(/403/);
 
       // Invalid token fails cleanly with 401 message
       client.setAuth({ token: 'bad.token' });

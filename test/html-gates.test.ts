@@ -29,7 +29,7 @@ function sampleReport(count = 1): MigrationReport {
     to: 24,
     scan: {
       nodeVersions: [], hasTypescript: false, frameworks: [], packageManager: 'npm', files: [],
-      moduleType: null, ci: [], processManagers: [], nativeHints: [], generatedDirs: [], warnings: [],
+      moduleType: null, scriptNames: [], workspaces: [], lockfiles: [], ci: [], processManagers: [], nativeHints: [], generatedDirs: [], warnings: [],
       upgrade: { target: 24, supportedSources: [14, 16, 18, 20, 22], declaredMajors: [14], canUpgradeTo24: true },
       fileStatus: [], enginesClass: null, typesNode: null, suggestions: [], notScanned: [],
     },
@@ -42,6 +42,8 @@ function sampleReport(count = 1): MigrationReport {
       countsBySeverity: { 'must-fix': count, 'requires-testing': 0, verify: 0, recommended: 0 },
       unproven: [], coverage: { resolved: count, total: count, ratio: 1, byConfidence: { SAFE: count, REVIEW: 0, UNPROVEN: 0 }, files: { total: 1, analysed: 1, skipped: 0, errored: 0 } },
       verdict: 'FINDINGS', complete: true, files: [],
+      duplicatesCollapsed: 0,
+      stats: { filesDiscovered: 1, parseFailures: 0 },
     },
     register,
     stagesNotRun: [{ stage: 'build', status: 'not run' }],

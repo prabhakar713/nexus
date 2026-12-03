@@ -8,7 +8,6 @@
 
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import os from 'node:os';
 import path from 'node:path';
 import { isInsideReal } from '../core/inside.js';
 import { NEXUS_VERSION } from '../core/version.js';
@@ -24,6 +23,7 @@ import { auditBankingSecurity } from '../enterprise/banking-security.js';
 import {
   assertTokenAuthorized,
   issueAuthToken,
+  TokenRevocationList,
   type ControlPlaneAction,
   type EnterpriseRole,
   type SignedRoleTokenPayload,
@@ -93,7 +93,7 @@ export interface NexusServerOptions {
   aiProvider?: AiProviderConfig;
   /** Optional persistent state directory wiring jobQueue, workerPool, portfolioCatalog, and releaseCollector. */
   stateDir?: string;
-  /** Optional allowlist of root directories that /api/* scan endpoints may inspect (defaults to [campaignRoot, os.tmpdir()]). */
+  /** Optional allowlist of root directories that /api/* scan endpoints may inspect. Defaults to the campaign root only. */
   allowedRoots?: string[];
   /** Explicitly opt into unauthenticated mode on loopback (not recommended; blocked on non-loopback hosts). */
   allowUnauthenticated?: boolean;
@@ -182,6 +182,7 @@ function authorizeIfConfigured(
   req: IncomingMessage,
   authSecret: string | undefined,
   action: ControlPlaneAction,
+  revoked?: TokenRevocationList,
 ): SignedRoleTokenPayload | undefined {
   if (!authSecret) return undefined;
   const header = req.headers.authorization ?? '';
@@ -190,7 +191,7 @@ function authorizeIfConfigured(
   if (!token) {
     throw new Error('Missing Bearer authorization token.');
   }
-  return assertTokenAuthorized(token, authSecret, action);
+  return assertTokenAuthorized(token, authSecret, action, revoked);
 }
 
 function resolveAiProviderConfig(explicit?: AiProviderConfig): AiProviderConfig {
@@ -237,7 +238,8 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
   };
 
   const resolvedCampaignRoot = opts.campaignRoot ?? opts.stateDir ?? process.cwd();
-  const allowedRoots = (opts.allowedRoots ?? [resolvedCampaignRoot, os.tmpdir()]).map((r) => path.resolve(r));
+  const allowedRoots = (opts.allowedRoots ?? [resolvedCampaignRoot]).map((r) => path.resolve(r));
+  const revocations = new TokenRevocationList(opts.stateDir ? path.join(opts.stateDir, 'revoked-jti.json') : undefined);
   const resolvedQueue = opts.jobQueue ?? new DurableJobQueue(opts.stateDir ? path.join(opts.stateDir, 'job-queue.json') : undefined);
   const resolvedPool = opts.workerPool ?? new WorkerPool(30_000, opts.stateDir ? path.join(opts.stateDir, 'workers.json') : undefined);
   const resolvedPortfolio = opts.portfolioCatalog ?? (opts.stateDir ? new PortfolioCatalog(path.join(opts.stateDir, 'portfolio.json')) : new PortfolioCatalog());
@@ -315,6 +317,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/metrics') {
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const qMetrics = resolvedQueue?.getMetrics();
         const wUtil = resolvedPool?.getUtilization();
         const rss = process.memoryUsage().rss;
@@ -344,6 +347,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/openapi.json') {
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         sendJson(res, 200, {
           openapi: '3.1.0',
           info: { title: 'NEXUS Control-Plane API', version: NEXUS_VERSION },
@@ -382,7 +386,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/api/events') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache',
@@ -395,7 +399,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/api/plugins') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const dir = reqUrl.searchParams.get('dir') ?? '.';
         assertDirWithinAllowedRoots(dir, allowedRoots);
         const mgr = new PluginManager(dir);
@@ -408,11 +412,20 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
           req,
           effectiveSecret,
           req.method === 'POST' ? 'register-repo' : 'read-metrics',
+          revocations,
         );
         const headerOrg = typeof req.headers['x-nexus-org'] === 'string' ? req.headers['x-nexus-org'] : undefined;
         const queryOrg = reqUrl.searchParams.get('orgId') ?? undefined;
         if (!headerOrg || (queryOrg && queryOrg !== headerOrg)) {
           sendJson(res, 403, { error: 'Missing or mismatched x-nexus-org tenant header.' });
+          return;
+        }
+        if (actor && !actor.orgId) {
+          sendJson(res, 403, { error: 'Auth token is missing orgId; tenant routes require an org-bound token.' });
+          return;
+        }
+        if (actor?.orgId && actor.orgId !== headerOrg) {
+          sendJson(res, 403, { error: `Token orgId "${actor.orgId}" is not authorized for tenant "${headerOrg}".` });
           return;
         }
         const catalog = resolvedPortfolio;
@@ -463,7 +476,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/api/coverage') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const from = Number(reqUrl.searchParams.get('from') ?? '18');
         const to = Number(reqUrl.searchParams.get('to') ?? '24');
         const framework = reqUrl.searchParams.get('framework') ?? undefined;
@@ -480,7 +493,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/monitor/check') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const body = await readJsonBody(req);
         const records = Array.isArray(body.records) ? body.records : [];
         const report = runCompatibilityMonitor(records, resolvedGraph, resolvedCollector);
@@ -489,14 +502,22 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/api/intelligence/freshness') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         sendJson(res, 200, evaluateKnowledgeFreshness(resolvedCollector, resolvedGraph));
         return;
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/api/intelligence/watchlist') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        const actor = authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const orgId = typeof req.headers['x-nexus-org'] === 'string' ? req.headers['x-nexus-org'] : undefined;
+        if (actor && !actor.orgId) {
+          sendJson(res, 403, { error: 'Auth token is missing orgId; tenant routes require an org-bound token.' });
+          return;
+        }
+        if (actor?.orgId && orgId !== actor.orgId) {
+          sendJson(res, 403, { error: `Token orgId "${actor.orgId}" is not authorized for tenant "${orgId ?? ''}".` });
+          return;
+        }
         sendJson(res, 200, {
           entries: resolvedWatchlist.list(orgId),
           evaluations: resolvedWatchlist.evaluateAll(resolvedGraph, resolvedCollector, orgId),
@@ -505,10 +526,23 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/intelligence/watchlist') {
-        authorizeIfConfigured(req, effectiveSecret, 'register-repo');
+        const actor = authorizeIfConfigured(req, effectiveSecret, 'register-repo', revocations);
         const body = await readJsonBody(req);
         if (typeof body.appId !== 'string' || !body.appId || typeof body.orgId !== 'string' || !body.orgId) {
           sendJson(res, 400, { error: 'Missing required "appId" and "orgId" strings.' });
+          return;
+        }
+        if (actor && !actor.orgId) {
+          sendJson(res, 403, { error: 'Auth token is missing orgId; tenant routes require an org-bound token.' });
+          return;
+        }
+        if (actor?.orgId && body.orgId !== actor.orgId) {
+          sendJson(res, 403, { error: `Token orgId "${actor.orgId}" is not authorized for tenant "${body.orgId}".` });
+          return;
+        }
+        const headerOrg = typeof req.headers['x-nexus-org'] === 'string' ? req.headers['x-nexus-org'] : undefined;
+        if (actor?.orgId && headerOrg && headerOrg !== actor.orgId) {
+          sendJson(res, 403, { error: `Token orgId "${actor.orgId}" is not authorized for tenant "${headerOrg}".` });
           return;
         }
         const entry = resolvedWatchlist.upsert({
@@ -526,7 +560,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/api/intelligence/failures') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         sendJson(res, 200, {
           countsByCategory: resolvedFailures.summarizeByCategory(),
           records: resolvedFailures.list(),
@@ -535,7 +569,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/intelligence/failures') {
-        authorizeIfConfigured(req, effectiveSecret, 'register-repo');
+        authorizeIfConfigured(req, effectiveSecret, 'register-repo', revocations);
         const body = await readJsonBody(req);
         if (typeof body.id !== 'string' || !body.id || typeof body.message !== 'string' || !body.message) {
           sendJson(res, 400, { error: 'Missing required "id" and "message" strings.' });
@@ -554,14 +588,14 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/api/intelligence/recipe-health') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const freshness = evaluateKnowledgeFreshness(resolvedCollector, resolvedGraph);
         sendJson(res, 200, evaluateRecipeHealth(resolvedRecipeGov, freshness, resolvedFailures));
         return;
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/detect') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const body = await readJsonBody(req);
         if (typeof body.dir !== 'string' || !body.dir) {
           sendJson(res, 400, { error: 'Missing required "dir" string.' });
@@ -577,7 +611,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/enterprise-analyze') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const body = await readJsonBody(req);
         const dir = typeof body.dir === 'string' ? body.dir : '';
         if (!dir) {
@@ -610,7 +644,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/recommendations') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const body = await readJsonBody(req);
         const dir = typeof body.dir === 'string' ? body.dir : '';
         if (!dir) {
@@ -643,7 +677,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/api/fixes') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const dir = reqUrl.searchParams.get('root') || reqUrl.searchParams.get('dir') || '';
         if (!dir) {
           sendJson(res, 400, { error: 'Missing required "root" query parameter.' });
@@ -658,7 +692,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/fixes/recheck') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const body = await readJsonBody(req);
         const rootDir = typeof body.root === 'string' ? body.root : (typeof body.dir === 'string' ? body.dir : '');
         const fixId = typeof body.fixId === 'string' ? body.fixId : '';
@@ -679,7 +713,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/visualize') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const body = await readJsonBody(req);
         if (typeof body.dir !== 'string' || !body.dir) {
           sendJson(res, 400, { error: 'Missing required "dir" string.' });
@@ -710,7 +744,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/preview') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const body = await readJsonBody(req);
         if (typeof body.dir !== 'string' || !body.dir) {
           sendJson(res, 400, { error: 'Missing required "dir" string.' });
@@ -727,7 +761,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/audit-security') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const body = await readJsonBody(req);
         if (typeof body.dir !== 'string' || !body.dir) {
           sendJson(res, 400, { error: 'Missing required "dir" string.' });
@@ -740,7 +774,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/risk') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const body = await readJsonBody(req);
         if (typeof body.dir !== 'string' || !body.dir) {
           sendJson(res, 400, { error: 'Missing required "dir" string.' });
@@ -779,7 +813,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/policy') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const body = await readJsonBody(req);
         const policyReport = evaluateMigrationPolicies(DEFAULT_ENTERPRISE_POLICY_RULES, {
           environment: body.environment === 'production' || body.environment === 'staging' ? body.environment : 'development',
@@ -797,7 +831,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/copilot') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const body = await readJsonBody(req);
         if (typeof body.dir !== 'string' || !body.dir) {
           sendJson(res, 400, { error: 'Missing required "dir" string.' });
@@ -815,7 +849,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/api/campaigns') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         sendJson(res, 200, {
           metrics: computeFleetMetrics(resolvedCampaignRoot),
           campaigns: listCampaigns(resolvedCampaignRoot),
@@ -824,11 +858,19 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/campaigns') {
-        const actor = authorizeIfConfigured(req, effectiveSecret, 'create-campaign');
+        const actor = authorizeIfConfigured(req, effectiveSecret, 'create-campaign', revocations);
         const body = await readJsonBody(req);
         if (typeof body.id !== 'string' || typeof body.name !== 'string' || !Array.isArray(body.repos)) {
           sendJson(res, 400, { error: 'Missing required "id", "name", and "repos" fields.' });
           return;
+        }
+        for (const repo of body.repos as Array<{ path?: unknown; repoPath?: unknown }>) {
+          const rPath = typeof repo?.path === 'string' ? repo.path : typeof repo?.repoPath === 'string' ? repo.repoPath : '';
+          if (!rPath.trim()) {
+            sendJson(res, 400, { error: 'Each campaign repo requires a non-empty path.' });
+            return;
+          }
+          assertDirWithinAllowedRoots(rPath, allowedRoots);
         }
         const campaign = createCampaign(resolvedCampaignRoot, {
           id: body.id,
@@ -851,6 +893,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
           req,
           effectiveSecret,
           op === 'approve' ? 'approve-high-risk' : 'run-campaign',
+          revocations,
         );
         const role = (actor?.role ?? (op === 'approve' ? 'approver' : 'migration-admin')) as EnterpriseRole;
         let updated;
@@ -871,7 +914,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/api/metrics/summary') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         const campaigns = listCampaigns(resolvedCampaignRoot);
         sendJson(res, 200, {
           totalRequests,
@@ -885,7 +928,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'GET' && reqUrl.pathname === '/api/workers') {
-        authorizeIfConfigured(req, effectiveSecret, 'read-metrics');
+        authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
         sendJson(res, 200, {
           queue: resolvedQueue.getMetrics(),
           utilization: resolvedPool.getUtilization(),
@@ -895,12 +938,13 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/jobs/enqueue') {
-        authorizeIfConfigured(req, effectiveSecret, 'register-repo');
+        authorizeIfConfigured(req, effectiveSecret, 'register-repo', revocations);
         const body = await readJsonBody(req);
         if (typeof body.id !== 'string' || typeof body.dedupeKey !== 'string' || typeof body.campaignId !== 'string' || typeof body.serviceId !== 'string' || typeof body.repoPath !== 'string') {
           sendJson(res, 400, { error: 'Missing required job fields (id, dedupeKey, campaignId, serviceId, repoPath).' });
           return;
         }
+        assertDirWithinAllowedRoots(body.repoPath, allowedRoots);
         const enqueued = resolvedQueue.enqueue({
           id: body.id,
           dedupeKey: body.dedupeKey,
@@ -918,7 +962,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/workers/register') {
-        authorizeIfConfigured(req, effectiveSecret, 'register-repo');
+        authorizeIfConfigured(req, effectiveSecret, 'register-repo', revocations);
         const body = await readJsonBody(req);
         if (typeof body.workerId !== 'string' || !body.workerId) {
           sendJson(res, 400, { error: 'Missing required "workerId" string.' });
@@ -935,7 +979,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/workers/heartbeat') {
-        authorizeIfConfigured(req, effectiveSecret, 'register-repo');
+        authorizeIfConfigured(req, effectiveSecret, 'register-repo', revocations);
         const body = await readJsonBody(req);
         if (typeof body.workerId !== 'string' || !body.workerId) {
           sendJson(res, 400, { error: 'Missing required "workerId" string.' });
@@ -947,7 +991,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/workers/lease') {
-        authorizeIfConfigured(req, effectiveSecret, 'register-repo');
+        authorizeIfConfigured(req, effectiveSecret, 'register-repo', revocations);
         const body = await readJsonBody(req);
         if (typeof body.workerId !== 'string' || !body.workerId) {
           sendJson(res, 400, { error: 'Missing required "workerId" string.' });
@@ -961,7 +1005,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/workers/complete') {
-        authorizeIfConfigured(req, effectiveSecret, 'register-repo');
+        authorizeIfConfigured(req, effectiveSecret, 'register-repo', revocations);
         const body = await readJsonBody(req);
         if (typeof body.workerId !== 'string' || typeof body.jobId !== 'string') {
           sendJson(res, 400, { error: 'Missing required "workerId" and "jobId" strings.' });
@@ -974,7 +1018,7 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
       }
 
       if (req.method === 'POST' && reqUrl.pathname === '/api/workers/fail') {
-        authorizeIfConfigured(req, effectiveSecret, 'register-repo');
+        authorizeIfConfigured(req, effectiveSecret, 'register-repo', revocations);
         const body = await readJsonBody(req);
         if (typeof body.workerId !== 'string' || typeof body.jobId !== 'string') {
           sendJson(res, 400, { error: 'Missing required "workerId" and "jobId" strings.' });
@@ -983,6 +1027,23 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
         resolvedPool.failJob(resolvedQueue, body.workerId, body.jobId, typeof body.error === 'string' ? body.error : 'Worker job failure');
         emitEvent('job.failed', { id: body.jobId, workerId: body.workerId });
         sendJson(res, 200, { ok: true, jobId: body.jobId });
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/auth/revoke') {
+        const actor = authorizeIfConfigured(req, effectiveSecret, 'read-metrics', revocations);
+        if (!actor?.jti) {
+          sendJson(res, 401, { error: 'Auth token is missing jti.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const requested = typeof body.jti === 'string' ? body.jti : actor.jti;
+        if (requested !== actor.jti && actor.role !== 'platform-admin') {
+          sendJson(res, 403, { error: 'Only a platform-admin can revoke another token.' });
+          return;
+        }
+        revocations.revoke(requested);
+        sendJson(res, 200, { revoked: true });
         return;
       }
 

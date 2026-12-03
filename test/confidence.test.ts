@@ -30,7 +30,8 @@ describe('confidence on detect findings (T16)', () => {
   it('findings stay file and line only, plus the label', () => {
     const f = detectInText('a.js', "const crypto = require('crypto');\ncrypto.createCipher('a', 'SUPERSECRET-123');\n");
     expect(JSON.stringify(f)).not.toContain('SUPERSECRET-123');
-    expect(Object.keys(f[0]).sort()).toEqual(['confidence', 'file', 'line', 'message', 'ruleId', 'severity']);
+    expect(Object.keys(f[0]).sort()).toEqual(['column', 'confidence', 'file', 'line', 'message', 'ruleId', 'severity']);
+    expect(typeof f[0].column).toBe('number');
   });
 });
 

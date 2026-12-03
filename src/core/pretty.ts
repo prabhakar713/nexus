@@ -90,7 +90,8 @@ export function renderDetectPretty(report: DetectReport): string {
       const badge = mustFix > 0 ? `${items.length} findings (${mustFix} must-fix)` : `${items.length} findings`;
       lines.push(`  ${file} — ${badge}`);
       for (const f of items) {
-        lines.push(`    L${String(f.line).padEnd(4)} [${f.severity}] ${f.ruleId} (${f.confidence}): ${shortMessage(f.message)}`);
+        const judged = f.validation ? `, ${f.validation}` : '';
+        lines.push(`    L${String(f.line).padEnd(4)} [${f.severity}] ${f.ruleId} (${f.confidence}${judged}): ${shortMessage(f.message)}`);
       }
     }
     lines.push('');
@@ -154,6 +155,7 @@ export function renderRunPretty(report: RunReport): string {
     lines.push('');
   }
 
+  if (report.rollbackManifest) lines.push(`Rollback manifest: ${report.rollbackManifest}`);
   if (report.mode === 'dry-run' && report.totalEdits > 0) {
     lines.push('Next: re-run with `--write --branch nexus/migrate-node-24 --commit` on a clean git tree to apply SAFE edits.');
   } else if (report.confidenceCounts.REVIEW > 0 || report.confidenceCounts.UNPROVEN > 0) {

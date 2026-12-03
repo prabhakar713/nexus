@@ -5,6 +5,7 @@ import { applyEdits, verifyOutsideRanges, type TextEdit } from '../core/edit.js'
 import { listMatching, readSourceFile } from '../core/files.js';
 import { assertSafeToWrite } from '../core/git.js';
 import { restoreAll, writeAtomic } from '../core/safe-write.js';
+import { saveWriteRollback } from '../enterprise/rollback.js';
 import { analyseRuntimeText, NOTE_IMAGE, NOTE_NOT_HANDLED, NOTE_PIN, RUNTIME_GLOB, RUNTIME_IGNORE, RUNTIME_TARGET, runtimeFileKind, type RuntimeFileKind } from '../core/runtime-bump.js';
 import { K8S_GLOB, k8sNodePins } from '../scanner/index.js';
 import { parseYamlBounded } from '../core/yaml-parse.js';
@@ -28,6 +29,8 @@ export interface BumpReport {
   errors: Array<{ file: string; message: string }>;
   check?: { wouldChange: boolean };
   rolledBack?: boolean;
+  /** Present after a successful write. Pass this file to `nexus rollback --manifest`. */
+  rollbackManifest?: string;
 }
 
 interface Planned { rel: string; abs: string; bytes: Buffer; bom: boolean; before: string; after: string; edits: TextEdit[]; afterBytes: Buffer }
@@ -140,6 +143,7 @@ export async function bumpRuntime(dir: string, opts: BumpOptions): Promise<BumpR
   }
 
   let rolledBack = false;
+  let rollbackManifest: string | undefined;
   let written = planned;
   if (opts.write) {
     if (errors.length > 0) written = []; // an error anywhere means nothing is written
@@ -154,6 +158,9 @@ export async function bumpRuntime(dir: string, opts: BumpOptions): Promise<BumpR
           originals.set(p.abs, p.bytes);
           writeAtomic(p.abs, p.afterBytes);
           if (!readFileSync(p.abs).equals(p.afterBytes)) throw new Error('post-write verification failed: the bytes on disk are not the planned bytes');
+        }
+        if (planned.length > 0) {
+          rollbackManifest = saveWriteRollback(root, planned.map((p) => ({ rel: p.rel, before: p.bytes, after: p.afterBytes })));
         }
       } catch (e) {
         const failed = restoreAll(originals);
@@ -175,6 +182,7 @@ export async function bumpRuntime(dir: string, opts: BumpOptions): Promise<BumpR
     totalEdits: opts.write ? changed.reduce((n, c) => n + c.edits, 0) : wouldChange,
     sites, notHandled, notes: [...notes].sort((a, b) => (a === NOTE_IMAGE ? -1 : b === NOTE_IMAGE ? 1 : a === NOTE_PIN ? -1 : b === NOTE_PIN ? 1 : a.localeCompare(b))),
     skipped, errors,
+    ...(rollbackManifest ? { rollbackManifest } : {}),
   };
   if (opts.check) report.check = { wouldChange: wouldChange > 0 };
   if (rolledBack) report.rolledBack = true;

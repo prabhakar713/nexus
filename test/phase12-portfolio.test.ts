@@ -164,7 +164,7 @@ describe('Phase 12: Enterprise Application Portfolio Intelligence & Multi-Tenant
     const secret = 'phase12-portfolio-secret-12345';
     const handle = await startNexusServer({ port: 0, authSecret: secret, portfolioCatalog: catalog });
     try {
-      const token = issueAuthToken('leader@bank.local', 'auditor', secret, 120);
+      const token = issueAuthToken('leader@bank.local', 'auditor', secret, 120, { orgId: 'bank-1' });
       const denied = await fetch(`${handle.url}/api/portfolio/summary`, {
         headers: { Authorization: `Bearer ${token}` },
       });

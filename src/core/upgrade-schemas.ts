@@ -87,6 +87,7 @@ export const UpgradeStateSchema = z.object({
     status: z.enum(['pending', 'planned', 'applied', 'verified', 'failed', 'skipped']),
     stage: StageName.nullable(),
     planFile: Posix.nullable(), planDigest: Sha.nullable(), commit: z.string().nullable(),
+    rollbackManifest: z.string().min(1).optional(),
     files: z.array(z.object({ file: Posix, afterSha256: Sha }).strict()),
   }).strict()),
   current: z.object({ hop: z.number().int().nullable(), stage: StageName.nullable() }).strict(),

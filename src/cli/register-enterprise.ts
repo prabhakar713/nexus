@@ -21,13 +21,14 @@ export function registerEnterprise(ctx: CliContext): void {
       .command('rollback')
       .description('Restore files from a persistent NEXUS rollback manifest (full or selective), refusing to overwrite post-migration developer edits unless --force.')
       .requiredOption('--manifest <file>', 'Path to rollback-<migrationId>.json')
+      .requiredOption('--project <dir>', 'The project directory named in that manifest')
       .option('--files <rel...>', 'Optional subset of relative file paths to restore')
       .option('--dry-run', 'Preview rollback without writing files')
       .option('--force', 'Overwrite even if file was modified after migration')
       .option('--json', 'Output as JSON'),
-  ).action(async (opts: { manifest: string; files?: string[]; dryRun?: boolean; force?: boolean; json?: boolean }) => {
+  ).action(async (opts: { manifest: string; project: string; files?: string[]; dryRun?: boolean; force?: boolean; json?: boolean }) => {
     await ctx.run(() => {
-      const res = executeRollback(opts.manifest, { files: opts.files, dryRun: opts.dryRun, force: opts.force });
+      const res = executeRollback(opts.manifest, { files: opts.files, dryRun: opts.dryRun, force: opts.force, projectDir: opts.project });
       const failed = res.errors.length > 0 || res.skippedDeveloperModified.length > 0;
       if (opts.json) return { exitCode: failed ? 1 : 0, stdout: res };
       const lines = [

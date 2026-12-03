@@ -57,7 +57,8 @@ describe('detect rules', () => {
     const f = detectInText('a.ts', "import crypto from 'crypto';\ncrypto.createCipher('aes', 'SUPERSECRET');\n");
     expect(JSON.stringify(f)).not.toContain('SUPERSECRET');
     // T16 added `confidence` to every finding. The point of this test is unchanged: only these fixed, non-source fields may exist.
-    expect(Object.keys(f[0]).sort()).toEqual(['confidence', 'file', 'line', 'message', 'ruleId', 'severity']);
+    expect(Object.keys(f[0]).sort()).toEqual(['column', 'confidence', 'file', 'line', 'message', 'ruleId', 'severity']);
+    expect(typeof f[0].column).toBe('number');
     expect(f[0].confidence).toBe('SAFE');
   });
   it('scans a directory, skips node_modules and dist, and counts by severity', async () => {

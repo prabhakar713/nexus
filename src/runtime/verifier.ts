@@ -14,6 +14,13 @@ import { performance } from 'node:perf_hooks';
 import { scriptEnv } from '../commands/validate.js';
 import { redactSecrets } from '../core/egress.js';
 
+/** A `--require` token for NODE_OPTIONS. The path is quoted so a temp directory with spaces stays one argument. */
+export function nodeOptionsRequire(existing: string | undefined, file: string): string {
+  if (/["\r\n]/.test(file)) throw new Error('probe path cannot be passed in NODE_OPTIONS');
+  const flag = `--require "${file}"`;
+  return existing ? `${existing} ${flag}` : flag;
+}
+
 export type RuntimeFailureCategory =
   | 'startup-failure'
   | 'unhandled-rejection'
@@ -150,7 +157,7 @@ export async function verifyRuntimeExecution(opts: RuntimeVerifyOptions): Promis
     'utf8',
   );
   env.NEXUS_METRICS_OUT = metricsFile;
-  env.NODE_OPTIONS = `${env.NODE_OPTIONS ? env.NODE_OPTIONS + ' ' : ''}--require ${probeFile}`;
+  env.NODE_OPTIONS = nodeOptionsRequire(env.NODE_OPTIONS, probeFile);
 
   const child = spawn(nodeBin, [absEntry], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
 

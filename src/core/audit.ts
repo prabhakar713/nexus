@@ -4,6 +4,7 @@ import path from 'node:path';
 import { canonicalJson, sha256Hex } from './canonical.js';
 import { GENESIS_PREV, MAX_LINE_BYTES } from './hashchain.js';
 import { redactSecrets } from './egress.js';
+import { withExclusiveLock } from './file-lock.js';
 
 export interface AuditSummary {
   filesScanned?: number;
@@ -83,13 +84,19 @@ export function buildAuditRecord(input: {
 }
 
 export function appendAudit(file: string, record: AuditRecord): void {
-  appendFileSync(file, redactSecrets(JSON.stringify(record)) + '\n', 'utf8');
+  withExclusiveLock(`${file}.lock`, () => {
+    appendFileSync(file, redactSecrets(JSON.stringify(record)) + '\n', 'utf8');
+  });
 }
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /** Append a tamper-evident hash-chained AuditRecord (`seq`, `prev`, `hash`). */
 export function appendChainedAudit(file: string, record: AuditRecord): AuditRecord {
+  return withExclusiveLock(`${file}.lock`, () => appendChainedAuditUnlocked(file, record));
+}
+
+function appendChainedAuditUnlocked(file: string, record: AuditRecord): AuditRecord {
   let seq = 1;
   let prev = GENESIS_PREV;
   if (existsSync(file)) {

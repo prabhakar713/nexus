@@ -75,7 +75,7 @@ describe('enbd-nexus npm package acceptance (CLI, MigrationEngine, config, rollb
       [{ rel: 'src/index.js', before: beforeBuf, after: afterBuf }],
       outDir,
     );
-    const rb = executeRollback(manifestPath, { dryRun: false, force: true });
+    const rb = executeRollback(manifestPath, { dryRun: false, force: true, projectDir: dir });
     expect(rb.restored).toContain('src/index.js');
     expect(readFileSync(path.join(dir, 'src', 'index.js'), 'utf8')).toContain('util.isArray');
 

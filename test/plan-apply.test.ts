@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runRecipes } from '../src/core/runner.js';
@@ -67,6 +67,8 @@ describe('apply (T18)', () => {
     expect(r.changed).toEqual([{ file: 'src/a.js', edits: 1 }]);
     expect(readFileSync(path.join(d, 'src/a.js'), 'utf8')).toBe(FIXED);
     expect(git(d, 'status', '--porcelain').trim()).toBe('M src/a.js');
+    expect(r.rollbackManifest).toBeTruthy();
+    expect(existsSync(r.rollbackManifest!)).toBe(true);
   });
   it('refuses when git HEAD moved', async () => {
     const { d, planFile } = await planned();

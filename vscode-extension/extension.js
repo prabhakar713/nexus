@@ -827,7 +827,7 @@ function activate(context) {
       }
       if (!manifestPath) return;
       try {
-        const res = await runNexus(root, ['rollback', '--manifest', manifestPath, '--json'], log);
+        const res = await runNexus(root, ['rollback', '--manifest', manifestPath, '--project', root, '--json'], log);
         if (Array.isArray(res.errors) && res.errors.length > 0) {
           vscode.window.showErrorMessage(
             `NEXUS Rollback completed with ${res.errors.length} error(s): ${res.errors[0].file || ''} ${res.errors[0].message || ''}`.trim(),

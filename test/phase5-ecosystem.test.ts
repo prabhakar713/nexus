@@ -66,7 +66,7 @@ describe('Phase 5: Developer Ecosystem, Extensibility & Integration Contracts', 
   it('Scenario F & OpenAPI: server exposes /openapi.json, X-Correlation-Id, and rate limiting', async () => {
     const handle = await startNexusServer({ port: 0, rateLimitPerMin: 2 });
     try {
-      const r1 = await fetch(`${handle.url}/openapi.json`, { headers: { 'X-Correlation-Id': 'corr-test-1' } });
+      const r1 = await fetch(`${handle.url}/openapi.json`, { headers: { 'X-Correlation-Id': 'corr-test-1', Authorization: `Bearer ${handle.authToken}` } });
       expect(r1.status).toBe(200);
       expect(r1.headers.get('x-correlation-id')).toBe('corr-test-1');
       const spec = (await r1.json()) as { openapi: string; paths: Record<string, unknown> };

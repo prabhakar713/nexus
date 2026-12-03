@@ -234,11 +234,17 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--fail-on-inconclusive', 'exit with code 1 when the verdict is INCONCLUSIVE (a site could not be resolved, or a file was skipped)')
     .option('--format <kind>', 'json (default when piped), vscode, sarif, or pretty (default on TTY)')
     .option('--type-aware', 'load tsconfig.json if available to refine type-dependent rules like NX-R011')
-    .action(async (projectDir: string, opts: { failOn?: string; failOnInconclusive?: boolean; format?: string; typeAware?: boolean }) => {
+    .option('--from <major>', 'source Node major used only to annotate validation (does not change which rules run)')
+    .option('--to <major>', 'target Node major for validation (default 24). A rule whose documented change is after this major is not-applicable.')
+    .action(async (projectDir: string, opts: { failOn?: string; failOnInconclusive?: boolean; format?: string; typeAware?: boolean; from?: string; to?: string }) => {
       assertProjectDir(projectDir);
       const format = opts.format ?? (process.stdout.isTTY ? 'pretty' : 'json');
       if (format !== 'json' && format !== 'vscode' && format !== 'sarif' && format !== 'pretty') throw new Error('--format must be json, vscode, sarif or pretty');
-      const rawReport = await detectInDir(projectDir);
+      const sourceMajor = opts.from === undefined ? null : Number(opts.from);
+      const targetMajor = opts.to === undefined ? undefined : Number(opts.to);
+      if (sourceMajor !== null && !Number.isInteger(sourceMajor)) throw new Error('--from must be an integer');
+      if (targetMajor !== undefined && !Number.isInteger(targetMajor)) throw new Error('--to must be an integer');
+      const rawReport = await detectInDir(projectDir, { sourceMajor, targetMajor });
       assertDetectReadSomething(rawReport);
       const report = opts.typeAware ? applyTypeAwarePass(projectDir, rawReport) : rawReport;
       summary.filesScanned = report.filesScanned;
@@ -340,6 +346,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       if (opts.format === 'pretty') process.stdout.write(redactSecrets(renderRunPretty(report)));
       else print(report);
       if (report.plan) note(`plan written to ${report.plan.file} (${report.plan.files} file(s)); review it, then run: nexus apply <dir> --plan <file>`);
+      if (report.rollbackManifest) note(`rollback manifest: ${report.rollbackManifest}`);
       if (report.rolledBack) note('a write failed verification; every file written in this run was restored');
       if (report.recovered) note(`restored ${report.recovered.length} file(s) from an interrupted write`);
       if (report.errors.length > 0) process.exitCode = 2;
@@ -357,6 +364,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       summary.filesScanned = report.filesScanned;
       summary.edits = report.totalEdits;
       print(report);
+      if (report.rollbackManifest) note(`rollback manifest: ${report.rollbackManifest}`);
       if (report.rolledBack) note('a write failed verification; every file written in this run was restored');
       if (report.errors.length > 0) process.exitCode = 2;
       else if (report.check?.wouldChange) process.exitCode = 1;
@@ -369,6 +377,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       summary.filesScanned = report.filesScanned;
       summary.edits = report.totalEdits;
       print(report);
+      if (report.rollbackManifest) note(`rollback manifest: ${report.rollbackManifest}`);
       if (report.rolledBack) note('a write failed verification; every file written in this run was restored');
       else note(`applied ${report.totalEdits} edit(s) in ${report.changed.length} file(s); review with git diff, then commit`);
       if (report.errors.length > 0) process.exitCode = 2;

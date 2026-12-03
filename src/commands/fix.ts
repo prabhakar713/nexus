@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,9 @@ import { newAnalysisProject } from '../core/project.js';
 import { listSourceFiles, readSourceFile } from '../core/files.js';
 import { applyEdits, verifyOutsideRanges, verifyReparse, type TextEdit } from '../core/edit.js';
 import { assertSafeToWrite, isClean, isGitRepo } from '../core/git.js';
+import { NexusRefusal } from '../core/error-catalogue.js';
 import { writeAtomic } from '../core/safe-write.js';
+import { beginJournal, finishJournal, recoverJournal } from '../core/write-journal.js';
 import { resolveExpression } from '../core/binding.js';
 import { createRollbackManifest, executeRollback } from '../enterprise/rollback.js';
 import { runValidationPipeline } from '../healing/validation-pipeline.js';
@@ -183,7 +186,7 @@ export async function runFix(projectDir: string, opts: RunFixOptions = {}): Prom
     }
 
     const rollbackChanges: Array<{ rel: string; before: Buffer; after: Buffer }> = [];
-    const stagedWrites: Array<{ abs: string; next: string; count: number }> = [];
+    const stagedWrites: Array<{ abs: string; rel: string; next: string; count: number; before: Buffer }> = [];
 
     for (const [rel, list] of byFile) {
       const abs = path.join(root, rel);
@@ -196,8 +199,9 @@ export async function runFix(projectDir: string, opts: RunFixOptions = {}): Prom
       if (verifyReparse(rel, raw, next) !== null) {
         throw new Error(`Post-edit syntax verification failed for ${rel}`);
       }
-      rollbackChanges.push({ rel, before: Buffer.from(raw, 'utf8'), after: Buffer.from(next, 'utf8') });
-      stagedWrites.push({ abs, next, count: list.length });
+      const before = Buffer.from(raw, 'utf8');
+      rollbackChanges.push({ rel, before, after: Buffer.from(next, 'utf8') });
+      stagedWrites.push({ abs, rel, next, count: list.length, before });
     }
 
     if (rollbackChanges.length > 0) {
@@ -206,16 +210,27 @@ export async function runFix(projectDir: string, opts: RunFixOptions = {}): Prom
       manifestPath = createRollbackManifest(`fix-${Date.now()}`, realpathSync(root), rollbackChanges, realpathSync(rbDir)).manifestPath;
     }
 
-    for (const w of stagedWrites) {
-      writeAtomic(w.abs, w.next);
-      appliedCount += w.count;
+    const prior = recoverJournal(root);
+    if (prior && prior.left.length > 0) throw new NexusRefusal('NX-E606');
+    beginJournal(root, stagedWrites.map((w) => ({ abs: w.abs, rel: w.rel, before: w.before })));
+    try {
+      for (const w of stagedWrites) {
+        const now = readFileSync(w.abs);
+        const hash = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+        if (hash(now) !== hash(w.before)) throw new Error('A file changed before the fix was written.');
+        writeAtomic(w.abs, w.next);
+        appliedCount += w.count;
+      }
+      finishJournal(root);
+    } catch (e) {
+      throw e;
     }
 
     if (opts.validate && manifestPath) {
       const pipeline = await runValidationPipeline(root, { transformationCompleted: true });
       validationPassed = pipeline.overallPassed;
       if (!pipeline.overallPassed) {
-        executeRollback(manifestPath, { force: true });
+        executeRollback(manifestPath, { force: true, projectDir: realpathSync(root) });
         rolledBack = true;
         appliedCount = 0;
       }

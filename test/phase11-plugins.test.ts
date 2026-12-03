@@ -190,7 +190,7 @@ describe('Phase 11: Universal Plugin Ecosystem, SDK, Isolation, Trust & Registry
 
     // /api/plugins endpoint
     const secret = 'p11-server-secret-123456';
-    const handle = await startNexusServer({ port: 0, authSecret: secret });
+    const handle = await startNexusServer({ port: 0, authSecret: secret, allowedRoots: [dir] });
     try {
       const token = issueAuthToken('auditor@bank.local', 'auditor', secret, 120);
       const res = await fetch(`${handle.url}/api/plugins?dir=${encodeURIComponent(dir)}`, {

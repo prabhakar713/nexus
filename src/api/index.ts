@@ -210,7 +210,7 @@ export function createMigrationEngine(options: MigrationEngineOptions): NexusMig
       });
     },
     rollback(manifestPath, opts) {
-      return executeRollback(manifestPath, opts);
+      return executeRollback(manifestPath, { ...opts, projectDir: absPath });
     },
   };
 }
@@ -327,8 +327,8 @@ export class MigrationEngine {
   }
 
   /** Roll back files using a persisted SHA-256 rollback manifest. */
-  rollback(manifestPath: string, opts?: { files?: string[]; dryRun?: boolean; force?: boolean }): RollbackResult {
-    return executeRollback(manifestPath, opts);
+  rollback(manifestPath: string, projectDir: string, opts?: { files?: string[]; dryRun?: boolean; force?: boolean }): RollbackResult {
+    return executeRollback(manifestPath, { ...opts, projectDir });
   }
 }
 

@@ -76,9 +76,9 @@ describe('Phase 3 Enterprise Monorepo (10+ Services), Lifecycle Rollback, 5-Stat
     temps.push(rbOut);
     const { manifestPath } = createRollbackManifest('p3-rb', dir, [{ rel: 'src/app.js', before: Buffer.from(orig), after: Buffer.from(migrated) }], rbOut);
     writeFileSync(appPath, migrated + '// developer hotfix\n');
-    const safeRb = executeRollback(manifestPath);
+    const safeRb = executeRollback(manifestPath, { projectDir: dir });
     expect(safeRb.skippedDeveloperModified).toEqual(['src/app.js']);
-    const forcedRb = executeRollback(manifestPath, { force: true });
+    const forcedRb = executeRollback(manifestPath, { force: true, projectDir: dir });
     expect(forcedRb.restored).toEqual(['src/app.js']);
     expect(readFileSync(appPath, 'utf8')).toBe(orig);
   });

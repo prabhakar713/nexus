@@ -154,7 +154,7 @@ describe('Phase 1 Security & Trust Hardening', () => {
     mkdirSync(path.dirname(snapPath), { recursive: true });
     writeFileSync(snapPath, 'TAMPERED_CONTENT\n');
 
-    const rb = executeRollback(manifestPath);
+    const rb = executeRollback(manifestPath, { projectDir: dir });
     expect(rb.restored).toHaveLength(0);
     expect(rb.errors[0]?.message).toContain('Snapshot checksum mismatch');
     expect(readFileSync(filePath, 'utf8')).toBe('const a = 2;\n');

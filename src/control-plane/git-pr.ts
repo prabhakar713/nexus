@@ -5,6 +5,8 @@
  * explicitly enabled (`pullRequestEnabled: true`).
  */
 
+import { gitChildEnv, gitLockArgs } from '../core/git-lock.js';
+
 export interface PullRequestInput {
   repoPath: string;
   branch: string;
@@ -81,8 +83,15 @@ export class GitHubPrProvider implements GitProvider {
   }
 
   async createBranch(repoPath: string, branch: string): Promise<void> {
+    if (!branch || branch.startsWith('-') || /\s|\.\./.test(branch)) {
+      throw new Error(`Unsafe git branch name: "${branch}"`);
+    }
     const { execFileSync } = await import('node:child_process');
-    execFileSync('git', ['checkout', '-B', branch], { cwd: repoPath, stdio: 'ignore' });
+    execFileSync('git', [...gitLockArgs(repoPath), 'checkout', '-B', branch], {
+      cwd: repoPath,
+      env: gitChildEnv(),
+      stdio: 'ignore',
+    });
   }
 
   async openPullRequest(input: PullRequestInput): Promise<PullRequestResult> {
@@ -130,8 +139,15 @@ export class GitLabPrProvider implements GitProvider {
   }
 
   async createBranch(repoPath: string, branch: string): Promise<void> {
+    if (!branch || branch.startsWith('-') || /\s|\.\./.test(branch)) {
+      throw new Error(`Unsafe git branch name: "${branch}"`);
+    }
     const { execFileSync } = await import('node:child_process');
-    execFileSync('git', ['checkout', '-B', branch], { cwd: repoPath, stdio: 'ignore' });
+    execFileSync('git', [...gitLockArgs(repoPath), 'checkout', '-B', branch], {
+      cwd: repoPath,
+      env: gitChildEnv(),
+      stdio: 'ignore',
+    });
   }
 
   async openPullRequest(input: PullRequestInput): Promise<PullRequestResult> {

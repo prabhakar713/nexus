@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { redactSecrets } from '../core/egress.js';
 
 /**
  * Provider-Independent AI Architecture (Phase 9).
@@ -95,6 +96,7 @@ export function createAiProvider(cfg: AiProviderConfig & { budgetUsd?: number } 
   const hasAuth = kind === 'local' || Boolean(cfg.authEnvVar && process.env[cfg.authEnvVar]);
   const hasEndpoint = Boolean(cfg.endpoint) || kind === 'openai' || kind === 'anthropic';
   const available = Boolean(cfg.transport) || (hasEndpoint && hasAuth);
+  if (cfg.endpoint) assertSafeAiEndpoint(cfg.endpoint, kind);
 
   const resolvedTransport = cfg.transport ?? createBuiltInHttpTransport(cfg, kind, timeoutMs);
 
@@ -111,11 +113,13 @@ export function createAiProvider(cfg: AiProviderConfig & { budgetUsd?: number } 
         throw new CostExceededError(`AI cumulative budget $${spentUsd.toFixed(4)} reached limit $${cumulativeBudgetUsd}`);
       }
       let lastErr: unknown;
+      const safeSystemPrompt = redactSecrets(systemPrompt);
+      const safeUserPrompt = redactSecrets(userPrompt);
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         let raceTimer: ReturnType<typeof setTimeout> | undefined;
         try {
           const res = await Promise.race([
-            resolvedTransport({ systemPrompt, userPrompt, maxTokens, model }),
+            resolvedTransport({ systemPrompt: safeSystemPrompt, userPrompt: safeUserPrompt, maxTokens, model }),
             new Promise<never>((_, reject) => {
               raceTimer = setTimeout(() => reject(new Error(`AI provider timeout after ${timeoutMs}ms`)), timeoutMs);
             }),
@@ -140,6 +144,19 @@ export function createAiProvider(cfg: AiProviderConfig & { budgetUsd?: number } 
   };
 }
 
+function assertSafeAiEndpoint(endpoint: string, kind: string): void {
+  const parsedUrl = new URL(endpoint);
+  const host = parsedUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+  const isMetadataIp = host === '169.254.169.254' || host === '100.100.100.200' || host === 'metadata.google.internal' || host.startsWith('169.254.');
+  if (isMetadataIp) {
+    throw new Error(`Refused AI endpoint pointing to metadata IP: ${parsedUrl.hostname}`);
+  }
+  if (parsedUrl.protocol !== 'https:' && !(kind === 'local' && isLoopback && parsedUrl.protocol === 'http:')) {
+    throw new Error(`Refused insecure AI endpoint protocol "${parsedUrl.protocol}" for provider "${kind}"; HTTPS is required.`);
+  }
+}
+
 function createBuiltInHttpTransport(
   cfg: AiProviderConfig,
   kind: Exclude<AiProviderKind, 'none'>,
@@ -161,6 +178,7 @@ function createBuiltInHttpTransport(
   if (!endpoint) {
     return null;
   }
+  assertSafeAiEndpoint(endpoint, kind);
 
   return async (req: AiCompletionRequest): Promise<AiCompletionResponse> => {
     const controller = new AbortController();
@@ -316,7 +334,7 @@ export function createClaudeCliTransport(
       child.on('close', (code) => {
         clearTimeout(timer);
         if (code !== 0) {
-          reject(new Error(`Claude CLI exited with code ${code}: ${stderr.trim() || stdout.trim()}`));
+          reject(new Error(`Claude CLI exited with code ${code}: ${redactSecrets(stderr.trim() || stdout.trim())}`));
           return;
         }
         try {

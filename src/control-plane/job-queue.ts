@@ -9,6 +9,7 @@
 
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { withExclusiveLock } from '../core/file-lock.js';
 import { writeOutputAtomic } from '../core/safe-write.js';
 
 export type QueueJobStatus =
@@ -72,7 +73,8 @@ export class FileSystemJobQueueStore implements JobQueueStore {
   save(jobs: QueuedMigrationJob[]): void {
     const abs = path.resolve(this.storePath);
     mkdirSync(path.dirname(abs), { recursive: true });
-    writeOutputAtomic(abs, Buffer.from(JSON.stringify(jobs, null, 2) + '\n', 'utf8'));
+    const body = Buffer.from(JSON.stringify(jobs, null, 2) + '\n', 'utf8');
+    withExclusiveLock(`${abs}.lock`, () => writeOutputAtomic(abs, body));
   }
 }
 

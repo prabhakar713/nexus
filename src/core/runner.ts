@@ -15,9 +15,10 @@ import { countByConfidence, type Confidence } from './confidence.js';
 import { newAnalysisProject } from './project.js';
 import { restoreAll, writeAtomic } from './safe-write.js';
 import { beginJournal, finishJournal, recoverJournal } from './write-journal.js';
+import { saveWriteRollback } from '../enterprise/rollback.js';
 import { NexusRefusal } from './error-catalogue.js';
 import { buildPlan, sha256, type FilePlan, type Plan, type PlanContext, type PlannedEdit } from './plan.js';
-import { isInside } from './inside.js';
+import { isInsideReal } from './inside.js';
 import { redactSecrets } from './egress.js';
 import type { PluginExtensionHost } from '../plugins/extension-host.js';
 
@@ -60,6 +61,8 @@ export interface RunReport {
   recovered?: string[];
   /** Present when --type-aware is passed on `nexus run`. */
   typeAware?: { enabled: true; tsconfigFound: boolean };
+  /** Present after a successful write. Pass this file to `nexus rollback --manifest`. */
+  rollbackManifest?: string;
 }
 
 export interface RunOptions {
@@ -294,12 +297,14 @@ export function filePlans(results: Analysed[]): FilePlan[] {
   return changedOf(results).map((r) => ({ file: r.rel.replace(/\\/g, '/'), beforeSha256: sha256(r.beforeBytes), afterSha256: sha256(r.afterBytes), edits: r.planned }));
 }
 
+export type WriteFailure = { file: string; message: string; restored: string[]; restoreFailed: string[] };
+
 /**
  * Write the changed files, verifying each one on disk. Nothing is committed to disk without a way back:
  * on any failure every file written in this run is restored from the bytes read before the write.
- * Returns an error and the list of restored files, or null on success.
+ * A successful write returns the rollback manifest path. Null means nothing was written.
  */
-export function writeChanged(changed: Analysed[], hooks: { beforeWrite?: () => void; afterFile?: (index: number) => void } = {}, root?: string): { file: string; message: string; restored: string[]; restoreFailed: string[] } | null {
+export function writeChanged(changed: Analysed[], hooks: { beforeWrite?: () => void; afterFile?: (index: number) => void } = {}, root?: string): WriteFailure | { manifestPath: string } | null {
   const originals = new Map<string, Buffer>();
   let current = '';
   try {
@@ -320,8 +325,12 @@ export function writeChanged(changed: Analysed[], hooks: { beforeWrite?: () => v
       if (bad) throw new Error(`post-write verification failed: ${bad}`);
       hooks.afterFile?.(i);
     }
+    let manifestPath: string | undefined;
+    if (root && changed.length > 0) {
+      manifestPath = saveWriteRollback(root, changed.map((c) => ({ rel: c.rel, before: c.beforeBytes, after: c.afterBytes })));
+    }
     if (root) finishJournal(root);
-    return null;
+    return manifestPath ? { manifestPath } : null;
   } catch (e) {
     const failed = restoreAll(originals);
     if (root && failed.length === 0) finishJournal(root);
@@ -382,7 +391,7 @@ export async function runRecipes(dir: string, recipeIds: string[], opts: RunOpti
   if (opts.commit && !gitIdentity(root)) throw new Error('git user.name and user.email are not configured');
   let head = '';
   if (opts.planOut) {
-    if (isInside(root, path.resolve(opts.planOut))) throw new Error('Refusing to write the plan inside the project: it would make the git tree dirty. Choose a path outside the source tree.');
+    if (isInsideReal(root, path.resolve(opts.planOut))) throw new Error('Refusing to write the plan inside the project: it would make the git tree dirty. Choose a path outside the source tree.');
     if (!isGitRepo(root)) throw new Error('Refusing to write a plan: not a git repository. A plan is tied to a git HEAD.');
     if (!isClean(root)) throw new Error('Refusing to write a plan: the git working tree has uncommitted changes. A plan describes a commit.');
     try { head = headSha(root); } catch { throw new Error('Refusing to write a plan: the repository has no commit yet.'); }
@@ -423,16 +432,19 @@ function buildTypeOfExpr(root: string): RecipeContext['typeOfExpr'] {
   const summary = summarise(results);
   let changedList = changedOf(results);
   let rolledBack = false;
+  let rollbackManifest: string | undefined;
   const errors = [...summary.errors];
 
   if (opts.write) {
     if (errors.length === 0 && changedList.length > 0) {
-      const failure = writeChanged(changedList, { beforeWrite: opts.beforeWrite, afterFile: opts.afterFile }, root);
-      if (failure) {
+      const outcome = writeChanged(changedList, { beforeWrite: opts.beforeWrite, afterFile: opts.afterFile }, root);
+      if (outcome && 'file' in outcome) {
         rolledBack = true;
-        errors.push({ file: failure.file, message: failure.message + (failure.restoreFailed.length ? `; COULD NOT RESTORE: ${failure.restoreFailed.length} file(s)` : '; every file written in this run was restored') });
-        summary.files = summary.files.map((f) => (f.file === failure.file ? { file: f.file, status: 'error' as const, reason: failure.message } : f));
+        errors.push({ file: outcome.file, message: outcome.message + (outcome.restoreFailed.length ? `; COULD NOT RESTORE: ${outcome.restoreFailed.length} file(s)` : '; every file written in this run was restored') });
+        summary.files = summary.files.map((f) => (f.file === outcome.file ? { file: f.file, status: 'error' as const, reason: outcome.message } : f));
         changedList = [];
+      } else if (outcome) {
+        rollbackManifest = outcome.manifestPath;
       }
     } else if (errors.length > 0) {
       changedList = []; // an error anywhere means nothing is written
@@ -447,6 +459,7 @@ function buildTypeOfExpr(root: string): RecipeContext['typeOfExpr'] {
     changed, errors, skipped: summary.skipped, totalEdits: changed.reduce((n, c) => n + c.edits, 0),
     sites: summary.sites, confidenceCounts: summary.confidenceCounts, files: summary.files,
     ...(rolledBack ? { rolledBack: true } : {}),
+    ...(rollbackManifest ? { rollbackManifest } : {}),
     ...(recovered ? { recovered } : {}),
     ...(opts.typeAware ? { typeAware: { enabled: true, tsconfigFound: existsSync(path.join(root, 'tsconfig.json')) } } : {}),
   };

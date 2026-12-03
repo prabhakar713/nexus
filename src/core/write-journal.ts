@@ -9,7 +9,7 @@ import path from 'node:path';
 import { git } from './git.js';
 import { isInsideReal } from './inside.js';
 import { NexusRefusal } from './error-catalogue.js';
-import { writeAtomic } from './safe-write.js';
+import { writeAtomic, writeOutputAtomic } from './safe-write.js';
 
 const TEMP_NAME = /^\..+\.nexus-\d+-[0-9a-f]{16}\.tmp$/;
 
@@ -72,7 +72,7 @@ export function beginJournal(root: string, files: JournalFile[]): void {
     fsyncBestEffort(beforePath);
     listed.push({ abs, rel: f.rel.replace(/\\/g, '/'), before: name });
   }
-  writeFileSync(openPath, JSON.stringify({ schema: 'nexus.recovery/1', root: path.resolve(root), files: listed }));
+  writeOutputAtomic(openPath, JSON.stringify({ schema: 'nexus.recovery/1', root: path.resolve(root), files: listed }));
   fsyncBestEffort(openPath);
 }
 

@@ -1,6 +1,21 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import path from 'node:path';
+
+/** Create a temp file with `wx`, write every byte, and fsync before the caller renames it into place. */
+function writeExclusive(tmp: string, bytes: Buffer): void {
+  const fd = openSync(tmp, 'wx');
+  try {
+    let offset = 0;
+    while (offset < bytes.length) offset += writeSync(fd, bytes, offset, bytes.length - offset);
+    fsyncSync(fd);
+  } catch (e) {
+    closeSync(fd);
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+  closeSync(fd);
+}
 
 /**
  * Write a file atomically: a temporary file in the same directory, then a rename. A reader never sees a half-written file,
@@ -18,7 +33,7 @@ export function writeAtomic(abs: string, data: Buffer | string): void {
     const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.nexus-${process.pid}-${randomBytes(8).toString('hex')}.tmp`);
     let created = false;
     try {
-      writeFileSync(tmp, bytes, { flag: 'wx' });
+      writeExclusive(tmp, bytes);
       created = true;
       chmodSync(tmp, mode);
       renameSync(tmp, abs);
@@ -49,7 +64,7 @@ export function writeOutputAtomic(abs: string, data: Buffer | string): void {
     const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.nexus-${process.pid}-${randomBytes(8).toString('hex')}.tmp`);
     let created = false;
     try {
-      writeFileSync(tmp, bytes, { flag: 'wx' });
+      writeExclusive(tmp, bytes);
       created = true;
       chmodSync(tmp, mode);
       renameSync(tmp, abs);

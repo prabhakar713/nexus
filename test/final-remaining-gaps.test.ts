@@ -31,7 +31,7 @@ describe('Final Remaining Gaps (GAP-07, GAP-10, Framework Expansion)', () => {
     writeFileSync(path.join(dir, 'index.js'), 'const util = require("util"); util.isArray([]);\n');
 
     const secret = 'nexus-http-server-signing-secret-123';
-    const handle = await startNexusServer({ port: 0, authSecret: secret });
+    const handle = await startNexusServer({ port: 0, authSecret: secret, allowedRoots: [dir] });
     try {
       const health = await fetch(`${handle.url}/health`);
       expect(health.status).toBe(200);

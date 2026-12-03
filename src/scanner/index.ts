@@ -22,6 +22,12 @@ export interface ScanReport {
   packageManager: string | null;
   files: string[];
   moduleType: 'module' | 'commonjs' | null;
+  /** Root package.json script names. Empty when package.json has no scripts object. */
+  scriptNames: string[];
+  /** Workspace globs from package.json workspaces or pnpm-workspace.yaml. */
+  workspaces: string[];
+  /** Every lockfile that is a real file. packageManager is still chosen by precedence. */
+  lockfiles: Array<{ file: string; manager: 'pnpm' | 'yarn' | 'npm' }>;
   ci: CiReference[];
   processManagers: ProcessManagerRef[];
   nativeHints: string[];
@@ -165,15 +171,21 @@ export async function scanProject(rootDir: string): Promise<ScanReport> {
   }
 
   // Node.js version: engines.node ONLY (never engines.npm), plus other declared sources (root and nested).
+  const moduleTypes: Array<{ file: string; type: 'module' | 'commonjs' }> = [];
+  const noteType = (file: string, value: unknown): void => {
+    if (value === 'module' || value === 'commonjs') moduleTypes.push({ file, type: value });
+  };
+  noteType('package.json', pkg?.type);
   if (pkg?.engines?.node) nodeVersions.push({ file: 'package.json (engines.node)', declared: String(pkg.engines.node), kind: 'engines' });
   for (const rel of (await fg(['**/package.json'], { cwd: rootDir, ...FG_MANIFEST })).sort()) {
     if (rel === 'package.json') continue;
     const text = configText(path.join(rootDir, rel), rel, fileStatus, warnings);
     if (text === null) continue;
     try {
-      const parsed = JSON.parse(text) as { engines?: { node?: unknown } } | null;
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.engines?.node) {
-        nodeVersions.push({ file: `${rel} (engines.node)`, declared: String(parsed.engines.node), kind: 'engines' });
+      const parsed = JSON.parse(text) as { engines?: { node?: unknown }; type?: unknown } | null;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        if (parsed.engines?.node) nodeVersions.push({ file: `${rel} (engines.node)`, declared: String(parsed.engines.node), kind: 'engines' });
+        noteType(rel, parsed.type);
       }
       fileStatus.push({ file: rel, status: 'ok' });
     } catch {
@@ -238,21 +250,27 @@ export async function scanProject(rootDir: string): Promise<ScanReport> {
   if (deps['next']) frameworks.push('Next.js');
   if (deps['@hapi/hapi']) frameworks.push('Hapi');
   if (deps['jest']) frameworks.push('Jest');
+  if (deps['vitest']) frameworks.push('Vitest');
+  if (deps['mocha']) frameworks.push('Mocha');
+  if (deps['webpack']) frameworks.push('Webpack');
+  if (deps['esbuild']) frameworks.push('esbuild');
+  if (deps['typescript']) frameworks.push('TypeScript');
 
-  const lock: Array<[string, string]> = [
+  const lock: Array<[string, 'pnpm' | 'yarn' | 'npm']> = [
     ['pnpm-lock.yaml', 'pnpm'],
     ['yarn.lock', 'yarn'],
     ['package-lock.json', 'npm'],
     ['npm-shrinkwrap.json', 'npm'],
   ];
-  const lockPm = lock.find(([f]) => {
-    const kind = configKind(path.join(rootDir, f));
+  const lockfiles: Array<{ file: string; manager: 'pnpm' | 'yarn' | 'npm' }> = [];
+  for (const [file, manager] of lock) {
+    const kind = configKind(path.join(rootDir, file));
     if (kind === 'symlink') {
-      fileStatus.push({ file: f, status: 'skipped', reason: 'symbolic link' });
-      warnings.push(`${f} is a symbolic link and was not read`);
-    }
-    return kind === 'file';
-  })?.[1] ?? null;
+      fileStatus.push({ file, status: 'skipped', reason: 'symbolic link' });
+      warnings.push(`${file} is a symbolic link and was not read`);
+    } else if (kind === 'file') lockfiles.push({ file, manager });
+  }
+  const lockPm = lockfiles[0]?.manager ?? null;
   const declaredPm = typeof pkg?.packageManager === 'string'
     ? pkg.packageManager.split('@')[0] ?? null
     : null;
@@ -306,6 +324,38 @@ export async function scanProject(rootDir: string): Promise<ScanReport> {
   if (nodeVersions.length === 0) warnings.push('no Node.js version declared in package.json, .nvmrc, .node-version or a Dockerfile');
   if (distinct.size > 1) warnings.push('Node.js versions declared in different places name different major versions; confirm which one production uses');
   if (packageManager === null && pkg) warnings.push('no lockfile found');
+  if (lockfiles.length > 1) {
+    warnings.push(`more than one lockfile (${lockfiles.map((l) => l.file).join(', ')}); packageManager is ${packageManager} by file precedence, not proof of which tool installed the tree`);
+  }
+  if (declaredPm && lockPm && declaredPm !== lockPm) {
+    warnings.push(`package.json packageManager is ${declaredPm} but the lockfile precedence selected ${lockPm}`);
+  }
+  const distinctTypes = new Set(moduleTypes.map((m) => m.type));
+  if (distinctTypes.size > 1) {
+    warnings.push(`package.json type fields disagree (${moduleTypes.map((m) => `${m.file}=${m.type}`).join(', ')}); do not treat the root type as the module system of every package`);
+  }
+
+  const workspaceGlobs: string[] = [];
+  const ws: unknown = pkg?.workspaces;
+  if (Array.isArray(ws)) {
+    for (const g of ws) if (typeof g === 'string' && g.trim()) workspaceGlobs.push(g);
+  } else if (ws && typeof ws === 'object' && Array.isArray((ws as { packages?: unknown }).packages)) {
+    for (const g of (ws as { packages: unknown[] }).packages) if (typeof g === 'string' && g.trim()) workspaceGlobs.push(g);
+  }
+  const pnpmWs = configText(path.join(rootDir, 'pnpm-workspace.yaml'), 'pnpm-workspace.yaml', fileStatus, warnings);
+  if (pnpmWs) {
+    try {
+      const doc = parseYamlBounded(pnpmWs) as { packages?: unknown } | null;
+      fileStatus.push({ file: 'pnpm-workspace.yaml', status: 'ok' });
+      if (Array.isArray(doc?.packages)) for (const g of doc.packages) if (typeof g === 'string' && g.trim() && !workspaceGlobs.includes(g)) workspaceGlobs.push(g);
+    } catch {
+      warnings.push('could not parse YAML: pnpm-workspace.yaml');
+      fileStatus.push({ file: 'pnpm-workspace.yaml', status: 'error', reason: 'not valid YAML' });
+    }
+  }
+  const scriptNames = pkg?.scripts && typeof pkg.scripts === 'object' && !Array.isArray(pkg.scripts)
+    ? Object.keys(pkg.scripts as Record<string, unknown>).sort()
+    : [];
 
   const files = (await fg(['**/*.{js,ts,json,yml}'], { cwd: rootDir, onlyFiles: true, ignore: IGNORE, followSymbolicLinks: false })).sort();
   const moduleType = pkg?.type === 'module' ? 'module' : pkg?.type === 'commonjs' ? 'commonjs' : null;
@@ -341,7 +391,7 @@ export async function scanProject(rootDir: string): Promise<ScanReport> {
   }
   return {
     nodeVersions, hasTypescript: existsSync(path.join(rootDir, 'tsconfig.json')), frameworks, packageManager, files,
-    moduleType, ci, processManagers, nativeHints, generatedDirs, warnings, upgrade,
+    moduleType, scriptNames, workspaces: workspaceGlobs, lockfiles, ci, processManagers, nativeHints, generatedDirs, warnings, upgrade,
     fileStatus, enginesClass, typesNode, suggestions, notScanned: NOT_SCANNED,
   };
 }

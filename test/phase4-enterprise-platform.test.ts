@@ -178,7 +178,7 @@ describe('Phase 4: Enterprise Migration Intelligence, Governance & Self-Improvin
     writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'srv-p4', version: '1.0.0' }));
     writeFileSync(path.join(dir, 'index.js'), 'const util = require("util"); util.isArray([]);\n');
 
-    const handle = await startNexusServer({ port: 0 });
+    const handle = await startNexusServer({ port: 0, allowedRoots: [dir] });
     try {
       const authHdr = { 'Content-Type': 'application/json', Authorization: `Bearer ${handle.authToken}` };
       const rRisk = await fetch(`${handle.url}/api/risk`, {

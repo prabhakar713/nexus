@@ -40,10 +40,12 @@ export const BUILTIN_CANARY = /FAKE_(?:SECRET|TOKEN|ENV_VALUE)_DO_NOT_(?:LEAK|RE
 interface Pattern { code: EgressCode; re: RegExp; strictOnly: boolean }
 
 const PATTERNS: readonly Pattern[] = [
-  { code: 'PRIVATE_KEY', re: /-----BEGIN [A-Z ]*(?:PRIVATE KEY|CERTIFICATE)/, strictOnly: false },
+  { code: 'PRIVATE_KEY', re: /-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)/, strictOnly: false },
   { code: 'AWS_ACCESS_KEY', re: /\bAKIA[0-9A-Z]{16}\b/, strictOnly: false },
   { code: 'JWT', re: /eyJ[A-Za-z0-9_-]{10,}\.eyJ/, strictOnly: false },
   { code: 'BEARER_TOKEN', re: /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/, strictOnly: false },
+  { code: 'BEARER_TOKEN', re: /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|npm_[A-Za-z0-9]{8,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,})\b/, strictOnly: false },
+  { code: 'BEARER_TOKEN', re: /AccountKey=[^;\s"']+/i, strictOnly: false },
   { code: 'URL_CREDENTIALS', re: /:\/\/[^/\s:@]+:[^/\s@]+@/, strictOnly: false },
   { code: 'LONG_HEX_RUN', re: /[0-9a-fA-F]{32,}/, strictOnly: true },
   { code: 'LONG_BASE64_RUN', re: /[A-Za-z0-9+/]{40,}/, strictOnly: true },

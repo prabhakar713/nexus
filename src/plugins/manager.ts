@@ -13,6 +13,8 @@ import path from 'node:path';
 import semver from 'semver';
 import { z } from 'zod';
 import { NEXUS_VERSION } from '../core/version.js';
+import type { SdkPluginMetadata } from './sdk.js';
+import { evaluateEnterprisePluginPolicy, type EnterprisePluginPolicy, type PluginTrustState } from './trust.js';
 
 export const PluginCategorySchema = z.enum([
   'compat-rule',
@@ -105,13 +107,34 @@ export class PluginManager {
     return entry;
   }
 
-  enable(id: string): RegisteredPlugin {
+  enable(id: string, gate?: {
+    policy: EnterprisePluginPolicy;
+    trustState: PluginTrustState;
+    hasValidSignature: boolean;
+  }): RegisteredPlugin {
     if (this.allowlist && !this.allowlist.has(id)) {
       throw new Error(`Plugin "${id}" is blocked by enterprise pluginAllowlist policy.`);
     }
     const store = this.readStore();
     const found = store.plugins.find((p) => p.manifest.id === id);
     if (!found) throw new Error(`Plugin "${id}" is not registered.`);
+    if (gate) {
+      const meta: SdkPluginMetadata = {
+        id: found.manifest.id,
+        name: found.manifest.name,
+        version: found.manifest.version,
+        author: found.manifest.author,
+        description: found.manifest.description,
+        category: 'recipe',
+        sdkVersionRange: '^1.0.0',
+        nexusCoreVersionRange: found.manifest.supportedEngineRange,
+        permissions: [],
+        capabilities: found.manifest.capabilities,
+        dependencies: {},
+      };
+      const decision = evaluateEnterprisePluginPolicy(meta, gate.trustState, gate.policy, gate.hasValidSignature);
+      if (!decision.allowed) throw new Error(`Refused plugin "${id}": ${decision.reasons.join(' ')}`);
+    }
     found.enabled = true;
     this.writeStore(store);
     return found;

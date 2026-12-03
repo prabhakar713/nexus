@@ -60,14 +60,17 @@ export async function applyPlan(dir: string, planFile: string): Promise<RunRepor
 
   const changed = changedOf(results);
   let rolledBack = false;
+  let rollbackManifest: string | undefined;
   const errs: RunReport['errors'] = [];
   let done = changed;
   if (changed.length > 0) {
-    const failure = writeChanged(changed, {}, root);
-    if (failure) {
+    const outcome = writeChanged(changed, {}, root);
+    if (outcome && 'file' in outcome) {
       rolledBack = true;
       done = [];
-      errs.push({ file: failure.file, message: failure.message + (failure.restoreFailed.length ? `; COULD NOT RESTORE: ${failure.restoreFailed.length} file(s)` : '; every file written in this run was restored') });
+      errs.push({ file: outcome.file, message: outcome.message + (outcome.restoreFailed.length ? `; COULD NOT RESTORE: ${outcome.restoreFailed.length} file(s)` : '; every file written in this run was restored') });
+    } else if (outcome) {
+      rollbackManifest = outcome.manifestPath;
     }
   }
   const sites = results.flatMap((r) => r.sites);
@@ -79,6 +82,7 @@ export async function applyPlan(dir: string, planFile: string): Promise<RunRepor
     sites, confidenceCounts: countByConfidence(sites),
     files: results.map((r) => ({ file: r.rel, status: errs.some((e) => e.file === r.rel) ? 'error' as const : r.status, ...(r.reason ? { reason: r.reason } : {}) })),
     ...(rolledBack ? { rolledBack: true } : {}),
+    ...(rollbackManifest ? { rollbackManifest } : {}),
     ...(prior && prior.restored.length > 0 ? { recovered: prior.restored } : {}),
   };
 }

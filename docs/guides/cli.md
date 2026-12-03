@@ -9,7 +9,7 @@ Run from source (`npm run dev -- <command>`) or built output (`node dist/cli/ind
 - `plan --project <dir> --from <n> --to <m>` — Multi-hop LTS upgrade plan.
 - `preview <dir>` — Non-mutating diff preview with risk classification.
 - `run <dir> --recipe <id> [--write] [--include-config] [--type-aware]` — Execute recipes (dry-run by default).
-- `rollback --manifest <path>` — Restore files from write-journal backup.
+- `rollback --manifest <path> --project <dir>` — Restore files from that manifest. `--project` must be the directory stored in the manifest.
 
 ## Phase 10–12 Intelligence & Platform Commands
 - `coverage [--from 18] [--to 24] [--pm npm] [--json]` — Explore automated, manual, and unsupported migration scenarios.

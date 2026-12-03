@@ -7,6 +7,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { withExclusiveLock } from '../core/file-lock.js';
 import {
   assertAuthorized,
   DEFAULT_POLICY,
@@ -64,20 +65,32 @@ export interface EffortEstimate {
   assumptions: string[];
 }
 
+const SAFE_CAMPAIGN_ID = /^[a-zA-Z0-9._-]+$/;
+
+function assertSafeCampaignId(id: string): void {
+  if (!id || !SAFE_CAMPAIGN_ID.test(id) || id === '.' || id === '..' || id.includes('..')) {
+    throw new Error(`Invalid campaign ID "${id}": must match ^[a-zA-Z0-9._-]+$ without path traversal.`);
+  }
+}
+
 function storeDir(root: string): string {
   return path.join(path.resolve(root), '.nexus-control-plane', 'campaigns');
 }
 
 export function saveCampaign(root: string, campaign: MigrationCampaign): string {
+  assertSafeCampaignId(campaign.id);
   const dir = storeDir(root);
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${campaign.id}.json`);
   campaign.updatedAt = new Date().toISOString();
-  writeFileSync(file, JSON.stringify(campaign, null, 2) + '\n', 'utf8');
+  withExclusiveLock(`${file}.lock`, () => {
+    writeFileSync(file, JSON.stringify(campaign, null, 2) + '\n', 'utf8');
+  });
   return file;
 }
 
 export function loadCampaign(root: string, campaignId: string): MigrationCampaign {
+  assertSafeCampaignId(campaignId);
   const file = path.join(storeDir(root), `${campaignId}.json`);
   if (!existsSync(file)) throw new Error(`Campaign "${campaignId}" not found.`);
   return JSON.parse(readFileSync(file, 'utf8')) as MigrationCampaign;

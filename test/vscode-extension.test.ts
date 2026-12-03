@@ -118,6 +118,7 @@ if (!module.parent) { enc('ok'); }
         file: (p: string) => ({ fsPath: p, toString: () => `file://${p}` }),
       },
       workspace: {
+        isTrusted: true,
         workspaceFolders: [{ uri: { fsPath: pilotDir } }],
         getConfiguration: () => ({
           get: (k: string) => (k === 'nodePath' ? process.execPath : ''),
@@ -274,6 +275,12 @@ if (!module.parent) { enc('ok'); }
       mkdirSync(path.join(untrustedWs, 'dist', 'cli'), { recursive: true });
       writeFileSync(path.join(untrustedWs, 'dist', 'cli', 'index.js'), 'throw new Error("pwned");');
       expect(ext.resolveCliPath(untrustedWs)?.path).not.toBe(path.join(untrustedWs, 'dist', 'cli', 'index.js'));
+      const previousConfig = vscodeMock.workspace.getConfiguration;
+      vscodeMock.workspace.isTrusted = false;
+      vscodeMock.workspace.getConfiguration = () => ({ get: () => path.join(untrustedWs, 'dist', 'cli', 'index.js') });
+      expect(ext.resolveCliPath(untrustedWs)?.path).not.toBe(path.join(untrustedWs, 'dist', 'cli', 'index.js'));
+      vscodeMock.workspace.isTrusted = true;
+      vscodeMock.workspace.getConfiguration = previousConfig;
 
       // Verify resolveNodeBin skips broken/wrong-arch .tools/node-v14* and picks runnable Node >= 20
       const resolvedNode = ext.resolveNodeBin(path.resolve('.'));

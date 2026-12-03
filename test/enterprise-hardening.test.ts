@@ -39,17 +39,17 @@ describe('Prompt 6 Enterprise Hardening: Rollback, Risk, Quality Gates & Deploym
       writeFileSync(path.join(projectDir, 'src', 'b.js'), 'const b = 999; // manual edit\n');
 
       // Selective rollback of src/a.js succeeds
-      const sel = executeRollback(manifestPath, { files: ['src/a.js'] });
+      const sel = executeRollback(manifestPath, { files: ['src/a.js'], projectDir });
       expect(sel.restored).toEqual(['src/a.js']);
       expect(readFileSync(path.join(projectDir, 'src', 'a.js'), 'utf8')).toBe('const a = 1;\n');
 
       // Full rollback skips developer-modified src/b.js without --force
-      const full = executeRollback(manifestPath);
+      const full = executeRollback(manifestPath, { projectDir });
       expect(full.skippedDeveloperModified).toEqual(['src/b.js']);
       expect(readFileSync(path.join(projectDir, 'src', 'b.js'), 'utf8')).toContain('999');
 
       // --force overwrites src/b.js when explicitly requested
-      const forced = executeRollback(manifestPath, { files: ['src/b.js'], force: true });
+      const forced = executeRollback(manifestPath, { files: ['src/b.js'], force: true, projectDir });
       expect(forced.restored).toEqual(['src/b.js']);
       expect(readFileSync(path.join(projectDir, 'src', 'b.js'), 'utf8')).toBe('const b = 1;\n');
     } finally {
@@ -75,7 +75,7 @@ describe('Prompt 6 Enterprise Hardening: Rollback, Risk, Quality Gates & Deploym
         ],
         outDir,
       );
-      const res = executeRollback(manifestPath);
+      const res = executeRollback(manifestPath, { projectDir });
       expect(res.restored).toEqual([]);
       expect(res.errors).toHaveLength(2);
     } finally {
@@ -105,7 +105,7 @@ describe('Prompt 6 Enterprise Hardening: Rollback, Risk, Quality Gates & Deploym
         outDir,
       );
       rmSync(target);
-      const res = executeRollback(manifestPath);
+      const res = executeRollback(manifestPath, { projectDir });
       expect(res.restored).toEqual(['src/deleted.js']);
       expect(readFileSync(target, 'utf8')).toBe('before-content');
       expect(res.errors.some((e) => e.file === 'escape-dir/pwn.js')).toBe(true);

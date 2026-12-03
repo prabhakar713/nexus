@@ -29,7 +29,7 @@
 
 - **Control-Plane RBAC & HMAC Tokens (`src/control-plane/governance.ts`, `src/api/server.ts`):**
   - `issueAuthToken()` / `verifyAuthToken()` use HMAC-SHA256 (`timingSafeEqual`, secret `>= 16` chars) and `assertTokenAuthorized()` checks `ACTION_ROLES`.
-  - `/api/portfolio/*` enforces `x-nexus-org` header matching (`assertTenantAccess()`).
+  - When auth is configured, `/api/portfolio/*` and `/api/intelligence/watchlist` require an `orgId` claim on the HMAC token and reject a different `x-nexus-org` header with `403`. There is no `assertTenantAccess()` function. `jti` is checked against the server revocation list. A state directory stores it in `revoked-jti.json`. With no state directory the list lasts for the process only.
   - **Important Caveat:** If `authSecret` is unset on `startNexusServer()`, `authorizeIfConfigured()` bypasses auth (suitable only for local `127.0.0.1` use).
 - **AI Prompt-Injection & Security-File Gates (`src/ai/safety.ts`, `src/ai/fix-generator.ts`):**
   - `sanitizeUntrustedInput()` redacts secrets and neutralizes 5 prompt-injection patterns (`[UNTRUSTED_DIRECTIVE_NEUTRALIZED]`).

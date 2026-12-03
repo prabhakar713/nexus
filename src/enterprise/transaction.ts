@@ -253,7 +253,7 @@ export function abortAndRollbackTransaction(
 ): { rollback: RollbackResult | null } {
   let rollback: RollbackResult | null = null;
   if (manifestPath && existsSync(manifestPath)) {
-    rollback = executeRollback(manifestPath);
+    rollback = executeRollback(manifestPath, { projectDir: tx.projectDir });
   }
   addCheckpoint(tx, 'rolled-back', reason);
   appendHistory(tx.projectDir, {

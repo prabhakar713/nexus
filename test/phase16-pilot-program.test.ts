@@ -99,7 +99,7 @@ describe('Phase 16: Real-World Pilot Program End-to-End Execution & Recovery', (
 
       // Rollback restores byte-for-byte original contents
       if (rbBundle) {
-        const rb = executeRollback(rbBundle.manifestPath);
+        const rb = executeRollback(rbBundle.manifestPath, { projectDir: workDir });
         expect(rb.restored.length).toBe(changes.length);
         for (const [rel, orig] of beforeMap) {
           expect(readFileSync(path.join(workDir, rel)).equals(orig)).toBe(true);
@@ -121,7 +121,7 @@ describe('Phase 16: Real-World Pilot Program End-to-End Execution & Recovery', (
 
     const det = await detectInDir(workDir);
     const secret = 'pilot-cross-interface-secret-123';
-    const handle = await startNexusServer({ port: 0, authSecret: secret });
+    const handle = await startNexusServer({ port: 0, authSecret: secret, allowedRoots: [workDir] });
     try {
       const token = issueAuthToken('pilot-dev@nexus.local', 'platform-admin', secret, 120);
       const httpDetect = await fetch(`${handle.url}/api/detect`, {

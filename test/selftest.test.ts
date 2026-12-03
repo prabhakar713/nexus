@@ -51,7 +51,7 @@ describe('F6-A01 the list of checks (T46)', () => {
     expect(doc.checks.map((c) => c.name)).toEqual(EXPECTED_NAMES);
   });
 
-  it('the real run in this repository checkout is PASS or PASS_WITH_WARNINGS and exits 0 (ST-03 is not applicable outside a bundle)', async () => {
+  it.skipIf(Number(process.versions.node.split('.')[0]) < 24)('the real run in this repository checkout is PASS or PASS_WITH_WARNINGS and exits 0 (ST-03 is not applicable outside a bundle)', async () => {
     const r = await runSelftestCommand({ now: '2026-11-28T09:15:00Z' }, { git: gitOk });
     const doc = r.stdout as SelftestDocument;
     expect(doc.checks).toHaveLength(24);

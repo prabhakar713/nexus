@@ -76,7 +76,7 @@ describe('Architecture Upgrades (P1–P3): Fingerprints, Detect Cache, Remote Wo
     writeFileSync(path.join(appDir, 'index.js'), 'const util = require("util"); util.isArray([]);\n');
 
     const secret = 'arch-upgrade-worker-secret-123';
-    const handle = await startNexusServer({ port: 0, authSecret: secret, stateDir });
+    const handle = await startNexusServer({ port: 0, authSecret: secret, stateDir, allowedRoots: [appDir] });
     try {
       const token = issueAuthToken('worker@bank.local', 'platform-admin', secret, 120);
       const enqRes = await fetch(`${handle.url}/api/jobs/enqueue`, {

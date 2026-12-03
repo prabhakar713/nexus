@@ -847,6 +847,7 @@ export class Upgrade {
     if (again.totalEdits > 0) {
       throw new UpgradeRefusal('NX-E900', `NEXUS ran the recipes again and still found ${plural(again.totalEdits, 'edit')} to make.`, undefined, { exitCode: 2, stage: 'apply' });
     }
+    if (rep.rollbackManifest) hs.rollbackManifest = rep.rollbackManifest;
     this.markHop(h, 'applied', 'apply');
     this.setGate('changes', 'green', `${plural(rep.totalEdits, 'edit')} written and checked.`);
     this.addStage('apply', 'OK', `${plural(rep.totalEdits, 'edit')} written and checked. ${sha ? `Commit ${sha.slice(0, 7)}.` : 'Not committed (no --commit).'}`, { hop: h.index, started: a0, calls: [`nexus apply . --plan ${this.nat(`03-recipes/hop-${h.index}.plan.json`)}`] });

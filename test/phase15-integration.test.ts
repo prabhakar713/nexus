@@ -150,7 +150,7 @@ describe('Phase 15: Complete Platform Integration & End-to-End Validation', () =
       const healthBody = (await healthRaw.json()) as { apiVersion: string };
       expect(healthBody.apiVersion).toBe('1.0');
 
-      const token = issueAuthToken('lead@bank.local', 'auditor', secret, 120);
+      const token = issueAuthToken('lead@bank.local', 'auditor', secret, 120, { orgId: 'org-p15' });
       const extClient = new NexusExtensionApiClient({ serverUrl: handle.url, token, orgId: 'org-p15' });
       const extHealth = await extClient.checkHealth();
       expect(extHealth.ok).toBe(true);

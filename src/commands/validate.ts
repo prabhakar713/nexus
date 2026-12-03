@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { isInside } from '../core/inside.js';
+import { isInsideReal } from '../core/inside.js';
 import { redactSecrets } from '../core/egress.js';
 import { resolveSpawn } from '../core/spawn.js';
 import { parseNpmrc } from './doctor-v2.js';
@@ -40,12 +40,26 @@ const WARNING = 'Running a service\'s scripts runs its code. Do this only in a s
 
 const SCRIPT_ENV_KEYS = ['HOME', 'USER', 'USERPROFILE', 'TEMP', 'TMP', 'TMPDIR', 'SystemRoot', 'ComSpec', 'PATHEXT', 'LANG', 'LC_ALL', 'npm_config_cache', 'NPM_CONFIG_CACHE'];
 
-/** Environment for a service lint/test/build. The parent process's tokens are not copied (SEC-004). */
+let scriptHomeDir: string | null = null;
+
+/** An empty directory this process owns. Service scripts do not receive the operator's home. */
+function isolatedScriptHome(): string {
+  if (scriptHomeDir === null) scriptHomeDir = mkdtempSync(path.join(tmpdir(), 'nexus-script-home-'));
+  return scriptHomeDir;
+}
+
+/** Environment for a service lint/test/build. The parent process's tokens are not copied (SEC-004). HOME and USERPROFILE point at an empty directory, so a script cannot read the operator's .npmrc or cloud credentials. */
 export function scriptEnv(nodeBin: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const homes = ['HOME', 'USERPROFILE'].map((k) => base[k]).filter((v): v is string => typeof v === 'string' && v.length > 0);
   const env: NodeJS.ProcessEnv = {};
   for (const k of SCRIPT_ENV_KEYS) {
+    if (k === 'HOME' || k === 'USERPROFILE') continue;
+    if ((k === 'npm_config_cache' || k === 'NPM_CONFIG_CACHE') && typeof base[k] === 'string' && homes.some((h) => isInsideReal(h, base[k]!))) continue;
     if (base[k] !== undefined) env[k] = base[k];
   }
+  const home = isolatedScriptHome();
+  env.HOME = home;
+  env.USERPROFILE = home;
   env.PATH = path.dirname(nodeBin) + path.delimiter + (base.PATH ?? '');
   return env;
 }
@@ -119,7 +133,7 @@ export function validateProject(dir: string, opts: {
   const base: Omit<ValidateReport, 'stages'> = {
     dir: root, node: opts.node, provider: opts.provider, execute: opts.execute, warning: WARNING,
   };
-  if (opts.out && isInside(root, opts.out)) throw new Error('Refusing to write evidence inside the project. Choose a directory outside the source tree.');
+  if (opts.out && isInsideReal(root, opts.out)) throw new Error('Refusing to write evidence inside the project. Choose a directory outside the source tree.');
   if (!opts.execute) return { ...base, stages: notRun('execute not requested') };
   if (opts.provider === 'none') return { ...base, stages: notRun('no runtime provider available') };
   assertProjectNpmrc(root);
@@ -134,7 +148,7 @@ export function validateProject(dir: string, opts: {
   if (opts.provider === 'docker' || opts.isolate) {
     // Copy first. docker run mounts that copy, never the real repository read-write.
     const copyRoot = opts.tempRoot ? path.resolve(opts.tempRoot) : tmpdir();
-    if (opts.isolate && isInside(root, copyRoot)) throw new Error('Refusing to place the test copy inside the project. Choose a directory outside the source tree.');
+    if (opts.isolate && isInsideReal(root, copyRoot)) throw new Error('Refusing to place the test copy inside the project. Choose a directory outside the source tree.');
     mkdirSync(copyRoot, { recursive: true });
     cleanup = mkdtempSync(path.join(copyRoot, 'nexus-validate-copy-'));
     cpSync(root, cleanup, { recursive: true, ...(opts.isolate ? { filter: (src: string) => !ISOLATE_SKIP.has(path.basename(src)) } : {}) });
@@ -167,7 +181,7 @@ export function validateProject(dir: string, opts: {
       if (opts.provider === 'docker') {
         bin = 'docker';
         const inner = stage === 'install' ? [pm, ...installArgs] : [pm, 'run', stage];
-        args = ['run', '--rm', '-v', `${work}:/app`, '-w', '/app', `node:${opts.node}`, ...inner];
+        args = ['run', '--rm', '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '-v', `${work}:/app`, '-w', '/app', `node:${opts.node}`, ...inner];
         if (!opts.exec) {
           const probe = spawnSync('docker', ['version'], { encoding: 'utf8' });
           if (probe.status !== 0) {

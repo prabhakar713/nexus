@@ -86,7 +86,7 @@ describe('NEXUS Control-Plane Web Dashboard & Metrics Summary', () => {
       expect(summaryJson.queue.queued).toBe(1);
       expect(summaryJson.workers.healthyWorkers).toBe(1);
 
-      const openapiRes = await fetch(`${handle.url}/openapi.json`);
+      const openapiRes = await fetch(`${handle.url}/openapi.json`, { headers: { Authorization: `Bearer ${token}` } });
       const openapiJson = (await openapiRes.json()) as { paths: Record<string, unknown> };
       expect(openapiJson.paths['/api/metrics/summary']).toBeDefined();
     } finally {

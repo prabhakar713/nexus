@@ -11,8 +11,22 @@ import { runExtraDetectors } from './extra.js';
 import { analyseConfigText, CONFIG_GLOB, CONFIG_IGNORE } from './config-rules.js';
 import { runT38Detectors } from './t38-checks.js';
 import { analyseT38Config, T38_CONFIG_GLOB } from './t38-config-rules.js';
+import { annotateFindings, type ValidationStatus } from './validate.js';
+import { TARGET_MAJOR } from '../core/target.js';
 
-export interface Finding { file: string; line: number; ruleId: string; severity: Severity; message: string; confidence: Confidence }
+export interface Finding {
+  file: string;
+  line: number;
+  /** 1-based column when the hit came from a parsed node. Absent for text rules. */
+  column?: number;
+  ruleId: string;
+  severity: Severity;
+  message: string;
+  confidence: Confidence;
+  /** Set by detectInDir. Absent on analyseSourceFile results. */
+  validation?: ValidationStatus;
+  sinceMajor?: number | null;
+}
 /** A place the analysis could not decide. It is never a claim that something is wrong; it stops a scan from saying CLEAN. */
 export interface UnprovenSite { file: string; line: number; reason: UnprovenReason }
 export interface DetectCache {
@@ -44,6 +58,10 @@ export interface DetectReport {
   files: FileStatus[];
   /** Optional AST-scoped fingerprints keyed by `${ruleId}::${file}:${line}` when requested. */
   fingerprints?: Record<string, string>;
+  /** Exact file+line+rule+message hits removed after the first. */
+  duplicatesCollapsed: number;
+  /** File counts for this call. Wall time is not recorded here: detect modules must not read a clock. */
+  stats: { filesDiscovered: number; parseFailures: number };
 }
 
 export interface SourceAnalysis { findings: Finding[]; unproven: UnprovenSite[] }
@@ -137,8 +155,11 @@ export function fingerprintSourceFindings(sf: SourceFile, file: string, findings
 export function analyseSourceFile(sf: SourceFile, file: string): SourceAnalysis {
   const findings: Finding[] = [];
   const unproven: UnprovenSite[] = [];
-  const push = (n: Node, rule: { id: string; severity: Severity; message: string; confidence: Confidence }, binding: Confidence) =>
-    findings.push({ file, line: n.getStartLineNumber(), ruleId: rule.id, severity: rule.severity, message: rule.message, confidence: weaker(binding, rule.confidence) });
+  const push = (n: Node, rule: { id: string; severity: Severity; message: string; confidence: Confidence }, binding: Confidence) => {
+    const start = n.getStart();
+    const column = n.getSourceFile().getLineAndColumnAtPos(start).column;
+    findings.push({ file, line: n.getStartLineNumber(), column, ruleId: rule.id, severity: rule.severity, message: rule.message, confidence: weaker(binding, rule.confidence) });
+  };
   const noteUnproven = (n: Node, reason: UnprovenReason) => unproven.push({ file, line: n.getStartLineNumber(), reason });
   const pushMember = (n: Node, e: Entry, binding: Confidence) => {
     const refined = refineMember(e.rule, n);
@@ -222,9 +243,11 @@ const newProject = newAnalysisProject;
 
 export async function detectInDir(
   dir: string,
-  opts: { cache?: DetectCache; includeFingerprints?: boolean; batchRunner?: AstBatchRunner } = {},
+  opts: { cache?: DetectCache; includeFingerprints?: boolean; batchRunner?: AstBatchRunner; sourceMajor?: number | null; targetMajor?: number } = {},
 ): Promise<DetectReport> {
   const root = path.resolve(dir);
+  const targetMajor = opts.targetMajor ?? TARGET_MAJOR;
+  const sourceMajor = opts.sourceMajor ?? null;
   const files = await listSourceFiles(root);
   const unreadGenerated = await listUnreadGenerated(root);
   const configFiles = (await listMatching(root, [...CONFIG_GLOB, ...T38_CONFIG_GLOB], CONFIG_IGNORE)).filter((f) => !files.includes(f) || /ecosystem\.config\./.test(f));
@@ -324,6 +347,10 @@ export async function detectInDir(
     }
   }
   findings.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) || a.line - b.line || a.ruleId.localeCompare(b.ruleId));
+  const annotated = annotateFindings(findings, { sourceMajor, targetMajor });
+  const duplicatesCollapsed = annotated.duplicatesCollapsed;
+  findings.length = 0;
+  findings.push(...annotated.findings);
   const countsBySeverity = Object.fromEntries(SEVERITY_ORDER.map((s) => [s, findings.filter((f) => f.severity === s).length])) as Record<Severity, number>;
   const totalFiles = files.length + configFiles.length + unreadGenerated.length;
   const coverage = buildCoverage(
@@ -346,6 +373,11 @@ export async function detectInDir(
     verdict,
     complete,
     files: statuses,
+    duplicatesCollapsed,
+    stats: {
+      filesDiscovered: files.length,
+      parseFailures: errors.length,
+    },
     ...(opts.includeFingerprints ? { fingerprints: fpRecord } : {}),
   };
 }

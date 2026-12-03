@@ -35,6 +35,7 @@ describe('Phase 16: Platform 90%+ Completion (Distributed Control-Plane, Risk, A
 
     const handle = await startNexusServer({
       port: 0,
+      allowedRoots: [appDir],
       aiProvider: {
         kind: 'enterprise-hosted',
         model: 'corp-node-advisor',
@@ -103,10 +104,12 @@ describe('Phase 16: Platform 90%+ Completion (Distributed Control-Plane, Risk, A
       confidence: 1,
     });
 
-    const handle = await startNexusServer({ port: 0, authSecret: secret, stateDir, portfolioCatalog: catalog });
+    const jobRepo = makeTmp();
+    const campRepo = makeTmp();
+    const handle = await startNexusServer({ port: 0, authSecret: secret, stateDir, portfolioCatalog: catalog, allowedRoots: [jobRepo, campRepo] });
     try {
-      const adminTok = issueAuthToken('admin@bank.local', 'platform-admin', secret, 120);
-      const auditorTok = issueAuthToken('auditor@bank.local', 'auditor', secret, 120);
+      const adminTok = issueAuthToken('admin@bank.local', 'platform-admin', secret, 120, { orgId: 'org-16' });
+      const auditorTok = issueAuthToken('auditor@bank.local', 'auditor', secret, 120, { orgId: 'org-16' });
 
       // 1. Portfolio Progress API + Tenant isolation
       const badOrg = await fetch(`${handle.url}/api/portfolio/progress`, {
@@ -137,7 +140,7 @@ describe('Phase 16: Platform 90%+ Completion (Distributed Control-Plane, Risk, A
       const enq = await fetch(`${handle.url}/api/jobs/enqueue`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
-        body: JSON.stringify({ id: 'http-j1', dedupeKey: 'dk-http-1', campaignId: 'c-http', serviceId: 'svc-1', repoPath: '/tmp/svc-1' }),
+        body: JSON.stringify({ id: 'http-j1', dedupeKey: 'dk-http-1', campaignId: 'c-http', serviceId: 'svc-1', repoPath: jobRepo }),
       });
       expect(enq.status).toBe(201);
 
@@ -193,7 +196,7 @@ describe('Phase 16: Platform 90%+ Completion (Distributed Control-Plane, Risk, A
           name: 'Wave 16',
           fromMajor: 18,
           toMajor: 24,
-          repos: [{ id: 'app-1', name: 'payments-api', path: '/tmp/app-1', fromMajor: 18, toMajor: 24, criticality: 'critical' }],
+          repos: [{ id: 'app-1', name: 'payments-api', path: campRepo, fromMajor: 18, toMajor: 24, criticality: 'critical' }],
         }),
       });
       expect(createCamp.status).toBe(201);

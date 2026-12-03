@@ -115,7 +115,7 @@ export async function executeValidatedFixWorkflow(
   if (/\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(proposal.file)) {
     const check = validateTransformation(proposal.file, beforeBuf.toString('utf8'), proposal.proposedCode);
     if (!check.valid) {
-      executeRollback(manifestPath, { force: true });
+      executeRollback(manifestPath, { force: true, projectDir: absDir });
       return {
         schema: 1,
         proposalId: proposal.id,
@@ -143,7 +143,7 @@ export async function executeValidatedFixWorkflow(
   const passed = pipelineReport.overallPassed && customCheck.resolved && customCheck.newIssues === 0;
 
   if (!passed) {
-    executeRollback(manifestPath, { force: true });
+    executeRollback(manifestPath, { force: true, projectDir: absDir });
     return {
       schema: 1,
       proposalId: proposal.id,

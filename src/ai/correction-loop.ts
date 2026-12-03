@@ -11,6 +11,8 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { isClean, isGitRepo } from '../core/git.js';
+import { isInsideReal } from '../core/inside.js';
 import { writeAtomic } from '../core/safe-write.js';
 import { buildMigrationExecutionPlan } from '../intelligence/migration-planner.js';
 import { orchestrateMigration } from '../core/orchestrator.js';
@@ -57,7 +59,8 @@ export async function runSelfCorrectionLoop(
   const provider = opts.provider ?? createAiProvider({ kind: 'none' });
 
   const plan = await buildMigrationExecutionPlan(absDir, { fromMajor, toMajor });
-  await orchestrateMigration(absDir, plan.requiredRecipes, { write: true, force: true });
+  const write = isGitRepo(absDir) && isClean(absDir);
+  await orchestrateMigration(absDir, plan.requiredRecipes, { write, force: false });
 
   const attempts: CorrectionAttempt[] = [];
   const escalationReasons: string[] = [];
@@ -113,19 +116,24 @@ export async function runSelfCorrectionLoop(
     const isCodeFile = Boolean(candidateFile);
     if (analysis.category === 'parsing-failure' || analysis.category === 'runtime-regression') {
       if (candidateFile && isCodeFile) {
+        const targetAbs = path.resolve(absDir, candidateFile);
+        if (!isInsideReal(absDir, targetAbs)) {
+          escalationReasons.push(`Refused path outside project root: ${candidateFile}`);
+          continue;
+        }
         const fix = await generateIntelligentFix(
           absDir,
           { file: candidateFile, topic: rawErr, fromMajor, toMajor },
           provider,
         );
-        if (fix.validated && fix.candidateText && (!fix.requiresApproval || opts.approveAiFixes)) {
-          writeAtomic(path.join(absDir, candidateFile), Buffer.from(fix.candidateText, 'utf8'));
+        if (fix.validated && fix.candidateText && !fix.securitySensitive && (!fix.requiresApproval || opts.approveAiFixes)) {
+          writeAtomic(targetAbs, Buffer.from(fix.candidateText, 'utf8'));
           actionTaken = `Applied validated fix (${fix.kind}) to ${candidateFile}`;
         }
       }
     } else if (candidateFile && isCodeFile) {
-      const fullPath = path.join(absDir, candidateFile);
-      if (existsSync(fullPath)) {
+      const fullPath = path.resolve(absDir, candidateFile);
+      if (isInsideReal(absDir, fullPath) && existsSync(fullPath)) {
         const fileText = readFileSync(fullPath, 'utf8');
         const repair = attemptSafeRepair(candidateFile, fileText, 'duplicate-semicolon');
         if (repair.repaired && repair.text) {

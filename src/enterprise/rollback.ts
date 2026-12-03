@@ -7,9 +7,10 @@
  * overwriting post-migration developer edits.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { git } from '../core/git.js';
 import { isInsideReal } from '../core/inside.js';
 import { writeAtomic, writeOutputAtomic } from '../core/safe-write.js';
 
@@ -42,12 +43,21 @@ function sha256(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
+const SAFE_MIGRATION_ID = /^[a-zA-Z0-9._-]+$/;
+
+function assertSafeMigrationId(id: string): void {
+  if (!id || !SAFE_MIGRATION_ID.test(id) || id === '.' || id === '..' || id.includes('..')) {
+    throw new Error(`Invalid migrationId "${id}": must match ^[a-zA-Z0-9._-]+$ without path traversal.`);
+  }
+}
+
 export function createRollbackManifest(
   migrationId: string,
   projectDir: string,
   changes: Array<{ rel: string; before: Buffer; after: Buffer }>,
   outDir: string,
 ): { manifestPath: string; manifest: RollbackManifest } {
+  assertSafeMigrationId(migrationId);
   const absProject = path.resolve(projectDir);
   const absOut = path.resolve(outDir);
   const snapDir = path.join(absOut, 'snapshots', migrationId);
@@ -81,12 +91,45 @@ export function createRollbackManifest(
   return { manifestPath, manifest };
 }
 
+/**
+ * Where a completed write stores its manifest. A git repo uses its git directory,
+ * so `git status` stays limited to the edited source files. A folder that is not a
+ * repository gets a sibling directory, so the project tree itself is unchanged
+ * apart from the edited files.
+ */
+export function rollbackStoreDir(projectDir: string): string {
+  const root = path.resolve(projectDir);
+  try {
+    const raw = git(root, ['rev-parse', '--git-dir']).trim();
+    if (raw) return path.join(path.resolve(root, raw), 'nexus-rollback');
+  } catch { /* not a git repository */ }
+  const parent = path.dirname(root);
+  const tag = createHash('sha256').update(root).digest('hex').slice(0, 12);
+  const outside = parent === root ? path.join(root, '..', `.nexus-rollback-${tag}`) : path.join(parent, `.nexus-rollback-${tag}`);
+  return path.resolve(outside);
+}
+
+/** Persist the bytes from one successful write. The id is safe for the manifest path. */
+export function saveWriteRollback(
+  projectDir: string,
+  changes: Array<{ rel: string; before: Buffer; after: Buffer }>,
+): string {
+  const id = `run-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
+  return createRollbackManifest(id, projectDir, changes, rollbackStoreDir(projectDir)).manifestPath;
+}
+
 export function executeRollback(
   manifestPath: string,
-  opts: { files?: string[]; dryRun?: boolean; force?: boolean } = {},
+  opts: { files?: string[]; dryRun?: boolean; force?: boolean; projectDir: string },
 ): RollbackResult {
   const absManifest = path.resolve(manifestPath);
   const manifest = JSON.parse(readFileSync(absManifest, 'utf8')) as RollbackManifest;
+  assertSafeMigrationId(manifest.migrationId);
+  const wanted = path.resolve(opts.projectDir);
+  const claimed = path.resolve(manifest.projectDir);
+  if (wanted !== claimed) {
+    throw new Error('Refusing rollback: manifest projectDir does not match the project directory.');
+  }
   const manifestDir = path.dirname(absManifest);
   const snapDir = path.join(manifestDir, 'snapshots', manifest.migrationId);
   const filterSet = opts.files && opts.files.length > 0 ? new Set(opts.files.map((f) => f.replace(/\\/g, '/'))) : null;

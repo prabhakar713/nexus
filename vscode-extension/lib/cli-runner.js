@@ -19,18 +19,24 @@ function findOnPath(names) {
   return null;
 }
 
+function workspaceTrusted() {
+  return vscode.workspace.isTrusted !== false;
+}
+
 function resolveCliPath(_rootDir) {
-  const cfg = vscode.workspace.getConfiguration('nexus').get('cliPath');
-  if (cfg && existsSync(cfg)) return { kind: 'js', path: cfg };
+  if (workspaceTrusted()) {
+    const cfg = vscode.workspace.getConfiguration('nexus').get('cliPath');
+    if (cfg && existsSync(cfg)) return { kind: 'js', path: cfg };
+  }
 
   if (process.env.NEXUS_CLI_PATH && existsSync(process.env.NEXUS_CLI_PATH)) {
     return { kind: 'js', path: process.env.NEXUS_CLI_PATH };
   }
 
   const bundledCandidates = [
+    path.resolve(EXT_DIR, '..', 'dist', 'cli', 'index.js'),
     path.resolve(EXT_DIR, 'bundled', 'dist', 'cli', 'index.js'),
     path.resolve(EXT_DIR, 'dist', 'cli', 'index.js'),
-    path.resolve(EXT_DIR, '..', 'dist', 'cli', 'index.js'),
   ];
   for (const c of bundledCandidates) {
     if (existsSync(c)) return { kind: 'js', path: c };
@@ -63,8 +69,10 @@ function parseNodeDirVersion(name) {
 }
 
 function resolveNodeBin(rootDir) {
-  const cfg = vscode.workspace.getConfiguration('nexus').get('nodePath');
-  if (cfg && cfg !== 'node' && existsSync(cfg)) return cfg;
+  if (workspaceTrusted()) {
+    const cfg = vscode.workspace.getConfiguration('nexus').get('nodePath');
+    if (cfg && cfg !== 'node' && existsSync(cfg)) return cfg;
+  }
   if (process.env.NEXUS_NODE_PATH && existsSync(process.env.NEXUS_NODE_PATH)) return process.env.NEXUS_NODE_PATH;
 
   const candidates = [];
@@ -73,12 +81,14 @@ function resolveNodeBin(rootDir) {
   if (onPath) candidates.push(onPath);
 
   const safeRoot = rootDir || EXT_DIR;
-  const toolRoots = [
-    path.resolve(safeRoot, '..', '..', '.tools'),
-    path.resolve(safeRoot, '..', '.tools'),
-    path.resolve(safeRoot, '.tools'),
-    path.resolve(EXT_DIR, '..', '..', '.tools'),
-  ];
+  const toolRoots = workspaceTrusted()
+    ? [
+        path.resolve(safeRoot, '..', '..', '.tools'),
+        path.resolve(safeRoot, '..', '.tools'),
+        path.resolve(safeRoot, '.tools'),
+        path.resolve(EXT_DIR, '..', '..', '.tools'),
+      ]
+    : [path.resolve(EXT_DIR, '..', '..', '.tools')];
   for (const toolsDir of toolRoots) {
     if (!existsSync(toolsDir)) continue;
     try {

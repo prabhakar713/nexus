@@ -5,6 +5,7 @@ import path from 'node:path';
 import { loadRuntimeConfig } from '../src/enterprise/runtime-config.js';
 import { createNexusBackup, verifyNexusBackup, restoreNexusBackup } from '../src/enterprise/backup.js';
 import { startNexusServer } from '../src/api/server.js';
+import { issueAuthToken } from '../src/control-plane/governance.js';
 import { DurableJobQueue } from '../src/control-plane/job-queue.js';
 import { WorkerPool } from '../src/control-plane/worker-pool.js';
 
@@ -60,7 +61,10 @@ describe('Phase 8: Deployment, Operational Health, Config Validation & Disaster 
       expect(ready.status).toBe(200);
       expect(((await ready.json()) as { status: string }).status).toBe('ready');
 
-      const metrics = await fetch(`${handle.url}/metrics`);
+      const denied = await fetch(`${handle.url}/metrics`);
+      expect(denied.status).toBe(401);
+      const token = issueAuthToken('ops@bank.local', 'auditor', secret, 120);
+      const metrics = await fetch(`${handle.url}/metrics`, { headers: { Authorization: `Bearer ${token}` } });
       expect(metrics.status).toBe(200);
       const prom = await metrics.text();
       expect(prom).toContain('nexus_http_requests_total');

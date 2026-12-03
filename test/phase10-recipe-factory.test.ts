@@ -254,7 +254,7 @@ describe('Phase 10: Universal Recipe Factory, Version Intelligence & Continuous 
       const monJson = (await monRes.json()) as { affectedRecipes: string[] };
       expect(monJson.affectedRecipes).toContain('nexus.util-is-array');
 
-      const openapiRes = await fetch(`${handle.url}/openapi.json`);
+      const openapiRes = await fetch(`${handle.url}/openapi.json`, { headers: { Authorization: `Bearer ${token}` } });
       const openapiJson = (await openapiRes.json()) as { paths: Record<string, unknown> };
       expect(Object.keys(openapiJson.paths)).toEqual(
         expect.arrayContaining(['/api/coverage', '/api/monitor/check', '/api/campaigns', '/api/workers']),
