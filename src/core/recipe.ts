@@ -76,7 +76,7 @@ export const NO_CONTEXT: RecipeContext = {};
  * (changes, must-not-change, idempotency). `analyse` is a pure function of the parsed source text: it never mutates
  * the file and never touches the file system or network (enforced by test/sandbox.test.ts).
  */
-export interface Recipe {
+export interface Recipe<Acc = unknown> {
   id: string;
   description: string;
   /** Node.js major in which the old API was deprecated or removed, for the knowledge base link. */
@@ -111,6 +111,10 @@ export interface Recipe {
   postconditions?: RecipePostcondition;
   /** Semantic classification tier of this recipe. */
   fixTier?: SemanticFixTier;
+  /** Optional two-phase ScanningRecipe hooks (adapted from OpenRewrite ScanningRecipe). */
+  createAccumulator?: () => Acc;
+  scan?: (sf: SourceFile, ctx: RecipeContext, acc: Acc) => void;
+  finish?: (acc: Acc, ctx: RecipeContext) => Record<string, unknown> | void;
   /** Every place the recipe looked at, with a confidence. Only SAFE sites carry edits. Offsets refer to the text of `sf`. `ctx` is optional project data; without it the recipe must stay conservative. */
   analyse(sf: SourceFile, ctx?: RecipeContext): Site[];
   /** Mutates the source file in place with the SAFE sites only and returns the number of rewrites (cleanups are not counted). */

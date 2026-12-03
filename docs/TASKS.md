@@ -301,3 +301,33 @@ Export a reverse patch and revert the last NEXUS commit cleanly, even after late
   - Works even after later unrelated commits when there are no conflicts; exits `1` when the reverse patch conflicts with current `HEAD` (leaving the tree untouched).
   - Exits `2` for missing dir (`NX-E101`), non-git dir, no NEXUS commit found, dirty tree on `--write`, missing git identity, or unsafe `--patch-out`.
 - Tests: `test/undo.test.ts`.
+
+## T55 DONE 2026-12-03: Phase 1A — Vendored/bundled file guard & bounded worker recovery
+Port `is-vendored-or-bundled` heuristics from `openrewrite/rewrite` (`rewrite-javascript`) and worker timeout/crash recovery from `morluto/rea` (`JavaScriptAnalysisWorker`).
+- Acceptance:
+  - `src/core/vendored.ts` exports `detectVendoredOrBundled(relPath, text)` detecting `vendor/`, `bower_components/`, `*.min.*`, `*.bundle.*`, `sourceMappingURL=` trailers, and minified single-line bundles without touching normal source files.
+  - `src/core/ast-pool.ts` accepts `ParallelAstOptions` (`workers`, `timeoutMs`, `maxOldGenerationSizeMb`) while remaining backward-compatible with `parallelAstRunner(workers)`.
+  - Worker timeouts, non-zero exits, and worker errors return per-item `{ rel, error }` results rather than crashing the whole batch.
+- Tests: `test/vendored-worker.test.ts`.
+
+## T56 DONE 2026-12-03: Phase 1B — `DataTable` & `ScanningRecipe` hooks
+Port `DataTable` / `InMemoryDataTableStore` and two-phase `ScanningRecipe` hooks from `openrewrite/rewrite` (`rewrite-core` / `rewrite-javascript`) with NEXUS secret redaction and CSV formula-injection safety.
+- Acceptance:
+  - `src/core/data-table.ts` exports `DataTable<Row>` and `InMemoryDataTableStore` with `insertRow`, `getRows`, `toJson`, and `toCsv` (RFC 4180, leading apostrophe on `=`, `+`, `-`, `@`, and `redactSecrets` on all string values).
+  - `src/core/recipe.ts` adds optional `createAccumulator?()`, `scan?(sf, ctx, acc)`, and `finish?(acc, ctx)` hooks on `Recipe`, backward-compatible with all existing `analyse(sf, ctx)` recipes.
+- Tests: `test/data-table.test.ts`.
+
+## T57 DONE 2026-12-03: Phase 1C — Type & binding attribution diagnostics
+Port `type-report` diagnostics from `openrewrite/rewrite` (`rewrite-javascript/rewrite/src/javascript/type-report.ts`) onto NEXUS's `resolveExpression` + optional `--type-aware` lookup.
+- Acceptance:
+  - `src/detect/type-report.ts` exports `buildTypeAttributionReport(sf, opts?)` and `formatTypeAttributionReport(entries)`.
+  - Reports `module`, `local`, `global`, and `unproven` resolutions for call sites and property accesses, supports `onlyMissing` filtering, and redacts any secret-shaped spans.
+- Tests: `test/type-report.test.ts`.
+
+## T58 DONE 2026-12-03: Phase 1D — `nexus.add-parse-int-radix` opt-in recipe
+Port `AddParseIntRadix` from `openrewrite/rewrite` (`rewrite-javascript/rewrite/src/javascript/cleanup/add-parse-int-radix.ts`) as a binding-aware opt-in NEXUS recipe.
+- Acceptance:
+  - `src/recipes/add-parse-int-radix.ts` rewrites global 1-argument `parseInt(x)` calls to `parseInt(x, 10)` with `confidence: 'SAFE'`.
+  - Leaves 2-argument calls, `obj.parseInt(x)`, `Number.parseInt(x)`, and files/scopes with a local `parseInt` declaration untouched (`REVIEW` when shadowed, or ignored).
+  - Registered in `OPT_IN_RECIPES` in `src/recipes/all.ts` as `nexus.add-parse-int-radix`.
+- Tests: `test/phase1-recipes.test.ts`.
