@@ -419,3 +419,10 @@ Port AWS SDK v2 detection from `openrewrite/rewrite-third-party` into `src/detec
 ## T84 DONE 2026-12-03: Phase 11B — `package.json` redundant & relocated dependency detector
 Port redundant/relocated dependency checks from `openrewrite/rewrite-java-dependencies` into `src/detect/package-json-hygiene.ts`.
 - Tests: `test/phase11-thirdparty-deps.test.ts`.
+
+## T85 DONE 2026-12-03: Phase 12A — Legacy date-library (`moment`) detector
+Port `no-joda-time` pattern from `openrewrite/rewrite-joda` into `src/detect/legacy-date-libs.ts`.
+
+## T86 DONE 2026-12-03: Phase 12B — Legacy HTTP client & weak TLS protocol detector
+Port HTTP client & TLS modernization checks from `openrewrite/rewrite-okhttp`/`rewrite-netty` into `src/detect/legacy-http-tls.ts`.
+- Tests: `test/phase12-joda-okhttp.test.ts`.
