@@ -384,3 +384,10 @@ Port `IndexOfReplaceableByContains` from `openrewrite/rewrite-static-analysis` i
 ## T74 DONE 2026-12-03: Phase 6C — `nexus.boolean-checks-not-inverted` opt-in recipe
 Port `BooleanChecksNotInverted` from `openrewrite/rewrite-static-analysis` into `src/recipes/boolean-checks-not-inverted.ts`.
 - Tests: `test/phase6-prethink-static.test.ts`.
+
+## T75 DONE 2026-12-03: Phase 7A — Declarative `capture`/`and`/`or`/`not`/`pattern` engine
+Port declarative pattern/capture combinators from `openrewrite/rewrite-templating` & `rewrite-javascript/templating/` into `src/declarative/pattern.ts`.
+
+## T76 DONE 2026-12-03: Phase 7B — Focused-test (`.only` / `fdescribe` / `fit`) guard
+Port focused-test guard from `openrewrite/rewrite-testing-frameworks` into `src/detect/focused-tests.ts`.
+- Tests: `test/phase7-templating-testing.test.ts`.
