@@ -9,7 +9,7 @@
 ![Node >=22.12](https://img.shields.io/badge/NEXUS%20Runtime-Node%20%3E%3D22.12-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![Target Node 24](https://img.shields.io/badge/Target-Node%2024%20LTS-00ADD8?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![Zero Egress](https://img.shields.io/badge/Network-100%25%20Offline%20%2F%20Air--Gapped-0EA5E9?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Vitest-231%2F231%20Files%20%7C%204%2C211%20Passed-10B981?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Vitest-232%2F232%20Files%20%7C%204%2C215%20Passed-10B981?style=for-the-badge)
 
 [Architecture](#architecture) · [Why NEXUS](#why-nexus) · [Quickstart](#how-to-use-nexus) · [VS Code Workbench](#2-vs-code-extension-vscode-extension) · [Comparison](#how-nexus-compares) · [CLI Reference](#cli-command-reference) · [Safety Model](#safety-model)
 
@@ -32,7 +32,7 @@ Most codemod tools rewrite syntax blindly and stop at "it compiles." **NEXUS** i
 | **Beyond Syntax: Runtime & ABI** | Checks `N-API` vs `V8 ABI` native addons, `Dockerfile`/K8s/CI configs, and runs `runtime-verify` on Node 24 to catch startup, rejection, TLS, and shutdown regressions. |
 | **Enterprise Fleet Control Plane** | Coordinates single services or 1,000-repo ecosystems (`org`, `campaign`, `fleet`, `migrate-all`) with dependency-ordered rollouts, quality gates, CycloneDX SBOMs, and SHA-256 rollback. |
 
-> **Verified Snapshot (3 December 2026, working tree):** `npm run build` & `npm run typecheck` exit `0` · Full `vitest` suite: **231 / 231 test files** (**4,211 passed, 33 skipped, 0 failed**) on macOS arm64, Node.js `v24.22.3`. See [docs/index.md](docs/index.md) ([browse on GitHub](https://github.com/prabhakar713/nexus/tree/main/docs)) and [docs/getting-started/quick-start.md](docs/getting-started/quick-start.md) for developer onboarding.
+> **Verified Snapshot (3 December 2026, working tree):** `npm run build` & `npm run typecheck` exit `0` · Full `vitest` suite: **232 / 232 test files** (**4,215 passed, 33 skipped, 0 failed**) on macOS arm64, Node.js `v24.22.3`. See [docs/index.md](docs/index.md) ([browse on GitHub](https://github.com/prabhakar713/nexus/tree/main/docs)) and [docs/getting-started/quick-start.md](docs/getting-started/quick-start.md) for developer onboarding.
 
 ### Feature Implementation Status
 - **Verified & Implemented:** AST detection (`NX-R*`), `33` core recipes (`25` code + `8` config) + `3` opt-in, write-journal SHA-256 rollback, runtime verifier, HTTP Control Plane & 6-tab Web Dashboard (`nexus serve`, `--state-dir`, SSE `/api/events`), Phase 10 Version Intelligence & Recipe Factory (`coverage`, `monitor`), Phase 11 Plugin SDK & isolated child-process runner (`plugins`), Phase 12 Multi-Tenant Portfolio Intelligence (`src/portfolio/`, `/api/portfolio/*`), VS Code extension (`vscode-extension/`), and MV3 Browser Extension (`browser-extension/`).
@@ -451,6 +451,6 @@ On an air-gapped machine with no registry access: `npm run build && npm run bund
 
 - **`DEF-02` (Windows VDI & Docker):** All macOS/Linux suites are verified; Windows 10/11 VDI PowerShell execution and `nexus validate --provider docker` await target-host verification.
 - **`DEF-04` (`4` second-hand KB entries):** `4` of `121` entries (`KB-052`, `KB-108`, `KB-109`, `KB-114`) are intentionally marked `second-hand` pending `nodejs.org` confirmation.
-- **Loopback HTTP in Restricted Sandboxes:** `test/replay-template.test.ts` and `/api/*` server tests bind `127.0.0.1`; when loopback networking is permitted, all **231 / 231** test files pass (`0` failures).
+- **Loopback HTTP in Restricted Sandboxes:** `test/replay-template.test.ts` and `/api/*` server tests bind `127.0.0.1`; when loopback networking is permitted, all **232 / 232** test files pass (`0` failures).
 - **Browser & VS Code Extensions:** MV3 browser extension lives in `browser-extension/` ([docs/extension/README.md](docs/extension/README.md)); VS Code extension lives in [vscode-extension/](vscode-extension/README.md).
 - **Assumptions ([docs/OPEN-ITEMS.md](docs/OPEN-ITEMS.md)):** The package manager is `npm`, and LEAP is consumed via an offline catalog export.

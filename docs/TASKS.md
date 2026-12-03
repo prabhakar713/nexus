@@ -357,3 +357,13 @@ Port `PreferOptionalChain` from `openrewrite/rewrite` (`cleanup/prefer-optional-
 ## T66 DONE 2026-12-03: Phase 3D — `nexus.use-object-property-shorthand` opt-in recipe
 Port `UseObjectPropertyShorthand` from `openrewrite/rewrite` (`cleanup/use-object-property-shorthand.ts`) into `src/recipes/use-object-property-shorthand.ts`.
 - Tests: `test/phase3-openrewrite.test.ts`.
+
+## T67 DONE 2026-12-03: Phase 4A — `nexus.remove-duplicate-object-keys` opt-in recipe
+Port `RemoveDuplicateObjectKeys` from `openrewrite/rewrite` (`migrate/es6/remove-duplicate-object-keys.ts`) into `src/recipes/remove-duplicate-object-keys.ts`.
+
+## T68 DONE 2026-12-03: Phase 4B — `nexus.order-imports` opt-in recipe
+Port `OrderImports` from `openrewrite/rewrite` (`recipes/order-imports.ts`) into `src/recipes/order-imports.ts`.
+
+## T69 DONE 2026-12-03: Phase 4C — Bounded source-map metadata inspector
+Implement `src/core/source-map-inspect.ts` (size-bounded, symlink-safe, zero `sourcesContent` leakage).
+- Tests: `test/phase4-openrewrite-rea.test.ts`.
