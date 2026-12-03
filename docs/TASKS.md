@@ -440,3 +440,11 @@ Port DevCenter KPI scorecard rollups from `moderneinc/rewrite-devcenter` into `s
 ## T90 DONE 2026-12-03: Phase 14B — Offline CVE upgrade card evaluator
 Port CVE version+exposure card evaluation from `moderneinc/cve-2026-22732` into `src/core/cve-upgrade-card.ts`.
 - Tests: `test/phase14-devcenter-cve.test.ts`.
+
+## T91 DONE 2026-12-03: Phase 15A — Remove redundant else after terminating branch (`nexus.remove-redundant-else`)
+Port `RemoveRedundantElse` from `moderneinc/recipes-go` into `src/recipes/remove-redundant-else.ts` (registered in `OPT_IN_RECIPES` in `src/recipes/all.ts`).
+- Tests: `test/remove-redundant-else.test.ts`.
+
+## T92 DONE 2026-12-03: Phase 15B — Collapse identical if/else branches (`nexus.all-branches-identical`)
+Port `AllBranchesIdentical` from `moderneinc/recipes-go` into `src/recipes/all-branches-identical.ts` with condition side-effect guard and block-scoping preservation (registered in `OPT_IN_RECIPES` in `src/recipes/all.ts`).
+- Tests: `test/all-branches-identical.test.ts`.

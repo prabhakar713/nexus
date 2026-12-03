@@ -16,6 +16,8 @@ import { removeDuplicateObjectKeysRecipe } from './remove-duplicate-object-keys.
 import { orderImportsRecipe } from './order-imports.js';
 import { indexOfToIncludesRecipe } from './indexof-to-includes.js';
 import { booleanChecksNotInvertedRecipe } from './boolean-checks-not-inverted.js';
+import { removeRedundantElseRecipe } from './remove-redundant-else.js';
+import { allBranchesIdenticalRecipe } from './all-branches-identical.js';
 import type { Recipe, Risk, SemanticFixTier } from '../core/recipe.js';
 import type { ConfigRecipe } from './config/types.js';
 
@@ -31,6 +33,8 @@ const OPT_IN_RECIPES: Recipe[] = [
   orderImportsRecipe,
   indexOfToIncludesRecipe,
   booleanChecksNotInvertedRecipe,
+  removeRedundantElseRecipe,
+  allBranchesIdenticalRecipe,
 ];
 const OPT_IN_CONFIG_RECIPES: ConfigRecipe[] = [
   tsconfigNodeNextRecipe,
