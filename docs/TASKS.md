@@ -405,3 +405,10 @@ Port `OmniParser` file-family classification and `ProgressBar` / `NoopProgressBa
 ## T80 DONE 2026-12-03: Phase 9B — Curated Node 24 recipe BOM bundles
 Port curated BOM recipe bundles from `openrewrite/rewrite-recipe-bom` into `src/recipes/bom.ts`.
 - Tests: `test/phase9-polyglot-bom.test.ts`.
+
+## T81 DONE 2026-12-03: Phase 10A — `nexus.config.jenkinsfile-node-image` opt-in config recipe
+Port Jenkinsfile Node Docker image upgrade and `tools { nodejs }` detection from `openrewrite/rewrite-jenkins` into `src/recipes/config/jenkinsfile-node-image.ts`.
+
+## T82 DONE 2026-12-03: Phase 10B — Recipe metadata meta-linter
+Port recipe metadata hygiene checks from `openrewrite/rewrite-rewrite` into `src/recipes/meta-lint.ts`.
+- Tests: `test/phase10-jenkins-meta.test.ts`.

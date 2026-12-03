@@ -4,6 +4,7 @@ import { tsconfigNodeNextRecipe } from './config/tsconfig-nodenext.js';
 import { eslintFlatConfigRecipe } from './config/eslint-flat-config.js';
 import { gitlabCiNodeImageRecipe } from './config/gitlab-ci-node-image.js';
 import { githubActionNodeRuntimeRecipe } from './config/github-action-node-runtime.js';
+import { jenkinsfileNodeImageRecipe } from './config/jenkinsfile-node-image.js';
 import { nodeProtocolRecipe } from './node-protocol.js';
 import { addParseIntRadixRecipe } from './add-parse-int-radix.js';
 import { modernizeOctalLiteralsRecipe } from './modernize-octal-literals.js';
@@ -36,6 +37,7 @@ const OPT_IN_CONFIG_RECIPES: ConfigRecipe[] = [
   eslintFlatConfigRecipe,
   gitlabCiNodeImageRecipe,
   githubActionNodeRuntimeRecipe,
+  jenkinsfileNodeImageRecipe,
 ];
 
 /**
