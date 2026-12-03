@@ -433,3 +433,10 @@ Port observability modernization checks from `openrewrite/rewrite-micrometer` in
 ## T88 DONE 2026-12-03: Phase 13B — Binding-aware `node:crypto` legacy API detector
 Port crypto/security deprecation checks from `openrewrite/rewrite-migrate-java` into `src/detect/crypto-legacy.ts`.
 - Tests: `test/phase13-micrometer-migrate.test.ts`.
+
+## T89 DONE 2026-12-03: Phase 14A — DevCenter Node 24 readiness scorecard
+Port DevCenter KPI scorecard rollups from `moderneinc/rewrite-devcenter` into `src/core/devcenter-scorecard.ts`.
+
+## T90 DONE 2026-12-03: Phase 14B — Offline CVE upgrade card evaluator
+Port CVE version+exposure card evaluation from `moderneinc/cve-2026-22732` into `src/core/cve-upgrade-card.ts`.
+- Tests: `test/phase14-devcenter-cve.test.ts`.
