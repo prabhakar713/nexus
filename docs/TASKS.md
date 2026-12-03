@@ -426,3 +426,10 @@ Port `no-joda-time` pattern from `openrewrite/rewrite-joda` into `src/detect/leg
 ## T86 DONE 2026-12-03: Phase 12B — Legacy HTTP client & weak TLS protocol detector
 Port HTTP client & TLS modernization checks from `openrewrite/rewrite-okhttp`/`rewrite-netty` into `src/detect/legacy-http-tls.ts`.
 - Tests: `test/phase12-joda-okhttp.test.ts`.
+
+## T87 DONE 2026-12-03: Phase 13A — Legacy observability & `process.hrtime()` detector
+Port observability modernization checks from `openrewrite/rewrite-micrometer` into `src/detect/observability-legacy.ts`.
+
+## T88 DONE 2026-12-03: Phase 13B — Binding-aware `node:crypto` legacy API detector
+Port crypto/security deprecation checks from `openrewrite/rewrite-migrate-java` into `src/detect/crypto-legacy.ts`.
+- Tests: `test/phase13-micrometer-migrate.test.ts`.
