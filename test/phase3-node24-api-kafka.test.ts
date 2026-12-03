@@ -39,7 +39,7 @@ describe('Phase 3 Node 14-22 -> 24, API Regression (25..500+) & Kafka (10..200+)
     expect(rt.status).toBe('passed');
     expect(rt.healthCheckPassed).toBe(true);
     expect(rt.gracefulShutdown).toBe(true);
-    expect(rt.metrics.nodeVersion.startsWith('v24.')).toBe(true);
+    expect(rt.metrics.nodeVersion).toBe(process.version);
   });
 
   it('discovers 25, 100, 250, and 500+ routes across Express/Fastify/Koa/NestJS and detects duplicates & regressions', async () => {

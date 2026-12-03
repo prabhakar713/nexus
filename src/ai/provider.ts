@@ -112,9 +112,25 @@ export function createAiProvider(cfg: AiProviderConfig & { budgetUsd?: number } 
       if (cumulativeBudgetUsd !== undefined && spentUsd >= cumulativeBudgetUsd) {
         throw new CostExceededError(`AI cumulative budget $${spentUsd.toFixed(4)} reached limit $${cumulativeBudgetUsd}`);
       }
-      let lastErr: unknown;
       const safeSystemPrompt = redactSecrets(systemPrompt);
       const safeUserPrompt = redactSecrets(userPrompt);
+      const estInputTokens = Math.ceil((safeSystemPrompt.length + safeUserPrompt.length) / 4);
+      const estOutputTokens = Math.min(maxTokens, 512);
+      const preCallEstimatedUsd =
+        kind === 'local'
+          ? 0
+          : kind === 'anthropic'
+            ? estimateAnthropicCostUsd(model, estInputTokens, estOutputTokens)
+            : Number((((estInputTokens + estOutputTokens) / 1_000_000) * 5).toFixed(6));
+      if (preCallEstimatedUsd > maxCostUsd) {
+        throw new CostExceededError(`Estimated AI call cost $${preCallEstimatedUsd} exceeds maxCostUsd=${maxCostUsd}`);
+      }
+      if (cumulativeBudgetUsd !== undefined && spentUsd + preCallEstimatedUsd > cumulativeBudgetUsd) {
+        throw new CostExceededError(
+          `Estimated AI call cost $${preCallEstimatedUsd} would exceed cumulative budget $${cumulativeBudgetUsd} (spent $${spentUsd.toFixed(4)})`,
+        );
+      }
+      let lastErr: unknown;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         let raceTimer: ReturnType<typeof setTimeout> | undefined;
         try {

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { Node, SyntaxKind, type Expression, type SourceFile } from 'ts-morph';
-import { detectInDir } from '../detect/index.js';
+import { detectInDirCached as detectInDir } from '../core/detect-cached.js';
 import type { Verdict } from '../core/confidence.js';
 import { readLockfile } from '../core/lockfile.js';
 import { listSourceFiles, readSourceFile } from '../core/files.js';

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { canonicalSha256 } from '../src/core/canonical.js';
 import { checkBaseline, requireBaseline } from '../src/baseline/check.js';
 import { evaluateInterview } from '../src/baseline/interview.js';
-import { FAKE_SECRET_DO_NOT_LEAK_9F3A7C1E, copyFixture, makeServiceCopy, seedsIn, tempDir, toCrlf, withBom } from './phase3-helpers.js';
+import { FAKE_SECRET_DO_NOT_LEAK_9F3A7C1E, copyDirSync, copyFixture, makeServiceCopy, seedsIn, tempDir, toCrlf, withBom } from './phase3-helpers.js';
 import { COVERAGE, INTERVIEW, MANIFEST, SCEN, SIG, TR, check, expressService, incompleteEvidence, jsonOf, mutateJson, readJson, readyEvidence, remove, writeJson } from './baseline-support.js';
 
 // T42 F2: `baseline check` BL-01..BL-08 (SPEC 2.5, acceptance F2-A01..A18, A44).
@@ -425,7 +425,7 @@ describe('baseline check: manifest, hygiene and location', () => {
 
   it('F2-A44 CRLF evidence files and a BOM on the JSON files are accepted; paths with spaces and non-ASCII letters work', async () => {
     const odd = path.join(tempDir('nx-odd-'), 'evidence \u00e9 dir');
-    cpSync(readyEvidence(), odd, { recursive: true });
+    copyDirSync(readyEvidence(), odd);
     for (const f of [MANIFEST(odd), SCEN(odd), SIG(odd), COVERAGE(odd), TR(odd), INTERVIEW(odd)]) writeFileSync(f, toCrlf(readFileSync(f, 'utf8')));
     writeFileSync(MANIFEST(odd), withBom(readFileSync(MANIFEST(odd), 'utf8')));
     const svc = expressService({ dirName: 'my service \u00e9' });

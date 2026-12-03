@@ -7,7 +7,7 @@ import type { Severity } from './rules.js';
  * workflows, package.json exports. Pure functions of one file's text. A finding carries a line number and a fixed message,
  * never the matching text, and `.env` files are never read.
  */
-export type ConfigKind = 'package-json' | 'dockerfile' | 'compose' | 'workflow' | 'ci' | 'systemd' | 'pm2' | 'procfile' | 'script';
+export type ConfigKind = 'package-json' | 'dockerfile' | 'compose' | 'helm' | 'workflow' | 'ci' | 'systemd' | 'pm2' | 'procfile' | 'script';
 export interface ConfigFinding { line: number; ruleId: string; severity: Severity; message: string; confidence: Confidence }
 export interface ConfigContext {
   /** Does this path (relative to the scanned root, forward slashes) exist? Used for the package.json `main` check only. */
@@ -17,7 +17,7 @@ export interface ConfigContext {
 /** Glob patterns (fast-glob) for the files read as configuration. Dependencies, build output and `.env` files are excluded. */
 export const CONFIG_GLOB = [
   '**/package.json', '**/Dockerfile', '**/Dockerfile.*', '**/*.Dockerfile', '**/*.dockerfile',
-  '**/docker-compose*.{yml,yaml}', '**/compose*.{yml,yaml}', '**/.github/workflows/*.{yml,yaml}', '**/.gitlab-ci.yml', '**/Jenkinsfile*',
+  '**/docker-compose*.{yml,yaml}', '**/compose*.{yml,yaml}', '**/values*.{yml,yaml}', '**/.github/workflows/*.{yml,yaml}', '**/.gitlab-ci.yml', '**/Jenkinsfile*',
   '**/*.service', '**/ecosystem.config.{js,cjs,mjs,json,yml,yaml}', '**/Procfile', '**/*.{sh,bash}',
 ];
 export const CONFIG_IGNORE = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**', '**/.git/**'];
@@ -29,6 +29,7 @@ export function configKind(rel: string): ConfigKind | null {
   if (base === 'package.json') return 'package-json';
   if (base === 'Dockerfile' || base.startsWith('Dockerfile.') || lower.endsWith('.dockerfile')) return 'dockerfile';
   if (/^(docker-)?compose.*\.ya?ml$/.test(lower)) return 'compose';
+  if (/^values.*\.ya?ml$/.test(lower)) return 'helm';
   if (/(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/.test(posix)) return 'workflow';
   if (base === '.gitlab-ci.yml' || base.startsWith('Jenkinsfile')) return 'ci';
   if (lower.endsWith('.service')) return 'systemd';
@@ -202,6 +203,26 @@ function scanPackageJson(rel: string, text: string, lines: string[], ctx: Config
   }
 }
 
+function scanHelmValues(lines: string[], out: ConfigFinding[]): void {
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^\s*tag\s*:\s*['"]?([0-9]{2}(?:\.[0-9]+)*[^'"\s#]*)['"]?/.exec(lines[i]!);
+    if (!m) continue;
+    const tag = m[1]!;
+    const major = Number(/^(\d+)/.exec(tag)?.[1] ?? '0');
+    if (tag.toLowerCase().includes('alpine') && (major === 0 || (major >= 10 && major < 26))) {
+      out.push({ line: i + 1, ruleId: 'NX-R047', severity: 'requires-testing', confidence: 'SAFE', message: ALPINE });
+    } else if (major >= 10 && major < 20) {
+      out.push({
+        line: i + 1,
+        ruleId: 'NX-R047',
+        severity: 'verify',
+        confidence: 'SAFE',
+        message: 'Helm values tag pins an EOL Node.js major (< 20); update to a Node 24 tag and verify container startup.',
+      });
+    }
+  }
+}
+
 /** Findings for one configuration file. Lines are 1-based. */
 export function analyseConfigText(rel: string, text: string, ctx?: ConfigContext): ConfigFinding[] {
   const kind = configKind(rel);
@@ -210,6 +231,7 @@ export function analyseConfigText(rel: string, text: string, ctx?: ConfigContext
   const out: ConfigFinding[] = [];
   scanFlags(kind, lines, out);
   if (kind === 'dockerfile') scanDockerfile(lines, out);
+  if (kind === 'helm') scanHelmValues(lines, out);
   if (kind === 'workflow' || kind === 'ci' || kind === 'compose') scanCiRunners(lines, out);
   if (kind === 'package-json') scanPackageJson(rel, text, lines, ctx, out);
   return out.sort((a, b) => a.line - b.line || a.ruleId.localeCompare(b.ruleId));

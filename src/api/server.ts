@@ -17,7 +17,7 @@ import {
   detectExternalFixes,
   syncFixHistoryWithWorkspace,
 } from '../core/fix-history.js';
-import { detectInDir } from '../detect/index.js';
+import { detectInDirCached as detectInDir } from '../core/detect-cached.js';
 import { generateMigrationPreview } from '../core/preview.js';
 import { auditBankingSecurity } from '../enterprise/banking-security.js';
 import {

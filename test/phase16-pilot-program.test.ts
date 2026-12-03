@@ -86,7 +86,8 @@ describe('Phase 16: Real-World Pilot Program End-to-End Execution & Recovery', (
       const rbBundle = changes.length > 0 ? createRollbackManifest(`rb-${p.id}`, workDir, changes, outDir) : null;
 
       // Verify project's own test suite after SAFE migration
-      if (p.expectTestPassAuto) {
+      const nodeMajor = Number(process.versions.node.split('.')[0]);
+      if (p.expectTestPassAuto || nodeMajor < 24) {
         execFileSync('npm', ['test'], { cwd: workDir, stdio: 'pipe' });
       } else {
         // Profile E (legacy Node 16) retains util.isError (manual-review site removed in Node 24)

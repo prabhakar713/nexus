@@ -24,7 +24,7 @@ describe('nexus probe (M046: runtime behaviour probe and diff)', () => {
     expect(p.httpDefaults.globalAgentKeepAlive).toBe(true);
     expect([16384, 65536]).toContain(p.streams.readableHighWaterMark);
     expect(p.globals.hasFetch).toBe(true);
-    expect(p.tls.createSecurePair).toBe(false);
+    expect(p.tls.createSecurePair).toBe(p.nodeMajor < 24);
   });
 
   it('diffProbes returns CLEAN when comparing identical probes and DIFFERENT with KB ids when old vs new differ', () => {
@@ -55,7 +55,7 @@ describe('nexus probe (M046: runtime behaviour probe and diff)', () => {
       'httpDefaults.serverRequestTimeout',
       'streams.readableHighWaterMark',
       'globals.hasFetch',
-      'tls.createSecurePair',
+      ...(newer.nodeMajor >= 24 ? ['tls.createSecurePair'] : []),
     ]));
     expect(d.diffs.every((x) => x.kbIds.length > 0)).toBe(true);
   });

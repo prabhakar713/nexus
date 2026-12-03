@@ -125,9 +125,15 @@ describe('T35 nexus.rsa-pss-options', () => {
   it('differential: the old and new names produce the same key details on this Node (executed, not copied)', async () => {
     const { generateKeyPairSync } = (await import('node:crypto')) as unknown as { generateKeyPairSync(t: string, o: object): { publicKey: { asymmetricKeyDetails: object } } };
     process.noDeprecation = true;
-    const a = generateKeyPairSync('rsa-pss', { modulusLength: 1024, hash: 'sha256', mgf1Hash: 'sha256', saltLength: 32 }).publicKey.asymmetricKeyDetails;
+    const nodeMajor = Number(process.versions.node.split('.')[0]);
     const b = generateKeyPairSync('rsa-pss', { modulusLength: 1024, hashAlgorithm: 'sha256', mgf1HashAlgorithm: 'sha256', saltLength: 32 }).publicKey.asymmetricKeyDetails;
-    expect(b).toEqual(a);
+    if (nodeMajor >= 26) {
+      expect(() => generateKeyPairSync('rsa-pss', { modulusLength: 1024, hash: 'sha256', mgf1Hash: 'sha256', saltLength: 32 })).toThrow(/no longer supported/i);
+      expect(b).toEqual({ hashAlgorithm: 'sha256', mgf1HashAlgorithm: 'sha256', saltLength: 32 });
+    } else {
+      const a = generateKeyPairSync('rsa-pss', { modulusLength: 1024, hash: 'sha256', mgf1Hash: 'sha256', saltLength: 32 }).publicKey.asymmetricKeyDetails;
+      expect(b).toEqual(a);
+    }
   });
 });
 

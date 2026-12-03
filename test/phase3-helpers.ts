@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import fs, { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
+import fs, { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -99,12 +99,23 @@ export interface CopyOptions {
   materialize?: boolean;
 }
 
+export function copyDirSync(src: string, dest: string): void {
+  mkdirSync(dest, { recursive: true });
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, entry.name);
+    const d = path.join(dest, entry.name);
+    if (entry.isDirectory()) copyDirSync(s, d);
+    else if (entry.isSymbolicLink()) symlinkSync(readlinkSync(s), d);
+    else copyFileSync(s, d);
+  }
+}
+
 /** Copy `fixtures/phase3/<name>` (a folder, may be nested such as 'evidence-sample/express-service-evidence') into a new temp dir. Returns the copy's path. */
 export function copyFixture(name: string, opts: CopyOptions = {}): string {
   const src = fixturePath(...name.split('/'));
   if (!existsSync(src)) throw new Error(`unknown fixture: ${name}`);
   const dest = tempDir('nx-p3-', opts.dirName ?? path.posix.basename(name));
-  cpSync(src, dest, { recursive: true });
+  copyDirSync(src, dest);
   if (opts.materialize === true) materialize(dest);
   return dest;
 }

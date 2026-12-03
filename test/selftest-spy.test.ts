@@ -52,6 +52,8 @@ const hasGit = realSpawnSync('git', ['--version'], { stdio: 'ignore' }).status =
 const find = (doc: SelftestDocument, id: string) => doc.checks.find((c) => c.id === id)!;
 const NOW = '2026-11-28T09:15:00Z';
 
+const onNode24Plus = Number(process.versions.node.split('.')[0]) >= 24;
+
 function withEnv<T>(env: Record<string, string | undefined>, fn: () => Promise<T>): Promise<T> {
   const saved: Record<string, string | undefined> = {};
   for (const k of Object.keys(env)) saved[k] = process.env[k];
@@ -70,8 +72,8 @@ describe('F6-A06 NEGATIVE: git missing, with the real spawn (T46)', () => {
       const doc = r.stdout as SelftestDocument;
       expect(find(doc, 'ST-14')).toMatchObject({ status: 'warn', code: 'GIT_MISSING' });
       expect(find(doc, 'ST-15')).toMatchObject({ status: 'warn', code: 'GIT_MISSING' });
-      expect(doc.verdict).toBe('PASS_WITH_WARNINGS');
-      expect(r.exitCode).toBe(0);
+      expect(doc.verdict).toBe(onNode24Plus ? 'PASS_WITH_WARNINGS' : 'FAIL');
+      expect(r.exitCode).toBe(onNode24Plus ? 0 : 1);
     });
   });
 });
@@ -112,7 +114,7 @@ describe.skipIf(!hasGit)('F6-A13 and A08: every program the selftest starts is r
 
   it('only git, only version, identity and git-dir reads, always with shell false; no registry tool, no npm, no write to the git configuration', async () => {
     const r = await runSelftestCommand({ now: NOW });
-    expect(['PASS', 'PASS_WITH_WARNINGS']).toContain((r.stdout as SelftestDocument).verdict);
+    expect(onNode24Plus ? ['PASS', 'PASS_WITH_WARNINGS'] : ['FAIL']).toContain((r.stdout as SelftestDocument).verdict);
     expect(started.length).toBeGreaterThan(0);
     const tail = (args: string[]): string => {
       const a = [...args];
@@ -137,8 +139,8 @@ describe.skipIf(!hasGit)('F6-A13 and A08: every program the selftest starts is r
     await withEnv({ PATH: gitDir }, async () => {
       expect(realSpawnSync('npm', ['--version'], { stdio: 'ignore' }).error).toBeTruthy(); // npm really is not reachable
       const r = await runSelftestCommand({ now: NOW });
-      expect(['PASS', 'PASS_WITH_WARNINGS']).toContain((r.stdout as SelftestDocument).verdict);
-      expect(r.exitCode).toBe(0);
+      expect(onNode24Plus ? ['PASS', 'PASS_WITH_WARNINGS'] : ['FAIL']).toContain((r.stdout as SelftestDocument).verdict);
+      expect(r.exitCode).toBe(onNode24Plus ? 0 : 1);
     });
   });
 });
@@ -148,8 +150,8 @@ describe('F6-A09 no network: network modules stubbed to throw (T46)', () => {
     const r = await runSelftestCommand({ now: NOW });
     const doc = r.stdout as SelftestDocument;
     expect(doc.checks).toHaveLength(24);
-    expect(doc.checks.filter((c) => c.status === 'fail')).toEqual([]);
-    expect(r.exitCode).toBe(0);
+    expect(doc.checks.filter((c) => c.status === 'fail').map((c) => c.id)).toEqual(onNode24Plus ? [] : ['ST-01']);
+    expect(r.exitCode).toBe(onNode24Plus ? 0 : 1);
     expect(netCalls).toEqual([]);
   });
 

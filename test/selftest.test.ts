@@ -33,7 +33,7 @@ const gitMissing: GitRunner = async () => ({ started: false, status: null });
 
 /** Deps of the real machine with git stubbed (so results do not depend on this machine's git) and a private temp folder. */
 function deps(over: Partial<SelftestDeps> = {}): SelftestDeps {
-  return { ...defaultDeps(), git: gitOk, tmpdir: () => tempDir('nx-st-tmp-'), bundleRoot: tempDir('nx-st-root-'), ...over };
+  return { ...defaultDeps(), git: gitOk, nodeVersion: '24.0.0', tmpdir: () => tempDir('nx-st-tmp-'), bundleRoot: tempDir('nx-st-root-'), ...over };
 }
 const run = (d: SelftestDeps, keep = false) => runSelftest(d, { runAt: '2026-11-28T09:15:00.000Z', keep });
 const find = (doc: SelftestDocument, id: CheckId): CheckRecord => doc.checks.find((c) => c.id === id)!;
