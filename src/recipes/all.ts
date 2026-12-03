@@ -4,10 +4,19 @@ import { tsconfigNodeNextRecipe } from './config/tsconfig-nodenext.js';
 import { eslintFlatConfigRecipe } from './config/eslint-flat-config.js';
 import { nodeProtocolRecipe } from './node-protocol.js';
 import { addParseIntRadixRecipe } from './add-parse-int-radix.js';
+import { modernizeOctalLiteralsRecipe } from './modernize-octal-literals.js';
+import { modernizeOctalEscapeSequencesRecipe } from './modernize-octal-escape-sequences.js';
+import { exportAssignmentToExportDefaultRecipe } from './export-assignment-to-export-default.js';
 import type { Recipe, Risk, SemanticFixTier } from '../core/recipe.js';
 import type { ConfigRecipe } from './config/types.js';
 
-const OPT_IN_RECIPES: Recipe[] = [nodeProtocolRecipe, addParseIntRadixRecipe];
+const OPT_IN_RECIPES: Recipe[] = [
+  nodeProtocolRecipe,
+  addParseIntRadixRecipe,
+  modernizeOctalLiteralsRecipe,
+  modernizeOctalEscapeSequencesRecipe,
+  exportAssignmentToExportDefaultRecipe,
+];
 const OPT_IN_CONFIG_RECIPES: ConfigRecipe[] = [tsconfigNodeNextRecipe, eslintFlatConfigRecipe];
 
 /**

@@ -331,3 +331,16 @@ Port `AddParseIntRadix` from `openrewrite/rewrite` (`rewrite-javascript/rewrite/
   - Leaves 2-argument calls, `obj.parseInt(x)`, `Number.parseInt(x)`, and files/scopes with a local `parseInt` declaration untouched (`REVIEW` when shadowed, or ignored).
   - Registered in `OPT_IN_RECIPES` in `src/recipes/all.ts` as `nexus.add-parse-int-radix`.
 - Tests: `test/phase1-recipes.test.ts`.
+
+## T59 DONE 2026-12-03: Phase 2A — `nexus.modernize-octal-literals` opt-in recipe
+Port `ModernizeOctalLiterals` from `openrewrite/rewrite` (`migrate/es6/modernize-octal-literals.ts`) to convert `0777` to `0o777` for ESM / Node 24 strict mode.
+
+## T60 DONE 2026-12-03: Phase 2B — `nexus.modernize-octal-escape-sequences` opt-in recipe
+Port `ModernizeOctalEscapeSequences` from `openrewrite/rewrite` (`migrate/es6/modernize-octal-escape-sequences.ts`) to convert `\123` in string literals to `\x53`.
+
+## T61 DONE 2026-12-03: Phase 2C — `nexus.export-assignment-to-export-default` opt-in recipe
+Port `ExportAssignmentToExportDefault` from `openrewrite/rewrite` (`migrate/typescript/export-assignment-to-export-default.ts`) to convert `export = x` to `export default x`.
+
+## T62 DONE 2026-12-03: Phase 2D — `findAsyncCallbacksInSyncArrayMethods` detector helper
+Port `AsyncCallbackInSyncArrayMethod` from `openrewrite/rewrite` (`recipes/async-callback-in-sync-array-method.ts`) as a pure AST detector helper in `src/detect/async-array-callback.ts`.
+- Tests: `test/phase2-recipes.test.ts`.
