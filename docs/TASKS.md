@@ -289,3 +289,15 @@ This TASKS number is the target-constant fix. It is not the recipe list commente
 ## T45 DONE 2026-11-28: SEC-014 a typed name is not a verified identity
 - BL-04 stays unmet (`IDENTITY_NOT_VERIFIED`) while `identityVerified` is false. NEXUS does not claim the person was checked (D51).
 - Tests: `test/baseline-check.test.ts`, `test/baseline-init-record.test.ts`, `test/baseline-cross-cutting.test.ts`.
+
+## T54 DONE 2026-12-03: `nexus undo` (E05)
+Export a reverse patch and revert the last NEXUS commit cleanly, even after later unrelated commits when there are no conflicts.
+- Acceptance:
+  - `nexus undo <dir> [--commit <sha>] [--patch-out <file>] [--write]`: dry run by default.
+  - Finds the latest commit on `HEAD` whose subject starts with `nexus: ` (or uses `--commit <sha>` after verifying it is an ancestor of `HEAD` and has a parent).
+  - Generates the reverse patch (`git diff --no-ext-diff --no-textconv <sha> <sha>^`) and checks if it applies cleanly (`git apply --check`). Secret-shaped spans are redacted via `redactSecrets` before stdout or `--patch-out`.
+  - `--patch-out <file>` validates the path via `resolveOut(..., { mustNotBeInside: dir, allowMissingParent: true })` and writes via `writeAtomic`.
+  - `--write` requires a clean git tree (`assertSafeToWrite(dir, false)`) and global/system `gitIdentity(dir)`, applies the reverse patch (`git apply`), and commits only the changed files (`revert nexus: ...`) without pushing.
+  - Works even after later unrelated commits when there are no conflicts; exits `1` when the reverse patch conflicts with current `HEAD` (leaving the tree untouched).
+  - Exits `2` for missing dir (`NX-E101`), non-git dir, no NEXUS commit found, dirty tree on `--write`, missing git identity, or unsafe `--patch-out`.
+- Tests: `test/undo.test.ts`.

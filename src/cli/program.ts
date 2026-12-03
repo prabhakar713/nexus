@@ -69,6 +69,7 @@ import { registerPlugins } from './register-plugins.js';
 import { registerIntelligence } from './register-intelligence.js';
 import { registerControlPlane } from './register-control-plane.js';
 import { registerRuntime } from './register-runtime.js';
+import { registerUndo } from './register-undo.js';
 import { applyTypeAwarePass } from '../detect/type-aware.js';
 import { findUnusedDirectDeps, findWhyPaths } from '../core/dep-graph.js';
 import { assertBaselineReady } from '../commands/require-baseline.js';
@@ -868,6 +869,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   registerIntelligence(ctx);
   registerControlPlane(ctx);
   registerRuntime(ctx);
+  registerUndo(ctx);
 
   try {
     await program.parseAsync(argv);
