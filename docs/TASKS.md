@@ -412,3 +412,10 @@ Port Jenkinsfile Node Docker image upgrade and `tools { nodejs }` detection from
 ## T82 DONE 2026-12-03: Phase 10B — Recipe metadata meta-linter
 Port recipe metadata hygiene checks from `openrewrite/rewrite-rewrite` into `src/recipes/meta-lint.ts`.
 - Tests: `test/phase10-jenkins-meta.test.ts`.
+
+## T83 DONE 2026-12-03: Phase 11A — AWS SDK v2 (`aws-sdk`) usage detector
+Port AWS SDK v2 detection from `openrewrite/rewrite-third-party` into `src/detect/aws-sdk-v2.ts`.
+
+## T84 DONE 2026-12-03: Phase 11B — `package.json` redundant & relocated dependency detector
+Port redundant/relocated dependency checks from `openrewrite/rewrite-java-dependencies` into `src/detect/package-json-hygiene.ts`.
+- Tests: `test/phase11-thirdparty-deps.test.ts`.
