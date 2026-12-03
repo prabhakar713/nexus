@@ -344,3 +344,16 @@ Port `ExportAssignmentToExportDefault` from `openrewrite/rewrite` (`migrate/type
 ## T62 DONE 2026-12-03: Phase 2D — `findAsyncCallbacksInSyncArrayMethods` detector helper
 Port `AsyncCallbackInSyncArrayMethod` from `openrewrite/rewrite` (`recipes/async-callback-in-sync-array-method.ts`) as a pure AST detector helper in `src/detect/async-array-callback.ts`.
 - Tests: `test/phase2-recipes.test.ts`.
+
+## T63 DONE 2026-12-03: Phase 3A — `NodeRuntime` marker
+Port `NodeRuntime` from `openrewrite/rewrite` (`rewrite-javascript/rewrite/src/javascript/node-runtime.ts`) into `src/core/node-runtime.ts`.
+
+## T64 DONE 2026-12-03: Phase 3B — `MethodMatcher`
+Port `MethodMatcher` from `openrewrite/rewrite` (`rewrite-javascript/rewrite/src/javascript/method-matcher.ts`) into `src/detect/method-matcher.ts`.
+
+## T65 DONE 2026-12-03: Phase 3C — `nexus.prefer-optional-chain` opt-in recipe
+Port `PreferOptionalChain` from `openrewrite/rewrite` (`cleanup/prefer-optional-chain.ts`) into `src/recipes/prefer-optional-chain.ts`.
+
+## T66 DONE 2026-12-03: Phase 3D — `nexus.use-object-property-shorthand` opt-in recipe
+Port `UseObjectPropertyShorthand` from `openrewrite/rewrite` (`cleanup/use-object-property-shorthand.ts`) into `src/recipes/use-object-property-shorthand.ts`.
+- Tests: `test/phase3-openrewrite.test.ts`.

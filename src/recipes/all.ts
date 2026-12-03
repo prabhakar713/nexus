@@ -7,6 +7,8 @@ import { addParseIntRadixRecipe } from './add-parse-int-radix.js';
 import { modernizeOctalLiteralsRecipe } from './modernize-octal-literals.js';
 import { modernizeOctalEscapeSequencesRecipe } from './modernize-octal-escape-sequences.js';
 import { exportAssignmentToExportDefaultRecipe } from './export-assignment-to-export-default.js';
+import { preferOptionalChainRecipe } from './prefer-optional-chain.js';
+import { useObjectPropertyShorthandRecipe } from './use-object-property-shorthand.js';
 import type { Recipe, Risk, SemanticFixTier } from '../core/recipe.js';
 import type { ConfigRecipe } from './config/types.js';
 
@@ -16,6 +18,8 @@ const OPT_IN_RECIPES: Recipe[] = [
   modernizeOctalLiteralsRecipe,
   modernizeOctalEscapeSequencesRecipe,
   exportAssignmentToExportDefaultRecipe,
+  preferOptionalChainRecipe,
+  useObjectPropertyShorthandRecipe,
 ];
 const OPT_IN_CONFIG_RECIPES: ConfigRecipe[] = [tsconfigNodeNextRecipe, eslintFlatConfigRecipe];
 
