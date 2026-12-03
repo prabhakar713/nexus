@@ -448,3 +448,11 @@ Port `RemoveRedundantElse` from `moderneinc/recipes-go` into `src/recipes/remove
 ## T92 DONE 2026-12-03: Phase 15B — Collapse identical if/else branches (`nexus.all-branches-identical`)
 Port `AllBranchesIdentical` from `moderneinc/recipes-go` into `src/recipes/all-branches-identical.ts` with condition side-effect guard and block-scoping preservation (registered in `OPT_IN_RECIPES` in `src/recipes/all.ts`).
 - Tests: `test/all-branches-identical.test.ts`.
+
+## T93 DONE 2026-12-03: Phase 16A — Merge collapsible if statements (`nexus.merge-collapsible-if`)
+Port `MergeCollapsibleIf` from `moderneinc/recipes-go` into `src/recipes/merge-collapsible-if.ts` with operator-precedence parenthesization (registered in `OPT_IN_RECIPES` in `src/recipes/all.ts`).
+- Tests: `test/merge-collapsible-if.test.ts`.
+
+## T94 DONE 2026-12-03: Phase 16B — Simplify if-return-bool (`nexus.simplify-if-return-bool`)
+Port `SimplifyIfReturnBool` from `moderneinc/recipes-go` into `src/recipes/simplify-if-return-bool.ts` with JS/TS truthiness preservation (`Boolean(...)` for non-boolean expressions) (registered in `OPT_IN_RECIPES` in `src/recipes/all.ts`).
+- Tests: `test/simplify-if-return-bool.test.ts`.
