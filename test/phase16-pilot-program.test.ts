@@ -87,11 +87,13 @@ describe('Phase 16: Real-World Pilot Program End-to-End Execution & Recovery', (
 
       // Verify project's own test suite after SAFE migration
       const nodeMajor = Number(process.versions.node.split('.')[0]);
+      const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+      const npmOpts = { cwd: workDir, stdio: 'pipe' as const, shell: process.platform === 'win32' };
       if (p.expectTestPassAuto || nodeMajor < 24) {
-        execFileSync('npm', ['test'], { cwd: workDir, stdio: 'pipe' });
+        execFileSync(npmCmd, ['test'], npmOpts);
       } else {
         // Profile E (legacy Node 16) retains util.isError (manual-review site removed in Node 24)
-        expect(() => execFileSync('npm', ['test'], { cwd: workDir, stdio: 'pipe' })).toThrow();
+        expect(() => execFileSync(npmCmd, ['test'], npmOpts)).toThrow();
       }
 
       // Idempotency: re-running dry-run produces 0 new SAFE sites

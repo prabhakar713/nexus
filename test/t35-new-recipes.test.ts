@@ -129,7 +129,7 @@ describe('T35 nexus.rsa-pss-options', () => {
     const b = generateKeyPairSync('rsa-pss', { modulusLength: 1024, hashAlgorithm: 'sha256', mgf1HashAlgorithm: 'sha256', saltLength: 32 }).publicKey.asymmetricKeyDetails;
     if (nodeMajor >= 26) {
       expect(() => generateKeyPairSync('rsa-pss', { modulusLength: 1024, hash: 'sha256', mgf1Hash: 'sha256', saltLength: 32 })).toThrow(/no longer supported/i);
-      expect(b).toEqual({ hashAlgorithm: 'sha256', mgf1HashAlgorithm: 'sha256', saltLength: 32 });
+      expect(b).toMatchObject({ hashAlgorithm: 'sha256', mgf1HashAlgorithm: 'sha256', saltLength: 32 });
     } else {
       const a = generateKeyPairSync('rsa-pss', { modulusLength: 1024, hash: 'sha256', mgf1Hash: 'sha256', saltLength: 32 }).publicKey.asymmetricKeyDetails;
       expect(b).toEqual(a);

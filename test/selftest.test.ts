@@ -33,7 +33,7 @@ const gitMissing: GitRunner = async () => ({ started: false, status: null });
 
 /** Deps of the real machine with git stubbed (so results do not depend on this machine's git) and a private temp folder. */
 function deps(over: Partial<SelftestDeps> = {}): SelftestDeps {
-  return { ...defaultDeps(), git: gitOk, nodeVersion: '24.0.0', tmpdir: () => tempDir('nx-st-tmp-'), bundleRoot: tempDir('nx-st-root-'), ...over };
+  return { ...defaultDeps(), git: gitOk, tmpdir: () => tempDir('nx-st-tmp-'), bundleRoot: tempDir('nx-st-root-'), ...over };
 }
 const run = (d: SelftestDeps, keep = false) => runSelftest(d, { runAt: '2026-11-28T09:15:00.000Z', keep });
 const find = (doc: SelftestDocument, id: CheckId): CheckRecord => doc.checks.find((c) => c.id === id)!;
@@ -217,7 +217,7 @@ describe('F6-A05 NEGATIVE: Node version below 24 (T46)', () => {
 
 describe('F6-A06, A07 NEGATIVE: git (T46)', () => {
   it('git not startable -> ST-14 and ST-15 warn GIT_MISSING, verdict PASS_WITH_WARNINGS, exit 0', async () => {
-    const r = await runSelftestCommand({ now: '2026-11-28T09:15:00Z' }, deps({ git: gitMissing }));
+    const r = await runSelftestCommand({ now: '2026-11-28T09:15:00Z' }, deps({ git: gitMissing, nodeVersion: '24.0.0' }));
     const doc = r.stdout as SelftestDocument;
     expect(find(doc, 'ST-14')).toMatchObject({ status: 'warn', code: 'GIT_MISSING', required: false });
     expect(find(doc, 'ST-15')).toMatchObject({ status: 'warn', code: 'GIT_MISSING' });
@@ -307,7 +307,7 @@ describe('F6-A13 long path (T46)', () => {
         if (String(p).length > 260) throw errno(code);
         return (nodeFs.mkdirSync as (a: string, b?: unknown) => unknown)(p, o);
       }) as typeof nodeFs.mkdirSync });
-      const doc = (await run(deps({ fs }))).document;
+      const doc = (await run(deps({ fs, nodeVersion: '24.0.0' }))).document;
       expect(find(doc, 'ST-21'), code).toMatchObject({ status: 'warn', yes: false, code: 'ENAMETOOLONG', required: false });
       expect(doc.verdict, code).toBe('PASS_WITH_WARNINGS');
     }
@@ -534,7 +534,7 @@ describe('F6-A17 the temp folder is removed (T46)', () => {
 describe('ST-16 the temp folder is not writable (SPEC 6.5) (T46)', () => {
   it('mkdtemp fails -> ST-16 fail NOT_WRITABLE, every check that needs the folder is notRun, the others still run, verdict FAIL', async () => {
     const fs = fsWith({ mkdtempSync: (() => { throw errno('EACCES'); }) as typeof nodeFs.mkdtempSync });
-    const r = await runSelftestCommand({ now: '2026-11-28T09:15:00Z' }, deps({ fs }));
+    const r = await runSelftestCommand({ now: '2026-11-28T09:15:00Z' }, deps({ fs, nodeVersion: '24.0.0' }));
     const doc = r.stdout as SelftestDocument;
     expect(find(doc, 'ST-16')).toMatchObject({ status: 'fail', code: 'NOT_WRITABLE', required: true });
     for (const d of CHECK_DEFS.filter((x) => x.needsTemp)) expect(find(doc, d.id), d.id).toMatchObject({ status: 'notRun', yes: false, code: null });

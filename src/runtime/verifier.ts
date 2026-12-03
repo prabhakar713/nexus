@@ -17,7 +17,8 @@ import { redactSecrets } from '../core/egress.js';
 /** A `--require` token for NODE_OPTIONS. The path is quoted so a temp directory with spaces stays one argument. */
 export function nodeOptionsRequire(existing: string | undefined, file: string): string {
   if (/["\r\n]/.test(file)) throw new Error('probe path cannot be passed in NODE_OPTIONS');
-  const flag = `--require "${file}"`;
+  const safePath = file.replace(/\\/g, '/');
+  const flag = `--require "${safePath}"`;
   return existing ? `${existing} ${flag}` : flag;
 }
 
