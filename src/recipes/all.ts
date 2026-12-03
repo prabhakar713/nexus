@@ -2,6 +2,8 @@ import { RECIPES, getRecipe } from './index.js';
 import { CONFIG_RECIPES, getConfigRecipe, isConfigRecipeId } from './config/index.js';
 import { tsconfigNodeNextRecipe } from './config/tsconfig-nodenext.js';
 import { eslintFlatConfigRecipe } from './config/eslint-flat-config.js';
+import { gitlabCiNodeImageRecipe } from './config/gitlab-ci-node-image.js';
+import { githubActionNodeRuntimeRecipe } from './config/github-action-node-runtime.js';
 import { nodeProtocolRecipe } from './node-protocol.js';
 import { addParseIntRadixRecipe } from './add-parse-int-radix.js';
 import { modernizeOctalLiteralsRecipe } from './modernize-octal-literals.js';
@@ -25,7 +27,12 @@ const OPT_IN_RECIPES: Recipe[] = [
   removeDuplicateObjectKeysRecipe,
   orderImportsRecipe,
 ];
-const OPT_IN_CONFIG_RECIPES: ConfigRecipe[] = [tsconfigNodeNextRecipe, eslintFlatConfigRecipe];
+const OPT_IN_CONFIG_RECIPES: ConfigRecipe[] = [
+  tsconfigNodeNextRecipe,
+  eslintFlatConfigRecipe,
+  gitlabCiNodeImageRecipe,
+  githubActionNodeRuntimeRecipe,
+];
 
 /**
  * Code recipes (src/recipes/index.ts) and config recipes (src/recipes/config) in one place (T36).

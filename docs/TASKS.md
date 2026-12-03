@@ -367,3 +367,10 @@ Port `OrderImports` from `openrewrite/rewrite` (`recipes/order-imports.ts`) into
 ## T69 DONE 2026-12-03: Phase 4C — Bounded source-map metadata inspector
 Implement `src/core/source-map-inspect.ts` (size-bounded, symlink-safe, zero `sourcesContent` leakage).
 - Tests: `test/phase4-openrewrite-rea.test.ts`.
+
+## T70 DONE 2026-12-03: Phase 5A — `nexus.config.gitlab-ci-node-image` opt-in config recipe
+Port GitLab CI `image:` Node version upgrade from `openrewrite/rewrite-gitlab` (`ChangeImageVisitor` / `UpgradeJavaVersion`) into `src/recipes/config/gitlab-ci-node-image.ts`.
+
+## T71 DONE 2026-12-03: Phase 5B — `nexus.config.github-action-node-runtime` opt-in config recipe
+Port GitHub Actions `actions/setup-node` major version bump (`@v1|@v2|@v3` -> `@v4`) and deprecated `runs.using: node12|node16` detection from `openrewrite/rewrite-github-actions` into `src/recipes/config/github-action-node-runtime.ts`.
+- Tests: `test/phase5-ci-recipes.test.ts`.
