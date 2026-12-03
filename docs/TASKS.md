@@ -391,3 +391,10 @@ Port declarative pattern/capture combinators from `openrewrite/rewrite-templatin
 ## T76 DONE 2026-12-03: Phase 7B — Focused-test (`.only` / `fdescribe` / `fit`) guard
 Port focused-test guard from `openrewrite/rewrite-testing-frameworks` into `src/detect/focused-tests.ts`.
 - Tests: `test/phase7-templating-testing.test.ts`.
+
+## T77 DONE 2026-12-03: Phase 8A — OpenAPI / Swagger 2.0 spec detector
+Port Swagger 2.0 vs OpenAPI 3.x detection from `openrewrite/rewrite-openapi` into `src/detect/openapi-spec.ts`.
+
+## T78 DONE 2026-12-03: Phase 8B — Console-logging hygiene detector
+Port console-logging detection from `openrewrite/rewrite-logging-frameworks` into `src/detect/console-logging.ts`.
+- Tests: `test/phase8-openapi-logging.test.ts`.
