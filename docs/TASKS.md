@@ -398,3 +398,10 @@ Port Swagger 2.0 vs OpenAPI 3.x detection from `openrewrite/rewrite-openapi` int
 ## T78 DONE 2026-12-03: Phase 8B — Console-logging hygiene detector
 Port console-logging detection from `openrewrite/rewrite-logging-frameworks` into `src/detect/console-logging.ts`.
 - Tests: `test/phase8-openapi-logging.test.ts`.
+
+## T79 DONE 2026-12-03: Phase 9A — Polyglot file-family classifier & ProgressReporter
+Port `OmniParser` file-family classification and `ProgressBar` / `NoopProgressBar` from `openrewrite/rewrite-polyglot` into `src/core/polyglot.ts`.
+
+## T80 DONE 2026-12-03: Phase 9B — Curated Node 24 recipe BOM bundles
+Port curated BOM recipe bundles from `openrewrite/rewrite-recipe-bom` into `src/recipes/bom.ts`.
+- Tests: `test/phase9-polyglot-bom.test.ts`.
