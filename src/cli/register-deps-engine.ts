@@ -13,6 +13,7 @@ import { buildDependencyGraph } from '../deps/graph.js';
 import { planDependencyUpgrade, type UpgradeStrategy } from '../deps/planner.js';
 import { applyDependencyPlan } from '../deps/apply.js';
 import { detectFrameworksAndTooling } from '../deps/frameworks.js';
+import { analyzeEcosystemDependencies } from '../deps/ecosystem-intel.js';
 
 export function registerDepsEngine(ctx: CliContext): void {
   ctx.withAudit(
@@ -30,6 +31,30 @@ export function registerDepsEngine(ctx: CliContext): void {
         `Duplicates: ${report.duplicates.length} | Peer conflicts: ${report.peerConflicts.length} | Cycles: ${report.cycles.length} | Missing: ${report.missingFromLockfile.length}`,
       ];
       return { exitCode: report.peerConflicts.length > 0 ? 1 : 0, stdoutText: lines.join('\n') + '\n' };
+    });
+  });
+
+  ctx.withAudit(
+    ctx.program
+      .command('deps-ecosystem <projectDir>')
+      .description('Run multi-version (14..24) ecosystem dependency intelligence, lockfile health, and transitive path analysis.')
+      .option('--from <major>', 'Source Node.js major', '18')
+      .option('--to <major>', 'Target Node.js major', '24')
+      .option('--json', 'Output as JSON'),
+  ).action(async (projectDir: string, opts: { from: string; to: string; json?: boolean }) => {
+    await ctx.run(async () => {
+      const report = await analyzeEcosystemDependencies(path.resolve(projectDir), {
+        fromMajor: Number(opts.from),
+        targetMajor: Number(opts.to),
+      });
+      const hasIncompat = report.summary.incompatible > 0;
+      if (opts.json) return { exitCode: hasIncompat ? 1 : 0, stdout: report };
+      const summary = [
+        `NEXUS Ecosystem Dependency Intelligence — Node ${report.fromMajor} -> ${report.targetMajor}`,
+        `Packages: ${report.summary.totalPackages} | Verified: ${report.summary.verifiedCompatible} | Incompatible: ${report.summary.incompatible} | Unknown: ${report.summary.unknownCompatibility}`,
+        `Native modules: ${report.summary.nativeModules} | Lockfile consistent: ${report.lockfileHealth.consistent}`,
+      ].join('\n');
+      return { exitCode: hasIncompat ? 1 : 0, stdoutText: summary + '\n' };
     });
   });
 

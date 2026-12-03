@@ -54,7 +54,7 @@ export interface ProjectPlan {
 
 export const PLAN_EXIT_CODES = { ok: 0, 'already-target': 0, unknown: 2, ambiguous: 2, unsupported: 2 } as const;
 
-export async function planProject(dir: string): Promise<ProjectPlan> {
+export async function planProject(dir: string, targetMajor: number = SUPPORTED_TARGET_MAJOR): Promise<ProjectPlan> {
   const scan = await scanProject(dir);
   const kb = loadKnowledgeBase();
   const sources: DeclaredVersion[] = [];
@@ -66,7 +66,7 @@ export async function planProject(dir: string): Promise<ProjectPlan> {
   for (const c of scan.ci) {
     for (const v of c.versions) if (!v.startsWith('file:')) add(c.file, 'ci', v); // "file:" points at .nvmrc and the like, already read
   }
-  const base = { project: dir, target: SUPPORTED_TARGET_MAJOR, sources, rungs: [] as Rung[], kbEntries: [] as KbEntry[], continuous: [] as KbEntry[], detectRules: [] as RuleMeta[], detectRulesAlreadyActive: [] as RuleMeta[], checkedOn: kb.checkedOn };
+  const base = { project: dir, target: targetMajor, sources, rungs: [] as Rung[], kbEntries: [] as KbEntry[], continuous: [] as KbEntry[], detectRules: [] as RuleMeta[], detectRulesAlreadyActive: [] as RuleMeta[], checkedOn: kb.checkedOn };
   const fail = (status: ProjectPlanStatus, reason: string, current: number | null = null, warnings: string[] = []): ProjectPlan => ({ ...base, status, reason, current, warnings });
 
   if (sources.length === 0) return fail('unknown', 'No Node.js version is declared in package.json, .nvmrc, .node-version, .tool-versions, a Dockerfile, a docker-compose file or a CI file that NEXUS reads. NEXUS does not guess.');
@@ -77,13 +77,13 @@ export async function planProject(dir: string): Promise<ProjectPlan> {
   const majors = sources.map((s) => s.major as number);
   const current = Math.min(...majors);
   const warnings = new Set(majors).size > 1 ? [`Declared sources name different majors (${[...new Set(majors)].sort((a, b) => a - b).join(', ')}). The lowest, ${current}, is used, which also covers the others.`] : [];
-  if (current < 14) return fail('unsupported', `The lowest declared major is ${current}. NEXUS supports upgrades from 14 through 23 to ${SUPPORTED_TARGET_MAJOR}.`, current, warnings);
-  if (current > SUPPORTED_TARGET_MAJOR) return fail('unsupported', `The lowest declared major is ${current}, above the target ${SUPPORTED_TARGET_MAJOR}. NEXUS supports upgrades from 14 through 23 to ${SUPPORTED_TARGET_MAJOR}.`, current, warnings);
-  if (current === SUPPORTED_TARGET_MAJOR) return fail('already-target', `Every declared version is already Node ${SUPPORTED_TARGET_MAJOR}.`, current, warnings);
+  if (current < 14) return fail('unsupported', `The lowest declared major is ${current}. NEXUS supports upgrades from 14 through 23 to ${targetMajor}.`, current, warnings);
+  if (current > targetMajor) return fail('unsupported', `The lowest declared major is ${current}, above the target ${targetMajor}. NEXUS supports upgrades from 14 through 23 to ${targetMajor}.`, current, warnings);
+  if (current === targetMajor) return fail('already-target', `Every declared version is already Node ${targetMajor}.`, current, warnings);
 
-  const from = planFromMajor(current, kb);
+  const from = planFromMajor(current, kb, targetMajor);
   return {
-    ...base, status: 'ok', reason: `Node ${current} to Node ${SUPPORTED_TARGET_MAJOR}: ${from.rungs.length} major(s) evaluated, one rung each.`, current, warnings,
+    ...base, status: 'ok', reason: `Node ${current} to Node ${targetMajor}: ${from.rungs.length} major(s) evaluated, one rung each.`, current, warnings,
     ...from,
   };
 }
@@ -92,15 +92,15 @@ export async function planProject(dir: string): Promise<ProjectPlan> {
  * The pure part of planProject (T51): the rungs, knowledge-base entries and detect rules for a service whose current major is known.
  * No file access. `planProject` calls it, so its output is unchanged; `nexus upgrade` calls it with an operator-given major.
  */
-export function planFromMajor(current: number, kb: KnowledgeBase = loadKnowledgeBase()): Pick<ProjectPlan, 'rungs' | 'kbEntries' | 'continuous' | 'detectRules' | 'detectRulesAlreadyActive'> {
-  const mp = planMigration(current, SUPPORTED_TARGET_MAJOR, kb);
+export function planFromMajor(current: number, kb: KnowledgeBase = loadKnowledgeBase(), targetMajor: number = SUPPORTED_TARGET_MAJOR): Pick<ProjectPlan, 'rungs' | 'kbEntries' | 'continuous' | 'detectRules' | 'detectRulesAlreadyActive'> {
+  const mp = planMigration(current, targetMajor, kb);
   const rungs: Rung[] = mp.majorsEvaluated.map((major) => {
     const kbEntries = mp.entries.filter((e) => e.introducedIn === major).map((e) => e.id);
     return { major, kbEntries, detectRules: ALL_RULES.filter((r) => r.sinceMajor === major).map((r) => r.id), noKnowledge: kbEntries.length === 0 };
   });
   return {
     rungs, kbEntries: mp.entries, continuous: mp.continuous,
-    detectRules: ALL_RULES.filter((r) => r.sinceMajor > current && r.sinceMajor <= SUPPORTED_TARGET_MAJOR),
+    detectRules: ALL_RULES.filter((r) => r.sinceMajor > current && r.sinceMajor <= targetMajor),
     detectRulesAlreadyActive: ALL_RULES.filter((r) => r.sinceMajor <= current),
   };
 }

@@ -14,7 +14,22 @@ import { createDefaultCompatibilityGraph } from '../intelligence/compat-graph.js
 import { runCompatibilityMonitor } from '../intelligence/compat-monitor.js';
 import { PortfolioCatalog } from '../portfolio/catalog.js';
 import { prioritizePortfolio } from '../portfolio/prioritizer.js';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { exportPortfolioReport } from '../portfolio/progress.js';
+import {
+  buildEnterpriseMigrationReport,
+  renderEnterpriseReport,
+  type EnterpriseReportFormat,
+} from '../reporting/intelligence-report.js';
+import {
+  analyzeFrameworkAndTsIntelligence,
+  filterFrameworkFindings,
+  type FindingDomainFilter,
+} from '../intelligence/framework-intelligence.js';
+import {
+  evaluateGovernanceCompliance,
+  type GovernancePolicy,
+} from '../enterprise/compliance-governance.js';
 
 export function registerIntelligence(ctx: CliContext): void {
   ctx.withAudit(
@@ -157,6 +172,114 @@ export function registerIntelligence(ctx: CliContext): void {
       const cat = new PortfolioCatalog(path.resolve(storeFile));
       const fmt = opts.format === 'csv' ? 'csv' : 'json';
       return { exitCode: 0, stdoutText: exportPortfolioReport(cat, opts.org, fmt) };
+    });
+  });
+
+  ctx.withAudit(
+    ctx.program
+      .command('intelligence-report <projectDir>')
+      .description('Generate an explainable migration readiness score, risk classification, CI policy gate result, and multi-format report.')
+      .option('--from <major>', 'Source Node.js major', '18')
+      .option('--to <major>', 'Target Node.js major', '24')
+      .option('--format <fmt>', 'json | md | html | csv | sarif', 'json')
+      .option('--out <file>', 'Write output to file instead of stdout')
+      .option('--fail-on-critical <n>', 'Max allowed critical findings for CI gate', '0')
+      .option('--min-completeness <n>', 'Minimum analysis completeness percentage', '50'),
+  ).action(async (projectDir: string, opts: { from: string; to: string; format: string; out?: string; failOnCritical: string; minCompleteness: string }) => {
+    await ctx.run(async () => {
+      const fmt = (['json', 'md', 'html', 'csv', 'sarif'].includes(opts.format) ? opts.format : 'json') as EnterpriseReportFormat;
+      const report = await buildEnterpriseMigrationReport(path.resolve(projectDir), {
+        fromMajor: Number(opts.from),
+        targetMajor: Number(opts.to),
+        policy: {
+          maxCriticalFindings: Number(opts.failOnCritical),
+          minCompletenessPct: Number(opts.minCompleteness),
+        },
+      });
+      const rendered = renderEnterpriseReport(report, fmt);
+      if (opts.out) {
+        const outAbs = path.resolve(opts.out);
+        mkdirSync(path.dirname(outAbs), { recursive: true });
+        writeFileSync(outAbs, rendered, 'utf8');
+      }
+      return { exitCode: report.policyResult.exitCode, stdoutText: opts.out ? '' : rendered };
+    });
+  });
+
+  ctx.withAudit(
+    ctx.program
+      .command('tech-stack <projectDir>')
+      .description('Detect language, framework, TypeScript config, build/test tools, and framework-aware migration findings.')
+      .option('--to <major>', 'Target Node.js major', '24')
+      .option('--domain <domain>', 'Filter findings: runtime | framework | typescript | build-tool | dependencies | application-source')
+      .option('--json', 'Output as JSON'),
+  ).action(async (projectDir: string, opts: { to: string; domain?: string; json?: boolean }) => {
+    await ctx.run(async () => {
+      const report = await analyzeFrameworkAndTsIntelligence(path.resolve(projectDir), Number(opts.to));
+      const filtered = filterFrameworkFindings(report.findings, opts.domain as FindingDomainFilter | undefined);
+      const out = { ...report, findings: filtered };
+      if (opts.json) return { exitCode: 0, stdout: out };
+      const lines = [
+        `Language: ${out.language}`,
+        `Frameworks: ${out.frameworks.map((f) => `${f.name}@${f.version ?? 'unknown'}`).join(', ') || 'none'}`,
+        `Build Tools: ${out.buildTools.map((b) => b.name).join(', ') || 'none'}`,
+        `Testing Tools: ${out.testingTools.map((t) => t.name).join(', ') || 'none'}`,
+        `Package Manager: ${out.packageManager?.name ?? 'unknown'}`,
+        `Findings: ${out.findings.length}`,
+      ];
+      return { exitCode: 0, stdoutText: lines.join('\n') + '\n' };
+    });
+  });
+
+  ctx.withAudit(
+    ctx.program
+      .command('governance-check <projectDir>')
+      .description('Evaluate enterprise runtime, dependency, migration, and validation governance policies.')
+      .option('--from <major>', 'Source Node.js major', '18')
+      .option('--to <major>', 'Target Node.js major', '24')
+      .option('--min-node <major>', 'Minimum approved Node.js major', '22')
+      .option('--json', 'Output as JSON'),
+  ).action(async (projectDir: string, opts: { from: string; to: string; minNode: string; json?: boolean }) => {
+    await ctx.run(async () => {
+      const report = await buildEnterpriseMigrationReport(path.resolve(projectDir), {
+        fromMajor: Number(opts.from),
+        targetMajor: Number(opts.to),
+      });
+      const baselinePolicies: GovernancePolicy[] = [
+        {
+          policyId: 'POL-RT-MIN',
+          name: 'Minimum Approved Node.js Runtime',
+          description: `Target runtime must be >= Node ${opts.minNode}.`,
+          category: 'runtime',
+          version: '1.0.0',
+          scope: 'organization',
+          conditions: { minimumNodeMajor: Number(opts.minNode) },
+          severity: 'Critical',
+          enforcementMode: 'Enforce',
+          effectiveDate: '2026-01-01T00:00:00Z',
+          owner: 'platform-governance',
+          mandatorySecurity: true,
+        },
+        {
+          policyId: 'POL-MIG-CRIT',
+          name: 'Zero Critical Unresolved Findings',
+          description: 'Block when critical unresolved findings exist.',
+          category: 'migration',
+          version: '1.0.0',
+          scope: 'organization',
+          conditions: { maxCriticalFindings: 0 },
+          severity: 'Critical',
+          enforcementMode: 'Enforce',
+          effectiveDate: '2026-01-01T00:00:00Z',
+          owner: 'platform-governance',
+        },
+      ];
+      const gov = evaluateGovernanceCompliance({ report, policies: baselinePolicies });
+      if (opts.json) return { exitCode: gov.exitCode, stdout: gov };
+      return {
+        exitCode: gov.exitCode,
+        stdoutText: `Outcome: ${gov.ciOutcome}\nViolations: ${gov.violations.length}\n`,
+      };
     });
   });
 }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { buildDependencyGraph, impactOf } from '../src/deps/graph.js';
 import { analyzeDependencyIntelligence } from '../src/deps/intelligence.js';
 import { classifyNativeModules } from '../src/deps/native.js';
+import { findWhyPaths } from '../src/core/dep-graph.js';
 
 const temps: string[] = [];
 afterEach(() => {
@@ -115,5 +116,41 @@ describe('Phase 3 Dependency Analysis Accuracy & Scale', () => {
     const badGraph = buildDependencyGraph(emptyDir);
     expect(badGraph.lockfileVersion).toBeNull();
     expect(Object.keys(badGraph.nodes)).toEqual([]);
+
+    expect(findWhyPaths(yarnDir, 'accepts')).toEqual([['express', 'accepts']]);
+    expect(findWhyPaths(emptyDir, 'accepts')).toEqual([]);
+  });
+
+  it('findWhyPaths traverses pnpm-lock.yaml transitive dependency chains', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'nexus-p3-pnpm-why-'));
+    temps.push(dir);
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'pnpm-why', dependencies: { express: '^4.18.0' } }));
+    writeFileSync(
+      path.join(dir, 'pnpm-lock.yaml'),
+      [
+        "lockfileVersion: '9.0'",
+        'importers:',
+        '  .:',
+        '    dependencies:',
+        '      express:',
+        '        specifier: ^4.18.0',
+        '        version: 4.19.2',
+        'packages:',
+        '  express@4.19.2:',
+        '    resolution: {integrity: sha512-x}',
+        '  body-parser@1.20.2:',
+        '    resolution: {integrity: sha512-y}',
+        '  qs@6.11.0:',
+        '    resolution: {integrity: sha512-z}',
+        'snapshots:',
+        '  express@4.19.2:',
+        '    dependencies:',
+        '      body-parser: 1.20.2',
+        '  body-parser@1.20.2:',
+        '    dependencies:',
+        '      qs: 6.11.0',
+      ].join('\n'),
+    );
+    expect(findWhyPaths(dir, 'qs')).toEqual([['express', 'body-parser', 'qs']]);
   });
 });

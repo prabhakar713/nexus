@@ -1,0 +1,14 @@
+{
+  "fixtureId": "cjs-esm-interop-app",
+  "applicationType": "cjs-esm-interop",
+  "moduleSystem": "mixed",
+  "sourceMajor": 16,
+  "targetMajor": 24,
+  "expectedFindings": ["nexus.util-is-buffer"],
+  "expectedRisk": "High",
+  "expectedRecommendations": ["Buffer.isBuffer"],
+  "expectedValidation": {
+    "baselineUnitTest": "passed",
+    "targetUnitTestAfterFix": "passed"
+  }
+}

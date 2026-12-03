@@ -1,0 +1,8 @@
+{
+  "name": "e2e-monorepo-root",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}

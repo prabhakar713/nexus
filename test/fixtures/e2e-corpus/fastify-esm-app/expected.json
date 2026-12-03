@@ -1,0 +1,13 @@
+{
+  "fixtureId": "fastify-esm-app",
+  "applicationType": "fastify-esm-service",
+  "moduleSystem": "esm",
+  "sourceMajor": 18,
+  "targetMajor": 24,
+  "expectedFindings": ["nexus.import-assertions-to-attributes", "nexus.fastify-5"],
+  "expectedRisk": "Medium",
+  "expectedRecommendations": ["with { type: 'json' }", "fastify.listen({ port, host })"],
+  "expectedValidation": {
+    "requiresRecipe": ["nexus.import-assertions-to-attributes"]
+  }
+}

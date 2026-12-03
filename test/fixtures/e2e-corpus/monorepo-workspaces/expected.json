@@ -1,0 +1,13 @@
+{
+  "fixtureId": "monorepo-workspaces",
+  "applicationType": "monorepo",
+  "moduleSystem": "commonjs",
+  "sourceMajor": 16,
+  "targetMajor": 24,
+  "expectedFindings": ["nexus.util-is-typeof", "legacy-engine-pkg"],
+  "expectedRisk": "Critical",
+  "expectedRecommendations": ["typeof val === 'string'", "Upgrade legacy-engine-pkg"],
+  "expectedValidation": {
+    "workspacesDetected": 2
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "@e2e/api-svc",
+  "version": "1.0.0",
+  "dependencies": {
+    "@e2e/shared-lib": "1.0.0",
+    "legacy-engine-pkg": "1.2.0"
+  }
+}

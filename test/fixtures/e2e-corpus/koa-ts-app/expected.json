@@ -1,0 +1,13 @@
+{
+  "fixtureId": "koa-ts-app",
+  "applicationType": "koa-typescript-app",
+  "moduleSystem": "typescript",
+  "sourceMajor": 16,
+  "targetMajor": 24,
+  "expectedFindings": ["nexus.fs-access-constants"],
+  "expectedRisk": "Medium",
+  "expectedRecommendations": ["fs.constants.R_OK", "new URL()"],
+  "expectedValidation": {
+    "staticAnalysis": "passed"
+  }
+}

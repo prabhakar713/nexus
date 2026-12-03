@@ -258,3 +258,208 @@ export async function scanProjectTwoPass(projectDir: string): Promise<{
   crossFileFindings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
   return { dir: root, filesScanned: parsedFiles.size, exportedAliases, crossFileFindings };
 }
+
+export {
+  analyzeCompatibilityV2,
+  type CompatibilityReportV2,
+  type CompatibilityV2Options,
+  type IntelligentFinding,
+} from '../compat/engine-v2.js';
+export {
+  CompatRuleRegistry,
+  createDefaultCompatRegistry,
+  DEFAULT_COMPAT_REGISTRY,
+  type CompatibilityRuleV2,
+  type DetectionStrategy,
+  type RuleDomain,
+} from '../compat/rule-registry.js';
+export {
+  buildEnterpriseMigrationReport,
+  evaluateCiPolicyGates,
+  renderEnterpriseReport,
+  scoreMigrationReadiness,
+  DEFAULT_SCORING_WEIGHTS,
+  type CertaintyLevel,
+  type CiPolicyConfig,
+  type CiPolicyGateResult,
+  type EnterpriseMigrationReport,
+  type EnterpriseReportFormat,
+  type FindingExplanation,
+  type ReadinessScoreReport,
+  type RemediationClass,
+  type RiskClassification,
+  type ScoreFactorBreakdown,
+  type ScoringWeights,
+  type UnifiedFinding,
+  type UnifiedSeverity,
+} from '../reporting/intelligence-report.js';
+export {
+  buildHardenedDockerArgs,
+  cleanupIsolatedWorkspace,
+  copyToIsolatedWorkspace,
+  resolveRuntimeImage,
+  runInIsolatedRuntime,
+  SUPPORTED_VALIDATION_MAJORS,
+  type ContainerCommandRunner,
+  type ContainerRuntimeSpec,
+  type IsolatedExecOptions,
+  type IsolatedExecResult,
+} from '../runtime/isolated-runner.js';
+export {
+  runIsolatedValidationPipeline,
+  type BaselineComparisonItem,
+  type ComparisonDelta,
+  type Pipeline15StageName,
+  type StageResultRecord,
+  type ValidationOutcome,
+  type ValidationPipelineV2Options,
+  type ValidationPipelineV2Report,
+} from '../runtime/validation-orchestrator.js';
+export {
+  analyzeEcosystemDependencies,
+  createHttpsRegistryProvider,
+  validateRegistryUrl,
+  NODE_MAJORS,
+  type EcosystemAnalysisOptions,
+  type EcosystemDependencyReport,
+  type LockfileHealthReport,
+  type NodeCompatibilityStatus,
+  type PackageEcosystemAssessment,
+  type RecommendationCategory,
+  type RegistryMetadataProvider,
+  type RegistryPackageMetadata,
+} from '../deps/ecosystem-intel.js';
+export {
+  analyzeAstProject,
+  createDefaultAstRegistry,
+  DEFAULT_AST_REGISTRY,
+  hasCandidateAstTokens,
+  AstRuleRegistry,
+  type AstAnalysisResult,
+  type AstFindingV2,
+  type AstProjectOptions,
+  type AstRule,
+} from '../ast/intelligence.js';
+export {
+  buildMigrationTransitionMatrix,
+  discoverNodeRuntimes,
+  SUPPORTED_NODE_MAJORS,
+  type DiscoveredRuntime,
+  type MigrationTransition,
+  type RuntimeDiscoveryReport,
+  type SupportedNodeMajor,
+} from '../e2e/runtime-discovery.js';
+export {
+  compareMigrationBehavior,
+  type BehaviorDimensionSnapshot,
+  type DimensionComparison,
+  type MigrationRegressionComparison,
+  type RegressionOutcomeClass,
+  type RuntimeBehaviorSnapshot,
+} from '../e2e/regression-comparator.js';
+export {
+  runE2eOrchestration,
+  runE2eScenario,
+  type ConsolidatedE2eReport,
+  type E2eScenarioOutcome,
+  type E2eScenarioResult,
+  type E2eScenarioSpec,
+} from '../e2e/orchestrator.js';
+export {
+  DEFAULT_SENSITIVE_EXCLUSIONS,
+  ProductionPlatformConfigSchema,
+  scanRepositoryBounded,
+  validateArchiveEntryPath,
+  validateProductionConfig,
+  validateSafeRepoPath,
+  type BoundedScanOptions,
+  type BoundedScanResult,
+  type ProductionPlatformConfig,
+} from '../security/repo-guard.js';
+export {
+  NexusLogger,
+  NexusMetricsCollector,
+  type LogSeverity,
+  type NexusMetricsSnapshot,
+  type StructuredLogEntry,
+} from '../observability/telemetry.js';
+export {
+  BoundedExecutionPool,
+  classifyFailure,
+  runWithRetry,
+  type FailureClass,
+  type RetryOptions,
+} from '../resilience/execution-guard.js';
+export {
+  anonymizeProjectId,
+  buildIntelligenceDashboardSummary,
+  calibrateConfidence,
+  compareKnowledgeVersions,
+  CrossProjectPatternStore,
+  explainFindingSafely,
+  INTELLIGENCE_VERSIONS,
+  MigrationOutcomeStore,
+  queryVersionedKnowledgeBase,
+  rankRecommendationsWithRationale,
+  type AiAssistedExplanation,
+  type CalibrationObservation,
+  type ConfidenceCalibrationReport,
+  type CrossProjectPattern,
+  type FeedbackEventKind,
+  type IntelligenceVersionManifest,
+  type MigrationOutcomeRecord,
+  type RankableRecommendation,
+  type RankedRecommendation,
+  type RecipeEffectivenessStats,
+  type VersionedKbEntry,
+} from '../intelligence/migration-intelligence.js';
+export {
+  analyzeFrameworkAndTsIntelligence,
+  analyzeFrameworkAstPatterns,
+  analyzeTypeScriptConfigDeep,
+  detectTechnologyStack,
+  filterFrameworkFindings,
+  type DetectedTechnology,
+  type FindingDomainFilter,
+  type FrameworkAstPatternHit,
+  type FrameworkFinding,
+  type FrameworkValidationProfile,
+  type TechnologyStackReport,
+  type TypeScriptConfigSummary,
+} from '../intelligence/framework-intelligence.js';
+export {
+  authorizeGovernanceAction,
+  evaluateGovernanceCompliance,
+  GovernanceAuditLog,
+  resolveEffectivePolicies,
+  type CiComplianceOutcome,
+  type GovernanceAuditRecord,
+  type GovernanceCategory,
+  type GovernanceComplianceReport,
+  type GovernanceEnforcementMode,
+  type GovernancePolicy,
+  type GovernancePolicyConditions,
+  type GovernanceScopeLevel,
+  type GovernanceSeverity,
+  type GovernanceViolation,
+  type PolicyConflict,
+  type PolicyException,
+} from '../enterprise/compliance-governance.js';
+export {
+  EnterprisePluginRuntime,
+  generatePluginTemplate,
+  type CustomCompatFinding,
+  type CustomCompatRule,
+  type CustomCompatRuleContext,
+  type EnterprisePluginGovernancePolicy,
+  type PluginLifecycleState,
+  type PluginRuntimeRecord,
+} from '../plugins/enterprise-runtime.js';
+export {
+  INTERNAL_COMPAT_PLUGIN_MANIFEST,
+  internalLegacyCryptoRule,
+} from '../plugins/examples/internal-compat-rule-plugin.js';
+export {
+  CUSTOM_RECIPE_PLUGIN_MANIFEST,
+  customBufferAllocRecipe,
+} from '../plugins/examples/custom-recipe-plugin.js';

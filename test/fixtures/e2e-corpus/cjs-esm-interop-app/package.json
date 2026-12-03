@@ -1,0 +1,8 @@
+{
+  "name": "e2e-cjs-esm-interop-app",
+  "version": "1.0.0",
+  "main": "index.cjs",
+  "scripts": {
+    "test": "node index.cjs"
+  }
+}

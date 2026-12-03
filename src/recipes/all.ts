@@ -20,6 +20,8 @@ import { removeRedundantElseRecipe } from './remove-redundant-else.js';
 import { allBranchesIdenticalRecipe } from './all-branches-identical.js';
 import { mergeCollapsibleIfRecipe } from './merge-collapsible-if.js';
 import { simplifyIfReturnBoolRecipe } from './simplify-if-return-bool.js';
+import { utilLogToConsoleLogRecipe } from './util-log-to-console-log.js';
+import { fsRmdirRecursiveRecipe } from './fs-rmdir-recursive.js';
 import type { Recipe, Risk, SemanticFixTier } from '../core/recipe.js';
 import type { ConfigRecipe } from './config/types.js';
 
@@ -39,6 +41,8 @@ const OPT_IN_RECIPES: Recipe[] = [
   allBranchesIdenticalRecipe,
   mergeCollapsibleIfRecipe,
   simplifyIfReturnBoolRecipe,
+  utilLogToConsoleLogRecipe,
+  fsRmdirRecursiveRecipe,
 ];
 const OPT_IN_CONFIG_RECIPES: ConfigRecipe[] = [
   tsconfigNodeNextRecipe,
