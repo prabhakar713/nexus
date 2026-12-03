@@ -374,3 +374,13 @@ Port GitLab CI `image:` Node version upgrade from `openrewrite/rewrite-gitlab` (
 ## T71 DONE 2026-12-03: Phase 5B — `nexus.config.github-action-node-runtime` opt-in config recipe
 Port GitHub Actions `actions/setup-node` major version bump (`@v1|@v2|@v3` -> `@v4`) and deprecated `runs.using: node12|node16` detection from `openrewrite/rewrite-github-actions` into `src/recipes/config/github-action-node-runtime.ts`.
 - Tests: `test/phase5-ci-recipes.test.ts`.
+
+## T72 DONE 2026-12-03: Phase 6A — `exportDataTablesContext` (from `rewrite-prethink`)
+Port size-bounded, chunked DataTable CSV + Markdown schema export from `openrewrite/rewrite-prethink` (`ExportContext.java`) into `src/core/prethink-export.ts`.
+
+## T73 DONE 2026-12-03: Phase 6B — `nexus.indexof-to-includes` opt-in recipe
+Port `IndexOfReplaceableByContains` from `openrewrite/rewrite-static-analysis` into `src/recipes/indexof-to-includes.ts`.
+
+## T74 DONE 2026-12-03: Phase 6C — `nexus.boolean-checks-not-inverted` opt-in recipe
+Port `BooleanChecksNotInverted` from `openrewrite/rewrite-static-analysis` into `src/recipes/boolean-checks-not-inverted.ts`.
+- Tests: `test/phase6-prethink-static.test.ts`.

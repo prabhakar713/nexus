@@ -13,6 +13,8 @@ import { preferOptionalChainRecipe } from './prefer-optional-chain.js';
 import { useObjectPropertyShorthandRecipe } from './use-object-property-shorthand.js';
 import { removeDuplicateObjectKeysRecipe } from './remove-duplicate-object-keys.js';
 import { orderImportsRecipe } from './order-imports.js';
+import { indexOfToIncludesRecipe } from './indexof-to-includes.js';
+import { booleanChecksNotInvertedRecipe } from './boolean-checks-not-inverted.js';
 import type { Recipe, Risk, SemanticFixTier } from '../core/recipe.js';
 import type { ConfigRecipe } from './config/types.js';
 
@@ -26,6 +28,8 @@ const OPT_IN_RECIPES: Recipe[] = [
   useObjectPropertyShorthandRecipe,
   removeDuplicateObjectKeysRecipe,
   orderImportsRecipe,
+  indexOfToIncludesRecipe,
+  booleanChecksNotInvertedRecipe,
 ];
 const OPT_IN_CONFIG_RECIPES: ConfigRecipe[] = [
   tsconfigNodeNextRecipe,
