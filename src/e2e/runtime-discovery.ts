@@ -66,6 +66,14 @@ function collectCandidateBinaries(extraSearchDirs: string[] = []): Array<{ bin: 
     { bin: process.execPath, source: 'execPath' },
   ];
 
+  const envBins = (process.env.NEXUS_EXTRA_NODE_BINS ?? '')
+    .split(path.delimiter)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const entry of envBins) {
+    if (existsSync(entry)) candidates.push({ bin: entry, source: 'tools' });
+  }
+
   const toolRoots = [
     ...extraSearchDirs,
     path.resolve(process.cwd(), '../.tools'),

@@ -28,6 +28,18 @@ import { analyzeDatabaseCloudAndApis, type DiscoveredApiRoute, type InfraDbAndAp
 import { analyzeKafkaArchitecture, type KafkaArchitectureReport } from '../intelligence/kafka-analyzer.js';
 import { verifyRuntimeExecution } from '../runtime/verifier.js';
 import type { PluginExtensionHost } from '../plugins/extension-host.js';
+import { analyzeHelmAndK8s, type HelmK8sReport } from '../scanner/helm-analyzer.js';
+import {
+  compareInventoryBaselines,
+  type InventoryBaselineDiff,
+  type InventorySnapshotLike,
+} from '../inventory/compare.js';
+import {
+  evaluateMigrationStatus,
+  type CheckOutcome,
+  type MandatoryCheckRecord,
+  type MigrationStatusEvaluation,
+} from '../reporting/status-model.js';
 
 export type ValidationStageKey =
   | 'syntax'
@@ -102,6 +114,9 @@ export interface MigrationValidationPipelineReport {
   kafkaReport?: KafkaArchitectureReport;
   apiAndInfraReport?: InfraDbAndApiReport;
   missingRoutes?: DiscoveredApiRoute[];
+  helmK8sReport?: HelmK8sReport;
+  inventoryDiff?: InventoryBaselineDiff;
+  migrationStatus: MigrationStatusEvaluation;
 }
 
 function hasScript(pkgJson: Record<string, unknown>, name: string): boolean {
@@ -136,6 +151,8 @@ export async function runValidationPipeline(
     waivers?: GateWaiver[];
     extensionHost?: PluginExtensionHost;
     baselineRoutes?: DiscoveredApiRoute[];
+    baselineInventory?: InventorySnapshotLike;
+    currentInventory?: InventorySnapshotLike;
     criticalFindingsCount?: number;
   } = {},
 ): Promise<MigrationValidationPipelineReport> {
@@ -286,6 +303,10 @@ export async function runValidationPipeline(
 
   const kafkaReport = await analyzeKafkaArchitecture(absDir);
   const apiAndInfraReport = await analyzeDatabaseCloudAndApis(absDir);
+  const helmK8sReport = await analyzeHelmAndK8s(absDir, targetMajor);
+  const inventoryDiff = opts.baselineInventory && opts.currentInventory
+    ? compareInventoryBaselines(opts.baselineInventory, opts.currentInventory)
+    : undefined;
   const missingRoutes: DiscoveredApiRoute[] = [];
   if (Array.isArray(opts.baselineRoutes) && opts.baselineRoutes.length > 0) {
     const currentSet = new Set(apiAndInfraReport.routes.map((r) => `${r.method} ${r.path}`));
@@ -294,7 +315,9 @@ export async function runValidationPipeline(
     }
   }
   const kafkaCritical = kafkaReport.findings.filter((f) => f.severity === 'must-fix').length;
-  const criticalTotal = (syntaxPassed ? 0 : syntaxErrors.length) + (opts.criticalFindingsCount ?? 0) + kafkaCritical;
+  const helmIncompatible = helmK8sReport.findings.filter((f) => f.status === 'incompatible-pin');
+  const helmNeedsReview = helmK8sReport.findings.filter((f) => f.status === 'needs-review');
+  const criticalTotal = (syntaxPassed ? 0 : syntaxErrors.length) + (opts.criticalFindingsCount ?? 0) + kafkaCritical + helmIncompatible.length;
 
   const allChecksOk =
     transformationCompleted &&
@@ -306,7 +329,9 @@ export async function runValidationPipeline(
     scriptOk.build &&
     runtimeValidationPassed &&
     pluginHooksOk &&
-    missingRoutes.length === 0;
+    missingRoutes.length === 0 &&
+    !inventoryDiff?.regressionDetected &&
+    helmIncompatible.length === 0;
 
   const qualityGates = evaluateQualityGates(
     {
@@ -348,19 +373,40 @@ export async function runValidationPipeline(
     },
     {
       area: 'Framework & Infra',
-      status: !frameworkCompatPassed ? 'requires-manual-verification' : 'passed',
-      evidence: stageOf('framework')?.detail ?? 'evaluated',
+      status: helmIncompatible.length > 0 ? 'failed' : (!frameworkCompatPassed || helmNeedsReview.length > 0 ? 'requires-manual-verification' : 'passed'),
+      evidence: `${stageOf('framework')?.detail ?? 'evaluated'}; Helm/K8s: ${helmK8sReport.filesScanned} file(s), ${helmIncompatible.length} incompatible, ${helmNeedsReview.length} review`,
     },
   ];
   const unresolvedBlockers = [
     ...stages.filter((s) => s.status === 'failed').map((s) => `${s.stage}: ${s.detail}`),
     ...(missingRoutes.length > 0 ? [`Missing API routes: ${missingRoutes.map((r) => `${r.method} ${r.path}`).join(', ')}`] : []),
+    ...(inventoryDiff?.regressionDetected
+      ? [`Inventory baseline regression: ${[...inventoryDiff.missingRoutes, ...inventoryDiff.missingConsumers, ...inventoryDiff.missingProducers, ...inventoryDiff.missingScheduledJobs, ...inventoryDiff.missingEntryPoints].join(', ')}`]
+      : []),
     ...kafkaReport.findings.filter((f) => f.severity === 'must-fix').map((f) => `Kafka: ${f.title}`),
+    ...helmIncompatible.map((h) => `Helm/K8s: ${h.message} (${h.file}:${h.line})`),
   ];
   const manualVerificationRequired = [
     ...(!frameworkCompatPassed ? [`Framework upgrade review needed (${fwIssues} item(s))`] : []),
     ...kafkaReport.findings.filter((f) => f.kind === 'requires-runtime-broker').map((f) => f.title),
+    ...helmNeedsReview.map((h) => `Helm/K8s review: ${h.message} (${h.file}:${h.line})`),
   ];
+
+  const toCheckOutcome = (s: PipelineStageOutcome | undefined): CheckOutcome => {
+    if (!s || s.status === 'skipped') return 'not-run';
+    return s.status === 'passed' ? 'passed' : 'failed';
+  };
+  const mandatoryKeys: ValidationStageKey[] = ['syntax', 'typecheck', 'dependencies', 'build', 'tests', 'runtime'];
+  const mandatoryChecks: MandatoryCheckRecord[] = mandatoryKeys.map((k) => ({
+    name: k,
+    status: toCheckOutcome(stageOf(k)),
+  }));
+  const migrationStatus = evaluateMigrationStatus({
+    criticalUnresolved: criticalTotal,
+    nonCriticalOpen: manualVerificationRequired.length,
+    mandatoryChecks,
+    behaviorDiffRegression: Boolean(inventoryDiff?.regressionDetected || missingRoutes.length > 0),
+  });
 
   return {
     schema: 1,
@@ -384,6 +430,9 @@ export async function runValidationPipeline(
     manualVerificationRequired,
     kafkaReport,
     apiAndInfraReport,
+    helmK8sReport,
+    ...(inventoryDiff ? { inventoryDiff } : {}),
+    migrationStatus,
     ...(missingRoutes.length > 0 ? { missingRoutes } : {}),
   };
 }

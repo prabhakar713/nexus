@@ -35,16 +35,20 @@ describe('E2E Runtime Matrix, Real Execution & Regression Comparator (Task 9)', 
 
   it('discovers real local Node.js runtimes and honestly marks unavailable runtimes as environment-failure', async () => {
     const discovery = discoverNodeRuntimes();
-    expect(discovery.runtimes[24].available).toBe(true);
-    expect(discovery.runtimes[24].binPath).toBeTruthy();
+    const activeMajor = Number(process.versions.node.split('.')[0]) as (typeof SUPPORTED_NODE_MAJORS)[number];
+    if ((SUPPORTED_NODE_MAJORS as readonly number[]).includes(activeMajor)) {
+      expect(discovery.runtimes[activeMajor].available).toBe(true);
+      expect(discovery.runtimes[activeMajor].binPath).toBeTruthy();
+    }
 
-    // Unavailable runtime (e.g., Node 18 when not installed) must NEVER be faked as passed
-    if (!discovery.runtimes[18].available) {
+    // Unavailable runtime must NEVER be faked as passed
+    const missingMajor = SUPPORTED_NODE_MAJORS.find((m) => !discovery.runtimes[m].available);
+    if (missingMajor) {
       const res = await runE2eScenario(
         {
-          id: 'unavailable-18-to-24',
+          id: `unavailable-${missingMajor}-to-24`,
           fixtureDir: path.join(CORPUS_DIR, 'express-node16-app'),
-          fromMajor: 18,
+          fromMajor: missingMajor,
           toMajor: 24,
         },
         discovery,

@@ -21,6 +21,7 @@ import {
   renderEnterpriseReport,
   type EnterpriseReportFormat,
 } from '../reporting/intelligence-report.js';
+import { createSnapshotRegistryProvider } from '../deps/snapshot-import.js';
 import {
   analyzeFrameworkAndTsIntelligence,
   filterFrameworkFindings,
@@ -184,13 +185,15 @@ export function registerIntelligence(ctx: CliContext): void {
       .option('--format <fmt>', 'json | md | html | csv | sarif', 'json')
       .option('--out <file>', 'Write output to file instead of stdout')
       .option('--fail-on-critical <n>', 'Max allowed critical findings for CI gate', '0')
-      .option('--min-completeness <n>', 'Minimum analysis completeness percentage', '50'),
-  ).action(async (projectDir: string, opts: { from: string; to: string; format: string; out?: string; failOnCritical: string; minCompleteness: string }) => {
+      .option('--min-completeness <n>', 'Minimum analysis completeness percentage', '50')
+      .option('--snapshot <file>', 'Offline registry snapshot JSON/NDJSON file'),
+  ).action(async (projectDir: string, opts: { from: string; to: string; format: string; out?: string; failOnCritical: string; minCompleteness: string; snapshot?: string }) => {
     await ctx.run(async () => {
       const fmt = (['json', 'md', 'html', 'csv', 'sarif'].includes(opts.format) ? opts.format : 'json') as EnterpriseReportFormat;
       const report = await buildEnterpriseMigrationReport(path.resolve(projectDir), {
         fromMajor: Number(opts.from),
         targetMajor: Number(opts.to),
+        ...(opts.snapshot ? { registryProvider: createSnapshotRegistryProvider(path.resolve(opts.snapshot)) } : {}),
         policy: {
           maxCriticalFindings: Number(opts.failOnCritical),
           minCompletenessPct: Number(opts.minCompleteness),

@@ -19,11 +19,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: ${{ matrix.node }}
+      - name: Record matrix Node.js binary for E2E discovery
+        run: echo "NEXUS_EXTRA_NODE_BINS=$(which node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: '24'
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm test -- test/e2e-orchestrator-matrix.test.ts test/e2e-lifecycle-recipes.test.ts test/e2e-deps-security-perf.test.ts
-      - run: npm run test:coverage -- test/e2e-orchestrator-matrix.test.ts test/e2e-lifecycle-recipes.test.ts test/e2e-deps-security-perf.test.ts

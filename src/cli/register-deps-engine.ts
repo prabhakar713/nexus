@@ -14,6 +14,7 @@ import { planDependencyUpgrade, type UpgradeStrategy } from '../deps/planner.js'
 import { applyDependencyPlan } from '../deps/apply.js';
 import { detectFrameworksAndTooling } from '../deps/frameworks.js';
 import { analyzeEcosystemDependencies } from '../deps/ecosystem-intel.js';
+import { createSnapshotRegistryProvider } from '../deps/snapshot-import.js';
 
 export function registerDepsEngine(ctx: CliContext): void {
   ctx.withAudit(
@@ -40,12 +41,14 @@ export function registerDepsEngine(ctx: CliContext): void {
       .description('Run multi-version (14..24) ecosystem dependency intelligence, lockfile health, and transitive path analysis.')
       .option('--from <major>', 'Source Node.js major', '18')
       .option('--to <major>', 'Target Node.js major', '24')
+      .option('--snapshot <file>', 'Offline registry snapshot JSON/NDJSON file')
       .option('--json', 'Output as JSON'),
-  ).action(async (projectDir: string, opts: { from: string; to: string; json?: boolean }) => {
+  ).action(async (projectDir: string, opts: { from: string; to: string; snapshot?: string; json?: boolean }) => {
     await ctx.run(async () => {
       const report = await analyzeEcosystemDependencies(path.resolve(projectDir), {
         fromMajor: Number(opts.from),
         targetMajor: Number(opts.to),
+        ...(opts.snapshot ? { registryProvider: createSnapshotRegistryProvider(path.resolve(opts.snapshot)) } : {}),
       });
       const hasIncompat = report.summary.incompatible > 0;
       if (opts.json) return { exitCode: hasIncompat ? 1 : 0, stdout: report };

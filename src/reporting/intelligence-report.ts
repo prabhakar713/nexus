@@ -17,9 +17,19 @@ import path from 'node:path';
 import { redactSecrets } from '../core/egress.js';
 import type { Confidence } from '../core/confidence.js';
 import { analyzeCompatibilityV2, type CompatibilityReportV2 } from '../compat/engine-v2.js';
-import { analyzeEcosystemDependencies, type EcosystemDependencyReport } from '../deps/ecosystem-intel.js';
+import { analyzeEcosystemDependencies, type EcosystemDependencyReport, type RegistryMetadataProvider } from '../deps/ecosystem-intel.js';
 import type { ValidationOutcome, ValidationPipelineV2Report } from '../runtime/validation-orchestrator.js';
 import { NEXUS_VERSION } from '../core/version.js';
+import {
+  evaluateMigrationStatus,
+  type CheckOutcome,
+  type MandatoryCheckRecord,
+  type MigrationStatusEvaluation,
+} from './status-model.js';
+import {
+  toEightFieldEvidence,
+  type EightFieldEvidenceRecommendation,
+} from './evidence-template.js';
 
 export type UnifiedSeverity = 'critical' | 'high' | 'medium' | 'low' | 'informational' | 'unknown';
 export type CertaintyLevel =
@@ -198,6 +208,12 @@ export interface EnterpriseMigrationReport {
     status: ValidationOutcome | 'not-run';
     notes: string;
   }>;
+  migrationStatus: MigrationStatusEvaluation;
+  evidenceRecommendations: EightFieldEvidenceRecommendation[];
+  notEvaluated: {
+    packages: string[];
+    checks: string[];
+  };
 }
 
 function mapSeverity(raw: string): UnifiedSeverity {
@@ -398,6 +414,7 @@ export async function buildEnterpriseMigrationReport(
     weights?: ScoringWeights;
     compatReport?: CompatibilityReportV2;
     depsReport?: EcosystemDependencyReport;
+    registryProvider?: RegistryMetadataProvider;
   } = {},
 ): Promise<EnterpriseMigrationReport> {
   const absDir = path.resolve(projectDir);
@@ -413,6 +430,7 @@ export async function buildEnterpriseMigrationReport(
   const deps = opts.depsReport ?? await analyzeEcosystemDependencies(absDir, {
     fromMajor: compat.currentNode,
     targetMajor: compat.targetNode,
+    ...(opts.registryProvider ? { registryProvider: opts.registryProvider } : {}),
   });
   const validation = opts.validationReport ?? null;
   const validationStatus: ValidationOutcome | 'not-run' = validation ? validation.overallOutcome : 'not-run';
@@ -503,6 +521,28 @@ export async function buildEnterpriseMigrationReport(
   const autoFixesAvailable = findings.filter((f) => f.recipeIds.length > 0).length;
   const manualActionsRequired = findings.filter((f) => f.remediationClass === 'developer-intervention-required').length;
 
+  const mapValidationOutcome = (s: ValidationOutcome): CheckOutcome => {
+    if (s === 'passed') return 'passed';
+    if (s === 'skipped' || s === 'inconclusive') return 'not-run';
+    return 'failed';
+  };
+  const mandatoryChecks: MandatoryCheckRecord[] = validation
+    ? (validation.stages.filter((s) => s.required).length > 0
+      ? validation.stages.filter((s) => s.required).map((s) => ({ name: s.stage, status: mapValidationOutcome(s.status) }))
+      : [{ name: 'runtime-validation', status: mapValidationOutcome(validation.overallOutcome) }])
+    : [{ name: 'runtime-validation', status: 'not-run' }];
+
+  const migrationStatus = evaluateMigrationStatus({
+    criticalUnresolved,
+    nonCriticalOpen: Math.max(0, findings.length - criticalUnresolved),
+    mandatoryChecks,
+  });
+  const evidenceRecommendations = findings.map(toEightFieldEvidence);
+  const notEvaluated = {
+    packages: deps.packages.filter((p) => p.targetNodeCompat === 'unknown').map((p) => p.name),
+    checks: mandatoryChecks.filter((c) => c.status === 'not-run').map((c) => c.name),
+  };
+
   return {
     schema: 1,
     nexusVersion: NEXUS_VERSION,
@@ -565,6 +605,9 @@ export async function buildEnterpriseMigrationReport(
         notes: validation ? `Validated in ${validation.durationMs}ms` : 'Runtime validation not executed',
       },
     ],
+    migrationStatus,
+    evidenceRecommendations,
+    notEvaluated,
   };
 }
 
@@ -590,7 +633,12 @@ export function renderEnterpriseReport(report: EnterpriseMigrationReport, format
       `- **Analysis Completeness:** ${report.scoring.analysisCompletenessPct}%`,
       `- **Evidence Confidence:** ${report.scoring.evidenceConfidence}`,
       `- **Validation Status:** ${report.scoring.validationStatus}`,
+      `- **Migration Status:** ${report.migrationStatus.status} (${report.migrationStatus.reasons.join(' ')})`,
       `- **CI Policy Gate:** ${report.policyResult.passed ? 'PASSED' : 'FAILED'}`,
+      '',
+      '## Not Evaluated',
+      `- **Packages (${report.notEvaluated.packages.length}):** ${report.notEvaluated.packages.slice(0, 20).join(', ') || 'none'}${report.notEvaluated.packages.length > 20 ? ` (+${report.notEvaluated.packages.length - 20} more)` : ''}`,
+      `- **Checks (${report.notEvaluated.checks.length}):** ${report.notEvaluated.checks.join(', ') || 'none'}`,
       '',
       '## Findings',
       '| Finding ID | Rule | File | Line | Severity | Confidence | Auto-Fix |',
@@ -635,7 +683,8 @@ export function renderEnterpriseReport(report: EnterpriseMigrationReport, format
     '<!doctype html><html><head><meta charset="utf-8"><title>NEXUS Intelligence Report</title>',
     '<style>body{font-family:system-ui,sans-serif;margin:2rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:8px;text-align:left}</style></head><body>',
     `<h1>NEXUS Migration Report (Node ${report.fromMajor} &rarr; ${report.targetMajor})</h1>`,
-    `<p><strong>Readiness:</strong> ${report.scoring.readinessScore}/100 | <strong>Completeness:</strong> ${report.scoring.analysisCompletenessPct}% | <strong>Confidence:</strong> ${report.scoring.evidenceConfidence} | <strong>Validation:</strong> ${escapeHtml(String(report.scoring.validationStatus))}</p>`,
+    `<p><strong>Readiness:</strong> ${report.scoring.readinessScore}/100 | <strong>Completeness:</strong> ${report.scoring.analysisCompletenessPct}% | <strong>Confidence:</strong> ${report.scoring.evidenceConfidence} | <strong>Validation:</strong> ${escapeHtml(String(report.scoring.validationStatus))} | <strong>Migration Status:</strong> ${escapeHtml(report.migrationStatus.status)}</p>`,
+    `<p><strong>Not Evaluated:</strong> ${report.notEvaluated.packages.length} package(s), ${report.notEvaluated.checks.length} check(s)</p>`,
     '<table><thead><tr><th>ID</th><th>Rule</th><th>Location</th><th>Severity</th><th>Confidence</th><th>Remediation</th></tr></thead><tbody>',
     rows,
     '</tbody></table></body></html>\n',

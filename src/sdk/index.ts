@@ -463,3 +463,39 @@ export {
   CUSTOM_RECIPE_PLUGIN_MANIFEST,
   customBufferAllocRecipe,
 } from '../plugins/examples/custom-recipe-plugin.js';
+export {
+  createSnapshotRegistryProvider,
+  parseRegistrySnapshotFile,
+  type RegistrySnapshotEntry,
+} from '../deps/snapshot-import.js';
+export {
+  analyzeHelmAndK8s,
+  type HelmK8sFinding,
+  type HelmK8sReport,
+} from '../scanner/helm-analyzer.js';
+export {
+  compareInventoryBaselines,
+  type InventoryBaselineDiff,
+  type InventorySnapshotLike,
+} from '../inventory/compare.js';
+export {
+  runCheckpointedSteps,
+  type CheckpointedRunResult,
+  type CheckpointedStep,
+} from '../enterprise/transaction.js';
+export {
+  evaluateMigrationStatus,
+  type CheckOutcome,
+  type MandatoryCheckRecord,
+  type MigrationLifecycleStatus,
+  type MigrationStatusEvaluation,
+} from '../reporting/status-model.js';
+export {
+  NODE_DEPRECATION_COVERAGE_MATRIX,
+  verifyRuleCoverageMatrix,
+  type DeprecationCoverageEntry,
+} from '../compat/rule-coverage-matrix.js';
+export {
+  toEightFieldEvidence,
+  type EightFieldEvidenceRecommendation,
+} from '../reporting/evidence-template.js';

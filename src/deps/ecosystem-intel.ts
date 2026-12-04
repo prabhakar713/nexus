@@ -64,6 +64,13 @@ export interface PackageEcosystemAssessment {
   introducedByPaths: string[][];
   explanation: string;
   evidenceSources: string[];
+  offlineSignals?: {
+    enginesNode: string | null;
+    hasInstallScript: boolean;
+    nativeHint: string | null;
+    optional: boolean;
+    signalClass: 'evaluated' | 'signalled' | 'not-evaluated';
+  };
 }
 
 export interface LockfileHealthReport {
@@ -99,6 +106,13 @@ export interface EcosystemDependencyReport {
     nativeModules: number;
     safeOrMinorUpgrades: number;
     majorOrManualRequired: number;
+  };
+  coverage?: {
+    totalLocked: number;
+    evaluated: number;
+    signalled: number;
+    notEvaluated: number;
+    notEvaluatedDirectDeps: string[];
   };
 }
 
@@ -306,14 +320,16 @@ export async function analyzeEcosystemDependencies(
     const regMeta = opts.registryProvider
       ? await opts.registryProvider.getPackageMetadata(node.name, opts.signal)
       : null;
+    const effectiveEnginesNode =
+      node.enginesNode ?? (installedVersion ? regMeta?.enginesByVersion[installedVersion] ?? null : null);
 
     const brokenIn24 = planRec?.action === 'replace' || compatRec?.node24Support === 'broken' || compatRec?.node24Support === 'not-supported';
     const nodeMatrix: Record<number, NodeCompatibilityStatus> = {};
     for (const m of NODE_MAJORS) {
-      nodeMatrix[m] = evaluateNodeCompatForVersion(node.enginesNode, compatRec, m, m === 24 && brokenIn24);
+      nodeMatrix[m] = evaluateNodeCompatForVersion(effectiveEnginesNode, compatRec, m, m === 24 && brokenIn24);
     }
-    const currentNodeCompat = nodeMatrix[fromMajor] ?? evaluateNodeCompatForVersion(node.enginesNode, compatRec, fromMajor, false);
-    const targetNodeCompat = nodeMatrix[targetMajor] ?? evaluateNodeCompatForVersion(node.enginesNode, compatRec, targetMajor, brokenIn24);
+    const currentNodeCompat = nodeMatrix[fromMajor] ?? evaluateNodeCompatForVersion(effectiveEnginesNode, compatRec, fromMajor, false);
+    const targetNodeCompat = nodeMatrix[targetMajor] ?? evaluateNodeCompatForVersion(effectiveEnginesNode, compatRec, targetMajor, brokenIn24);
 
     const candidateFromReg = selectCompatibleTargetVersion(installedVersion, regMeta, targetMajor);
     const recommendedVersion = candidateFromReg ?? planRec?.recommendedTarget ?? null;
@@ -358,6 +374,13 @@ export async function analyzeEcosystemDependencies(
     if (nativeRisk) evidenceSources.push(`native:${nativeRisk.abiKind}`);
     if (securityRisk) evidenceSources.push(`advisory:${securityRisk}`);
 
+    const signalClass: 'evaluated' | 'signalled' | 'not-evaluated' =
+      targetNodeCompat !== 'unknown'
+        ? 'evaluated'
+        : node.enginesNode || nativeRisk || peerImpact.length > 0 || node.dependencyType === 'optional'
+          ? 'signalled'
+          : 'not-evaluated';
+
     const explanation = planRec?.reason
       ?? (targetNodeCompat === 'incompatible'
         ? `${node.name}@${installedVersion ?? 'unknown'} does not support Node ${targetMajor} (engines.node: ${node.enginesNode ?? 'none'}).`
@@ -383,6 +406,13 @@ export async function analyzeEcosystemDependencies(
       introducedByPaths,
       explanation,
       evidenceSources,
+      offlineSignals: {
+        enginesNode: node.enginesNode ?? null,
+        hasInstallScript: Boolean(nativeRisk),
+        nativeHint: nativeRisk?.abiKind ?? null,
+        optional: node.dependencyType === 'optional',
+        signalClass,
+      },
     });
   }
 
@@ -453,6 +483,15 @@ export async function analyzeEcosystemDependencies(
       nativeModules: nativeReport.modules.length,
       safeOrMinorUpgrades: packages.filter((p) => p.category === 'safe-patch' || p.category === 'minor-upgrade').length,
       majorOrManualRequired: packages.filter((p) => p.category === 'major-upgrade' || p.category === 'runtime-compat-required' || p.category === 'manual-review-required').length,
+    },
+    coverage: {
+      totalLocked: packages.length,
+      evaluated: packages.filter((p) => p.offlineSignals?.signalClass === 'evaluated').length,
+      signalled: packages.filter((p) => p.offlineSignals?.signalClass === 'signalled').length,
+      notEvaluated: packages.filter((p) => p.offlineSignals?.signalClass === 'not-evaluated').length,
+      notEvaluatedDirectDeps: packages
+        .filter((p) => p.offlineSignals?.signalClass === 'not-evaluated' && p.dependencyType !== 'transitive')
+        .map((p) => p.name),
     },
   };
 }
