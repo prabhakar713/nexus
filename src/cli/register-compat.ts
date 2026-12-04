@@ -14,6 +14,7 @@ import path from 'node:path';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import type { CliContext } from '../core/cmd.js';
 import { analyzeCompatibility } from '../compat/analyzer.js';
+import { analyzeCompatibilityV2 } from '../compat/engine-v2.js';
 import { getCompatKB } from '../compat/knowledge-base.js';
 import type { CompatAnalysisResult } from '../compat/types.js';
 
@@ -116,11 +117,27 @@ export function registerCompat(ctx: CliContext): void {
       .option('--from <major>', 'Source Node.js major (e.g. 18)')
       .option('--to <major>', 'Target Node.js major (e.g. 24)')
       .option('--json', 'Output full JSON result instead of summary table')
-      .option('--kb-only', 'Skip AST detection; KB rules only (faster)'),
-  ).action(async (dir: string | undefined, opts: { from?: string; to?: string; json?: boolean; kbOnly?: boolean }) => {
+      .option('--kb-only', 'Skip AST detection; KB rules only (faster)')
+      .option('--v2', 'Use the v2 Compatibility Intelligence Engine (scanner + AST + deps + native)')
+      .option('--type-aware', 'Enable TypeScript TypeChecker disambiguation (with --v2)'),
+  ).action(async (dir: string | undefined, opts: { from?: string; to?: string; json?: boolean; kbOnly?: boolean; v2?: boolean; typeAware?: boolean }) => {
     await ctx.run(async () => {
       const { from, to } = parseFromTo(opts);
       const projectDir = path.resolve(dir ?? '.');
+      if (opts.v2) {
+        const v2 = await analyzeCompatibilityV2(projectDir, {
+          fromMajor: from,
+          targetMajor: to,
+          typeAware: opts.typeAware === true,
+        });
+        const hasErrors = v2.findings.some((f) => f.severity === 'error' || f.severity === 'must-fix');
+        if (opts.json) return { exitCode: hasErrors ? 1 : 0, stdout: v2 };
+        const summary = [
+          `NEXUS Compatibility v2 — Node ${v2.currentNode} -> ${v2.targetNode} (${v2.intermediateHops.map((h) => `${h.from}->${h.to}`).join(', ')})`,
+          `Findings: ${v2.stats.totalFindings} (auto-fixable: ${v2.stats.autoFixableFindings}) in ${v2.stats.durationMs}ms`,
+        ].join('\n');
+        return { exitCode: hasErrors ? 1 : 0, stdoutText: summary + '\n' };
+      }
       const result = await analyzeCompatibility(projectDir, from, to, { kbOnly: opts.kbOnly });
 
       const hasCriticalOrHigh = result.summary.critical > 0 || result.summary.high > 0;

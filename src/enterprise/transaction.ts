@@ -270,3 +270,64 @@ export function abortAndRollbackTransaction(
   releaseMigrationLock(tx.projectDir, tx.migrationId);
   return { rollback };
 }
+
+export interface CheckpointedStep {
+  id: string;
+  run: () => Promise<void> | void;
+}
+
+export interface CheckpointedRunResult {
+  migrationId: string;
+  completedSteps: string[];
+  skippedAlreadyDone: string[];
+  resumed: boolean;
+}
+
+/**
+ * WS7.2 Checkpoint & Resume Runner: persists completed step IDs to
+ * `.nexus-enterprise/checkpoints/<migrationId>.json` so interrupted runs
+ * resume from the next incomplete step without repeating completed work.
+ */
+export async function runCheckpointedSteps(
+  projectDir: string,
+  migrationId: string,
+  steps: CheckpointedStep[],
+  signal?: AbortSignal,
+): Promise<CheckpointedRunResult> {
+  const cpDir = path.join(enterpriseDir(projectDir), 'checkpoints');
+  mkdirSync(cpDir, { recursive: true });
+  const cpFile = path.join(cpDir, `${migrationId.replace(/[^a-zA-Z0-9._-]/g, '_')}.json`);
+
+  let doneSet = new Set<string>();
+  let resumed = false;
+  if (existsSync(cpFile)) {
+    try {
+      const parsed = JSON.parse(readFileSync(cpFile, 'utf8')) as { completedSteps?: string[] };
+      doneSet = new Set(parsed.completedSteps ?? []);
+      resumed = doneSet.size > 0;
+    } catch {
+      doneSet = new Set();
+    }
+  }
+
+  const skippedAlreadyDone: string[] = [];
+  for (const step of steps) {
+    if (signal?.aborted) {
+      throw new Error(`Migration ${migrationId} cancelled via AbortSignal at step ${step.id}.`);
+    }
+    if (doneSet.has(step.id)) {
+      skippedAlreadyDone.push(step.id);
+      continue;
+    }
+    await step.run();
+    doneSet.add(step.id);
+    writeFileSync(cpFile, JSON.stringify({ migrationId, completedSteps: [...doneSet], updatedAt: new Date().toISOString() }, null, 2) + '\n');
+  }
+
+  return {
+    migrationId,
+    completedSteps: [...doneSet],
+    skippedAlreadyDone,
+    resumed,
+  };
+}

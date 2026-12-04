@@ -4,11 +4,14 @@
  *   nexus classify-failure --message <text> [--json]
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { CliContext } from '../core/cmd.js';
 import { runAutonomousDiagnostics, renderDiagnosticsMarkdown } from '../healing/diagnostics.js';
 import { classifyFailure } from '../healing/failure-classifier.js';
+import { runValidationPipeline } from '../healing/validation-pipeline.js';
+import { runInventory } from '../commands/inventory.js';
+import type { InventorySnapshotLike } from '../inventory/compare.js';
 import { detectInDir } from '../detect/index.js';
 import { analyzeDependencyIntelligence } from '../deps/intelligence.js';
 import { discoverEnterpriseInventory } from '../enterprise/multi-service.js';
@@ -108,6 +111,44 @@ export function registerHealing(ctx: CliContext): void {
         (r) => `[${r.id}] (${r.riskLevel.toUpperCase()}) ${r.problem} — ${r.recommendedFix} [${r.automationAvailability ?? (r.automationAvailable ? 'auto' : 'manual')}]`,
       );
       return { exitCode: 0, stdoutText: (lines.length ? lines.join('\n') : 'No recommendations found.') + '\n' };
+    });
+  });
+
+  ctx.withAudit(
+    ctx.program
+      .command('pipeline-validate <projectDir>')
+      .description('Run the unified validation pipeline (syntax, typecheck, deps, scripts, runtime, Helm/K8s, inventory diff, and strict status model).')
+      .option('--from <major>', 'Source Node.js major', '18')
+      .option('--to <major>', 'Target Node.js major', '24')
+      .option('--execute-scripts', 'Execute npm run lint/test/build scripts when present')
+      .option('--runtime-entry <file>', 'Run runtime startup probe against entry file')
+      .option('--baseline-inventory <file>', 'Compare against baseline inventory JSON snapshot')
+      .option('--json', 'Output as JSON'),
+  ).action(async (projectDir: string, opts: { from: string; to: string; executeScripts?: boolean; runtimeEntry?: string; baselineInventory?: string; json?: boolean }) => {
+    await ctx.run(async () => {
+      const absDir = path.resolve(projectDir);
+      const baselineInventory = opts.baselineInventory
+        ? (JSON.parse(readFileSync(path.resolve(opts.baselineInventory), 'utf8')) as InventorySnapshotLike)
+        : undefined;
+      const currentInventory = baselineInventory
+        ? (runInventory({ dir: absDir, format: 'json' }).stdout as InventorySnapshotLike)
+        : undefined;
+      const report = await runValidationPipeline(absDir, {
+        fromMajor: Number(opts.from),
+        targetMajor: Number(opts.to),
+        executeScripts: Boolean(opts.executeScripts),
+        ...(opts.runtimeEntry ? { runtimeEntry: opts.runtimeEntry } : {}),
+        ...(baselineInventory && currentInventory ? { baselineInventory, currentInventory } : {}),
+      });
+      const exitCode = report.migrationStatus.status === 'BLOCKED' || !report.overallPassed ? 1 : 0;
+      if (opts.json) return { exitCode, stdout: report };
+      const lines = [
+        `Migration Status: ${report.migrationStatus.status} (overallPassed=${report.overallPassed})`,
+        ...report.stages.map((s) => `  [${s.status}] ${s.stage}: ${s.detail}`),
+        ...(report.unresolvedBlockers.length ? [`Blockers: ${report.unresolvedBlockers.join(' | ')}`] : []),
+        ...(report.manualVerificationRequired.length ? [`Manual Review: ${report.manualVerificationRequired.join(' | ')}`] : []),
+      ];
+      return { exitCode, stdoutText: lines.join('\n') + '\n' };
     });
   });
 }

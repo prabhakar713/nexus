@@ -1,0 +1,11 @@
+{
+  "name": "e2e-nestjs-worker-app",
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=14.0.0"
+  },
+  "dependencies": {
+    "@nestjs/common": "^10.0.0",
+    "bcrypt": "^5.1.0"
+  }
+}

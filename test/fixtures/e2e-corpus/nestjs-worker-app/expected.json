@@ -1,0 +1,13 @@
+{
+  "fixtureId": "nestjs-worker-app",
+  "applicationType": "nestjs-background-worker",
+  "moduleSystem": "commonjs",
+  "sourceMajor": 14,
+  "targetMajor": 24,
+  "expectedFindings": ["native-addon-risk"],
+  "expectedRisk": "High",
+  "expectedRecommendations": ["Rebuild native addons for Node 24 ABI"],
+  "expectedValidation": {
+    "nativeModuleDetected": "bcrypt"
+  }
+}

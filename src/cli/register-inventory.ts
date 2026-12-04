@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { CliContext } from '../core/cmd.js';
 import { runInventory } from '../commands/inventory.js';
+import { compareInventoryBaselines, type InventorySnapshotLike } from '../inventory/compare.js';
 
 /** `nexus inventory <dir>` wiring (T41, SPEC phase 3 sections 0.4 and 1.2). The integrator calls `registerInventory(ctx)` from src/cli/index.ts. */
 export function registerInventory(ctx: CliContext): void {
@@ -25,5 +28,30 @@ export function registerInventory(ctx: CliContext): void {
       includeTests: opts.includeTests === true,
       failOn: opts.failOn,
     }));
+  });
+
+  ctx.withAudit(
+    ctx.program
+      .command('inventory-compare <beforeJson> <afterJson>')
+      .description('Compare before and after inventory JSON snapshots for missing HTTP routes, consumers, producers, scheduled jobs, and entry points.')
+      .option('--fail-on-regression', 'exit 1 when any baseline regression is detected')
+      .option('--json', 'Output as JSON'),
+  ).action(async (beforeJson: string, afterJson: string, opts: { failOnRegression?: boolean; json?: boolean }) => {
+    await ctx.run(() => {
+      const before = JSON.parse(readFileSync(path.resolve(beforeJson), 'utf8')) as InventorySnapshotLike;
+      const after = JSON.parse(readFileSync(path.resolve(afterJson), 'utf8')) as InventorySnapshotLike;
+      const diff = compareInventoryBaselines(before, after);
+      const exitCode = opts.failOnRegression && diff.regressionDetected ? 1 : 0;
+      if (opts.json) return { exitCode, stdout: diff };
+      const lines = [
+        `Inventory Baseline Diff: ${diff.regressionDetected ? 'REGRESSION DETECTED' : 'NO REGRESSION'}`,
+        `Missing routes (${diff.missingRoutes.length}): ${diff.missingRoutes.join(', ') || 'none'}`,
+        `Missing consumers (${diff.missingConsumers.length}): ${diff.missingConsumers.join(', ') || 'none'}`,
+        `Missing producers (${diff.missingProducers.length}): ${diff.missingProducers.join(', ') || 'none'}`,
+        `Missing scheduled jobs (${diff.missingScheduledJobs.length}): ${diff.missingScheduledJobs.join(', ') || 'none'}`,
+        `Missing entry points (${diff.missingEntryPoints.length}): ${diff.missingEntryPoints.join(', ') || 'none'}`,
+      ];
+      return { exitCode, stdoutText: lines.join('\n') + '\n' };
+    });
   });
 }

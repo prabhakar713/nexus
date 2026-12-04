@@ -10,7 +10,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { CliContext } from '../core/cmd.js';
-import { PluginManager } from '../plugins/manager.js';
+import { PluginManager, PluginManifestSchema } from '../plugins/manager.js';
+import { generatePluginTemplate } from '../plugins/enterprise-runtime.js';
 import { LocalPluginRegistry } from '../plugins/registry.js';
 import { SdkPluginMetadataSchema, checkSdkCompatibility } from '../plugins/sdk.js';
 import { loadProjectConfig } from '../enterprise/project-config.js';
@@ -166,6 +167,53 @@ export function registerPlugins(ctx: CliContext): void {
       const installed = reg.install(pluginId, opts.target);
       if (opts.json) return { exitCode: 0, stdout: installed };
       return { exitCode: 0, stdoutText: `Installed ${installed.meta.id}@${installed.meta.version} into ${opts.target}\n` };
+    });
+  });
+
+  ctx.withAudit(
+    cmd
+      .command('inspect <id>')
+      .description('Inspect manifest and status of a registered plugin.')
+      .option('--dir <dir>', 'Workspace root', '.')
+      .option('--json', 'Output as JSON'),
+  ).action(async (id: string, opts: { dir: string; json?: boolean }) => {
+    await ctx.run(() => {
+      const found = makeManager(opts.dir).list().find((p) => p.manifest.id === id);
+      if (!found) return { exitCode: 1, stderr: [`Plugin "${id}" not found.`] };
+      if (opts.json) return { exitCode: 0, stdout: found };
+      return { exitCode: 0, stdoutText: `${found.manifest.id}@${found.manifest.version} (${found.enabled ? 'ENABLED' : 'DISABLED'})\n` };
+    });
+  });
+
+  ctx.withAudit(
+    cmd
+      .command('check-manifest <manifestFile>')
+      .description('Validate a plugin manifest against PluginManifestSchema without executing it.')
+      .option('--json', 'Output as JSON'),
+  ).action(async (manifestFile: string, opts: { json?: boolean }) => {
+    await ctx.run(() => {
+      const raw = JSON.parse(readFileSync(path.resolve(manifestFile), 'utf8')) as unknown;
+      const parsed = PluginManifestSchema.safeParse(raw);
+      if (!parsed.success) {
+        return { exitCode: 1, stderr: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) };
+      }
+      if (opts.json) return { exitCode: 0, stdout: { valid: true, manifest: parsed.data } };
+      return { exitCode: 0, stdoutText: `Valid plugin manifest: ${parsed.data.id}@${parsed.data.version}\n` };
+    });
+  });
+
+  ctx.withAudit(
+    cmd
+      .command('create <pluginId>')
+      .description('Generate a TypeScript starter plugin template.')
+      .option('--out <dir>', 'Output directory', '.')
+      .option('--author <name>', 'Author name', 'platform-team')
+      .option('--json', 'Output as JSON'),
+  ).action(async (pluginId: string, opts: { out: string; author: string; json?: boolean }) => {
+    await ctx.run(() => {
+      const created = generatePluginTemplate(path.resolve(opts.out, pluginId), pluginId, opts.author);
+      if (opts.json) return { exitCode: 0, stdout: created };
+      return { exitCode: 0, stdoutText: `Created plugin template at ${created.manifestPath}\n` };
     });
   });
 }

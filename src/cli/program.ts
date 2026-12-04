@@ -183,11 +183,15 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--from <major>', 'source Node.js major', '18')
     .option('--to <major>', 'target Node.js major', '24')
     .option('--type-aware', 'load tsconfig.json if available to refine type-dependent rules')
+    .option('--cache', 'enable incremental content-hash detect cache (default)')
+    .option('--no-cache', 'disable incremental detect cache')
+    .option('--workers <n>', 'AST worker_threads pool size (1 disables worker pool)')
     .option('--json', 'output JSON report')
-    .action(async (projectDir: string, opts: { from: string; to: string; typeAware?: boolean; json?: boolean }) => {
+    .action(async (projectDir: string, opts: { from: string; to: string; typeAware?: boolean; cache?: boolean; workers?: string; json?: boolean }) => {
       assertProjectDir(projectDir);
       const scan = await scanProject(projectDir);
-      const rawDetect = await detectInDir(projectDir);
+      const workers = opts.workers !== undefined ? Number(opts.workers) : undefined;
+      const rawDetect = await detectInDir(projectDir, { useCache: opts.cache, workers });
       assertDetectReadSomething(rawDetect);
       const detect = opts.typeAware ? applyTypeAwarePass(projectDir, rawDetect) : rawDetect;
       summary.filesScanned = detect.filesScanned;
@@ -237,7 +241,10 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--type-aware', 'load tsconfig.json if available to refine type-dependent rules like NX-R011')
     .option('--from <major>', 'source Node major used only to annotate validation (does not change which rules run)')
     .option('--to <major>', 'target Node major for validation (default 24). A rule whose documented change is after this major is not-applicable.')
-    .action(async (projectDir: string, opts: { failOn?: string; failOnInconclusive?: boolean; format?: string; typeAware?: boolean; from?: string; to?: string }) => {
+    .option('--cache', 'enable incremental content-hash detect cache (default)')
+    .option('--no-cache', 'disable incremental detect cache')
+    .option('--workers <n>', 'AST worker_threads pool size (1 disables worker pool)')
+    .action(async (projectDir: string, opts: { failOn?: string; failOnInconclusive?: boolean; format?: string; typeAware?: boolean; from?: string; to?: string; cache?: boolean; workers?: string }) => {
       assertProjectDir(projectDir);
       const format = opts.format ?? (process.stdout.isTTY ? 'pretty' : 'json');
       if (format !== 'json' && format !== 'vscode' && format !== 'sarif' && format !== 'pretty') throw new Error('--format must be json, vscode, sarif or pretty');
@@ -245,7 +252,8 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const targetMajor = opts.to === undefined ? undefined : Number(opts.to);
       if (sourceMajor !== null && !Number.isInteger(sourceMajor)) throw new Error('--from must be an integer');
       if (targetMajor !== undefined && !Number.isInteger(targetMajor)) throw new Error('--to must be an integer');
-      const rawReport = await detectInDir(projectDir, { sourceMajor, targetMajor });
+      const workers = opts.workers !== undefined ? Number(opts.workers) : undefined;
+      const rawReport = await detectInDir(projectDir, { sourceMajor, targetMajor, useCache: opts.cache, workers });
       assertDetectReadSomething(rawReport);
       const report = opts.typeAware ? applyTypeAwarePass(projectDir, rawReport) : rawReport;
       summary.filesScanned = report.filesScanned;

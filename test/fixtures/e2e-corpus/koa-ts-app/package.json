@@ -1,0 +1,13 @@
+{
+  "name": "e2e-koa-ts-app",
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "dependencies": {
+    "koa": "^2.14.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0"
+  }
+}

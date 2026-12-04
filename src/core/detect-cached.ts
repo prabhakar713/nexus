@@ -16,7 +16,7 @@ import { parallelAstRunner } from './ast-pool.js';
 
 export async function detectInDirCached(
   dir: string,
-  opts: { sourceMajor?: number | null; targetMajor?: number; includeFingerprints?: boolean; useCache?: boolean } = {},
+  opts: { sourceMajor?: number | null; targetMajor?: number; includeFingerprints?: boolean; useCache?: boolean; workers?: number } = {},
 ): Promise<DetectReport> {
   const root = path.resolve(dir);
   const cache =
@@ -27,7 +27,8 @@ export async function detectInDirCached(
         );
 
   const files = await listSourceFiles(root);
-  const batchRunner = files.length >= 40 ? parallelAstRunner() : undefined;
+  const wantWorkers = opts.workers !== undefined ? opts.workers > 1 && files.length >= 2 : files.length >= 40;
+  const batchRunner = wantWorkers ? parallelAstRunner({ workers: opts.workers }) : undefined;
 
   const report = await detectInDir(root, {
     cache,

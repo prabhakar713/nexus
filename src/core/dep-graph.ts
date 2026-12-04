@@ -2,6 +2,7 @@ import path from 'node:path';
 import { ts } from 'ts-morph';
 import { listSourceFiles, readSourceFile } from './files.js';
 import { readConfigText } from './config-read.js';
+import { readLockfile, type LockRead } from './lockfile.js';
 
 function basePackageName(specifier: string): string | null {
   if (!specifier || specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('node:')) return null;
@@ -53,33 +54,50 @@ export async function findUnusedDirectDeps(projectDir: string): Promise<string[]
   return declared.filter((d) => !referenced.has(d)).sort();
 }
 
-/** BFS shortest dependency chains from root direct dependencies to `targetPkg` inside package-lock.json (`deps --why`). */
-export function findWhyPaths(projectDir: string, targetPkg: string): string[][] {
-  const root = path.resolve(projectDir);
-  const lockRead = readConfigText(path.join(root, 'package-lock.json'));
-  if (lockRead.status !== 'ok') return [];
-  let raw: { packages?: Record<string, { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }> };
+/** Collect direct dependency names from package.json when a lockfile (e.g. v1) does not record them. */
+function directDepsFromPackageJson(root: string): string[] {
+  const pkgRead = readConfigText(path.join(root, 'package.json'));
+  if (pkgRead.status !== 'ok') return [];
   try {
-    raw = JSON.parse(lockRead.text) as typeof raw;
+    const pkg = JSON.parse(pkgRead.text.replace(/^\uFEFF/, '')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+    };
+    return [...new Set([
+      ...Object.keys(pkg.dependencies ?? {}),
+      ...Object.keys(pkg.devDependencies ?? {}),
+      ...Object.keys(pkg.optionalDependencies ?? {}),
+    ])];
   } catch {
     return [];
   }
-  const packages = raw.packages ?? {};
-  const rootEntry = packages[''] ?? {};
-  const direct = [
-    ...Object.keys(rootEntry.dependencies ?? {}),
-    ...Object.keys(rootEntry.devDependencies ?? {}),
-    ...Object.keys(rootEntry.optionalDependencies ?? {}),
-  ];
+}
 
-  // Build package -> dependencies adjacency map
+/** BFS shortest dependency chains from root direct dependencies to `targetPkg` across npm, yarn, and pnpm lockfiles (`deps --why`). */
+export function findWhyPaths(projectDir: string, targetPkg: string): string[][] {
+  const root = path.resolve(projectDir);
+  let lock: LockRead;
+  try {
+    lock = readLockfile(root);
+  } catch {
+    return [];
+  }
+
+  const direct = lock.direct && lock.direct.size > 0
+    ? [...lock.direct]
+    : directDepsFromPackageJson(root);
+  if (direct.length === 0) return [];
+
+  // Build package -> dependencies adjacency map across npm, yarn, and pnpm lockfiles
   const adj = new Map<string, string[]>();
-  for (const [key, entry] of Object.entries(packages)) {
-    if (key === '') continue;
-    const pkgName = key.split('node_modules/').pop() ?? key;
-    const deps = Object.keys(entry?.dependencies ?? {});
-    const existing = adj.get(pkgName) ?? [];
-    adj.set(pkgName, [...new Set([...existing, ...deps])].sort());
+  for (const pkg of lock.packages) {
+    const deps = Object.keys(pkg.dependencies ?? {});
+    if (deps.length === 0) continue;
+    for (const keyName of new Set([pkg.name, pkg.realName])) {
+      const existing = adj.get(keyName) ?? [];
+      adj.set(keyName, [...new Set([...existing, ...deps])].sort());
+    }
   }
 
   const paths: string[][] = [];

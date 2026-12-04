@@ -8,12 +8,18 @@ import { SUPPORTED_SOURCE_MAJORS, SUPPORTED_TARGET_MAJOR } from '../kb/index.js'
 import { resolveDeclared, type VersionClass } from '../core/node-version.js';
 import type { FileStatus } from '../core/files.js';
 
-export type NodeVersionKind = 'engines' | 'nvmrc' | 'node-version' | 'tool-versions' | 'dockerfile' | 'compose' | 'k8s';
+export type NodeVersionKind = 'engines' | 'nvmrc' | 'node-version' | 'tool-versions' | 'dockerfile' | 'compose' | 'k8s' | 'serverless';
 export interface NodeVersionSource { file: string; declared: string; kind: NodeVersionKind }
+export interface NodeVersionLocation extends NodeVersionSource { line?: number }
 /** A change NEXUS proposes but never makes. Text only; the file is not edited. */
 export interface Suggestion { file: string; kind: NodeVersionKind | 'types-node'; text: string }
 export interface CiReference { file: string; kind: 'github-actions' | 'jenkins' | 'gitlab-ci'; versions: string[] }
 export interface ProcessManagerRef { file: string; kind: 'pm2' | 'systemd'; interpreter?: string; referencesNode?: boolean; usesNvm?: boolean }
+export interface ScanOptions { excludeGlobs?: string[]; signal?: AbortSignal }
+export interface VersionConflictGroup {
+  majors: number[];
+  sources: Array<{ file: string; declared: string; major: number; kind: NodeVersionKind; line?: number }>;
+}
 
 export interface ScanReport {
   nodeVersions: NodeVersionSource[];
@@ -45,6 +51,14 @@ export interface ScanReport {
   notScanned: string[];
   /** Whether the declared Node majors can move to Node 24. Sources are 14 through 23, including 14, 16, 18, 20 and 22. */
   upgrade: { target: number; supportedSources: number[]; declaredMajors: number[]; canUpgradeTo24: boolean };
+  /** `.npmrc` paths discovered by lstat only (contents are never read for secret safety). */
+  npmrcFiles?: string[];
+  /** Conflicting Node.js major declarations with exact source files and lines. */
+  versionConflicts?: VersionConflictGroup[];
+  /** Line-annotated Node.js version declarations (preserves `nodeVersions` shape for backward compatibility). */
+  versionLocations?: NodeVersionLocation[];
+  /** Counts of JS/TS/JSX/TSX source files discovered. */
+  sourceStats?: { js: number; ts: number; jsx: number; tsx: number; cjs: number; mjs: number };
 }
 
 /** Not read by `scan`. Said out loud so a clean scan is never mistaken for full coverage. */
@@ -139,12 +153,21 @@ function jenkinsVersions(text: string): string[] {
   return [...found];
 }
 
-export async function scanProject(rootDir: string): Promise<ScanReport> {
+export async function scanProject(rootDir: string, opts: ScanOptions = {}): Promise<ScanReport> {
+  if (opts.signal?.aborted) throw new Error('Operation cancelled via AbortSignal.');
+  const extraExclude = opts.excludeGlobs ?? [];
+  const fgOpts = { ignore: [...IGNORE, ...extraExclude], followSymbolicLinks: false, dot: true };
+  const fgManifestOpts = { ignore: [...IGNORE_GENERATED, ...extraExclude], followSymbolicLinks: false, dot: true };
   const fileStatus: FileStatus[] = [];
   const pkgPath = path.join(rootDir, 'package.json');
   const pkgRead = readConfigText(pkgPath, MAX_FILE_BYTES);
   let pkg: any = null;
   const nodeVersions: NodeVersionSource[] = [];
+  const versionLocations: NodeVersionLocation[] = [];
+  const pushVersion = (v: NodeVersionLocation): void => {
+    nodeVersions.push({ file: v.file, declared: v.declared, kind: v.kind });
+    versionLocations.push(v);
+  };
   const warnings: string[] = [];
   if (pkgRead.status === 'missing') {
     fileStatus.push({ file: 'package.json', status: 'skipped', reason: 'not found' });
@@ -176,15 +199,16 @@ export async function scanProject(rootDir: string): Promise<ScanReport> {
     if (value === 'module' || value === 'commonjs') moduleTypes.push({ file, type: value });
   };
   noteType('package.json', pkg?.type);
-  if (pkg?.engines?.node) nodeVersions.push({ file: 'package.json (engines.node)', declared: String(pkg.engines.node), kind: 'engines' });
-  for (const rel of (await fg(['**/package.json'], { cwd: rootDir, ...FG_MANIFEST })).sort()) {
+  if (pkg?.engines?.node) pushVersion({ file: 'package.json (engines.node)', declared: String(pkg.engines.node), kind: 'engines' });
+  for (const rel of (await fg(['**/package.json'], { cwd: rootDir, ...fgManifestOpts })).sort()) {
+    if (opts.signal?.aborted) throw new Error('Operation cancelled via AbortSignal.');
     if (rel === 'package.json') continue;
     const text = configText(path.join(rootDir, rel), rel, fileStatus, warnings);
     if (text === null) continue;
     try {
       const parsed = JSON.parse(text) as { engines?: { node?: unknown }; type?: unknown } | null;
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        if (parsed.engines?.node) nodeVersions.push({ file: `${rel} (engines.node)`, declared: String(parsed.engines.node), kind: 'engines' });
+        if (parsed.engines?.node) pushVersion({ file: `${rel} (engines.node)`, declared: String(parsed.engines.node), kind: 'engines' });
         noteType(rel, parsed.type);
       }
       fileStatus.push({ file: rel, status: 'ok' });
@@ -194,51 +218,72 @@ export async function scanProject(rootDir: string): Promise<ScanReport> {
     }
   }
   for (const [pattern, rootFile, kind] of [['**/.nvmrc', '.nvmrc', 'nvmrc'], ['**/.node-version', '.node-version', 'node-version']] as const) {
-    const matched = (await fg([pattern], { cwd: rootDir, ...FG_MANIFEST })).sort();
+    const matched = (await fg([pattern], { cwd: rootDir, ...fgManifestOpts })).sort();
     if (!matched.includes(rootFile)) configText(path.join(rootDir, rootFile), rootFile, fileStatus, warnings);
     for (const rel of matched) {
-      const t = configText(path.join(rootDir, rel), rel, fileStatus, warnings)?.split(/\r?\n/).find((l) => l.trim());
-      if (t) nodeVersions.push({ file: rel, declared: t.trim(), kind });
+      const lines = (configText(path.join(rootDir, rel), rel, fileStatus, warnings) ?? '').split(/\r?\n/);
+      const idx = lines.findIndex((l) => l.trim().length > 0);
+      if (idx >= 0) pushVersion({ file: rel, declared: lines[idx]!.trim(), kind, line: idx + 1 });
     }
   }
   // asdf / mise: "nodejs 18.19.0" (or "node 18.19.0"). Only the first version on the line is read.
-  const matchedTool = (await fg(['**/.tool-versions'], { cwd: rootDir, ...FG_MANIFEST })).sort();
+  const matchedTool = (await fg(['**/.tool-versions'], { cwd: rootDir, ...fgManifestOpts })).sort();
   if (!matchedTool.includes('.tool-versions')) configText(path.join(rootDir, '.tool-versions'), '.tool-versions', fileStatus, warnings);
   for (const rel of matchedTool) {
-    for (const line of (configText(path.join(rootDir, rel), rel, fileStatus, warnings) ?? '').split(/\r?\n/)) {
+    const lines = (configText(path.join(rootDir, rel), rel, fileStatus, warnings) ?? '').split(/\r?\n/);
+    lines.forEach((line, idx) => {
       const m = line.replace(/#.*/, '').trim().match(/^(?:nodejs|node)\s+(\S+)/);
-      if (m) nodeVersions.push({ file: rel, declared: m[1], kind: 'tool-versions' });
-    }
+      if (m) pushVersion({ file: rel, declared: m[1], kind: 'tool-versions', line: idx + 1 });
+    });
   }
-  const dockerfiles = (await fg(['**/Dockerfile*'], { cwd: rootDir, ...FG })).sort();
+  const dockerfiles = (await fg(['**/Dockerfile*'], { cwd: rootDir, ...fgOpts })).sort();
   for (const d of dockerfiles) {
-    for (const line of (configText(path.join(rootDir, d), d, fileStatus, warnings) ?? '').split(/\r?\n/)) {
-      if (line.length > MAX_SCAN_LINE) continue;
+    const lines = (configText(path.join(rootDir, d), d, fileStatus, warnings) ?? '').split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      if (line.length > MAX_SCAN_LINE) return;
       const m = line.match(/^\s{0,20}FROM\s{1,20}(?:--\S+\s{1,20})*\S*\bnode:(\S+)/i);
-      if (m) nodeVersions.push({ file: d, declared: m[1], kind: 'dockerfile' });
-    }
+      if (m) pushVersion({ file: d, declared: m[1], kind: 'dockerfile', line: idx + 1 });
+    });
   }
   // docker-compose: services.*.image such as node:18-alpine
-  for (const c of (await fg(['**/{docker-compose,compose}*.{yml,yaml}'], { cwd: rootDir, ...FG })).sort()) {
+  for (const c of (await fg(['**/{docker-compose,compose}*.{yml,yaml}'], { cwd: rootDir, ...fgOpts })).sort()) {
     const text = configText(path.join(rootDir, c), c, fileStatus, warnings);
     if (!text) continue;
     try {
       const doc = parseYamlBounded(text) as { services?: Record<string, { image?: unknown }> } | null;
       for (const svc of Object.values(doc?.services ?? {})) {
         const m = typeof svc?.image === 'string' ? svc.image.match(/(?:^|\/)node:(\S+)$/) : null;
-        if (m) nodeVersions.push({ file: c, declared: m[1], kind: 'compose' });
+        if (m) pushVersion({ file: c, declared: m[1], kind: 'compose' });
       }
       fileStatus.push({ file: c, status: 'ok' });
       } catch { warnings.push(`could not parse YAML: ${c}`); fileStatus.push({ file: c, status: 'error', reason: 'not valid YAML' }); }
   }
   const seenManifests = new Set<string>();
-  for (const f of (await fg(K8S_GLOB, { cwd: rootDir, ...FG })).sort()) {
+  for (const f of (await fg(K8S_GLOB, { cwd: rootDir, ...fgOpts })).sort()) {
     if (seenManifests.has(f)) continue;
     seenManifests.add(f);
     const text = configText(path.join(rootDir, f), f, fileStatus, warnings);
     if (text === null) continue;
-    for (const declared of k8sNodePins(text)) nodeVersions.push({ file: f, declared, kind: 'k8s' });
+    for (const declared of k8sNodePins(text)) pushVersion({ file: f, declared, kind: 'k8s' });
     fileStatus.push({ file: f, status: 'ok' });
+  }
+  // Serverless Framework (serverless.yml / serverless.yaml) provider.runtime e.g. nodejs18.x
+  for (const s of (await fg(['**/serverless.{yml,yaml}'], { cwd: rootDir, ...fgManifestOpts })).sort()) {
+    const text = configText(path.join(rootDir, s), s, fileStatus, warnings);
+    if (!text) continue;
+    try {
+      const doc = parseYamlBounded(text) as { provider?: { runtime?: unknown } } | null;
+      const rt = typeof doc?.provider?.runtime === 'string' ? doc.provider.runtime : null;
+      const m = rt?.match(/^nodejs(\d+)(?:\.x)?$/i);
+      if (m) {
+        const idx = text.split(/\r?\n/).findIndex((l) => /runtime\s*:/.test(l));
+        pushVersion({ file: s, declared: m[1]!, kind: 'serverless', ...(idx >= 0 ? { line: idx + 1 } : {}) });
+      }
+      fileStatus.push({ file: s, status: 'ok' });
+    } catch {
+      warnings.push(`could not parse YAML: ${s}`);
+      fileStatus.push({ file: s, status: 'error', reason: 'not valid YAML' });
+    }
   }
 
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies } as Record<string, string>;
@@ -357,7 +402,27 @@ export async function scanProject(rootDir: string): Promise<ScanReport> {
     ? Object.keys(pkg.scripts as Record<string, unknown>).sort()
     : [];
 
-  const files = (await fg(['**/*.{js,ts,json,yml}'], { cwd: rootDir, onlyFiles: true, ignore: IGNORE, followSymbolicLinks: false })).sort();
+  const files = (await fg(['**/*.{js,ts,json,yml}'], { cwd: rootDir, onlyFiles: true, ignore: [...IGNORE, ...extraExclude], followSymbolicLinks: false })).sort();
+  const allCodeFiles = (await fg(['**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'], { cwd: rootDir, onlyFiles: true, ignore: [...IGNORE_GENERATED, ...extraExclude], followSymbolicLinks: false })).sort();
+  const sourceStats = {
+    js: allCodeFiles.filter((f) => f.endsWith('.js')).length,
+    ts: allCodeFiles.filter((f) => f.endsWith('.ts') || f.endsWith('.mts') || f.endsWith('.cts')).length,
+    jsx: allCodeFiles.filter((f) => f.endsWith('.jsx')).length,
+    tsx: allCodeFiles.filter((f) => f.endsWith('.tsx')).length,
+    cjs: allCodeFiles.filter((f) => f.endsWith('.cjs')).length,
+    mjs: allCodeFiles.filter((f) => f.endsWith('.mjs')).length,
+  };
+  const npmrcFiles = (await fg(['**/.npmrc'], { cwd: rootDir, ...fgManifestOpts })).sort().filter((f) => configKind(path.join(rootDir, f)) === 'file');
+  const conflictSources = versionLocations
+    .map((v) => {
+      const m = resolveDeclared(v.declared).major;
+      return m === null ? null : { file: v.file, declared: v.declared, major: m, kind: v.kind, ...(v.line !== undefined ? { line: v.line } : {}) };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+  const conflictMajors = [...new Set(conflictSources.map((s) => s.major))].sort((a, b) => a - b);
+  const versionConflicts: VersionConflictGroup[] = conflictMajors.length > 1
+    ? [{ majors: conflictMajors, sources: conflictSources }]
+    : [];
   const moduleType = pkg?.type === 'module' ? 'module' : pkg?.type === 'commonjs' ? 'commonjs' : null;
   const declaredMajors = [...new Set(nodeVersions.map((v) => {
     const m = v.declared.match(/\d+/);
@@ -393,5 +458,9 @@ export async function scanProject(rootDir: string): Promise<ScanReport> {
     nodeVersions, hasTypescript: existsSync(path.join(rootDir, 'tsconfig.json')), frameworks, packageManager, files,
     moduleType, scriptNames, workspaces: workspaceGlobs, lockfiles, ci, processManagers, nativeHints, generatedDirs, warnings, upgrade,
     fileStatus, enginesClass, typesNode, suggestions, notScanned: NOT_SCANNED,
+    ...(npmrcFiles.length > 0 ? { npmrcFiles } : {}),
+    ...(versionConflicts.length > 0 ? { versionConflicts } : {}),
+    versionLocations,
+    sourceStats,
   };
 }

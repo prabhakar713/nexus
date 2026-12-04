@@ -9,6 +9,7 @@ import path from 'node:path';
 import type { CliContext } from '../core/cmd.js';
 import { verifyRuntimeExecution, type RuntimeMetricsSnapshot } from '../runtime/verifier.js';
 import { compareRuntimeBaselines } from '../runtime/regression.js';
+import { runIsolatedValidationPipeline } from '../runtime/validation-orchestrator.js';
 
 export function registerRuntime(ctx: CliContext): void {
   ctx.withAudit(
@@ -56,6 +57,32 @@ export function registerRuntime(ctx: CliContext): void {
         ...rep.deltas.map((d) => `  ${d.metric.padEnd(18)} base=${d.baseline} target=${d.target} [${d.verdict}]`),
       ];
       return { exitCode, stdoutText: lines.join('\n') + '\n' };
+    });
+  });
+
+  ctx.withAudit(
+    ctx.program
+      .command('runtime-validate <projectDir>')
+      .description('Run the 15-stage isolated runtime validation pipeline (Docker or isolated host) across Node 14..24.')
+      .option('--from <major>', 'Source Node.js major', '18')
+      .option('--to <major>', 'Target Node.js major', '24')
+      .option('--provider <provider>', 'docker | isolated-host', 'docker')
+      .option('--entry <file>', 'Optional entry file for runtime smoke + health check')
+      .option('--json', 'Output as JSON'),
+  ).action(async (projectDir: string, opts: { from: string; to: string; provider: 'docker' | 'isolated-host'; entry?: string; json?: boolean }) => {
+    await ctx.run(async () => {
+      const report = await runIsolatedValidationPipeline(path.resolve(projectDir), {
+        fromMajor: Number(opts.from),
+        targetMajor: Number(opts.to),
+        provider: opts.provider,
+        ...(opts.entry ? { entryFile: opts.entry } : {}),
+      });
+      const exitCode = report.overallOutcome === 'passed' ? 0 : report.overallOutcome === 'environment-failure' ? 2 : 1;
+      if (opts.json) return { exitCode, stdout: report };
+      return {
+        exitCode,
+        stdoutText: `NEXUS Isolated Validation (${report.sourceRuntime} -> ${report.targetRuntime}): ${report.overallOutcome.toUpperCase()}\n`,
+      };
     });
   });
 }

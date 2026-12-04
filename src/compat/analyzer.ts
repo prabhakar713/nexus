@@ -40,8 +40,10 @@ export interface AnalyzeOptions {
 export const DETECT_RULE_TO_RECIPES: Record<string, string[]> = {
   'NX-R004': ['nexus.slowbuffer'],
   'NX-R005': ['nexus.fs-access-constants'],
+  'NX-R006': ['nexus.process-assert'],
   'NX-R007': ['nexus.util-extend'],
   'NX-R009': ['nexus.util-is-array'],
+  'NX-R010': ['nexus.import-assertions-to-attributes'],
   'NX-R012': ['nexus.buffer-ctor-literal'],
   'NX-R016': ['nexus.util-is-typeof', 'nexus.util-is-buffer', 'nexus.util-is-types'],
   'NX-R017': ['nexus.dirent-path'],

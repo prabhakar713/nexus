@@ -1,0 +1,15 @@
+{
+  "fixtureId": "express-node16-app",
+  "applicationType": "express-http-service",
+  "moduleSystem": "commonjs",
+  "sourceMajor": 16,
+  "targetMajor": 24,
+  "expectedFindings": ["nexus.util-is-array", "nexus.slowbuffer"],
+  "expectedRisk": "High",
+  "expectedRecommendations": ["Array.isArray", "Buffer.allocUnsafeSlow"],
+  "expectedValidation": {
+    "baselineUnitTest": "passed",
+    "targetUnitTestAfterFix": "passed",
+    "httpHealthEndpoint": "/health"
+  }
+}

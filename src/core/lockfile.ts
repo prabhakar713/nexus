@@ -276,6 +276,7 @@ function parsePnpmLock(dir: string, file: string, text: string): LockRead {
     optionalDependencies?: Record<string, unknown>;
     importers?: Record<string, { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown>; optionalDependencies?: Record<string, unknown> }>;
     packages?: Record<string, { engines?: { node?: unknown }; requiresBuild?: unknown; hasBin?: unknown; optional?: unknown; dependencies?: Record<string, unknown>; peerDependencies?: Record<string, unknown>; resolution?: { integrity?: unknown } }>;
+    snapshots?: Record<string, { dependencies?: Record<string, unknown>; optionalDependencies?: Record<string, unknown>; peerDependencies?: Record<string, unknown> }>;
   } | null;
   if (!doc || typeof doc !== 'object') throw new Error('pnpm-lock.yaml is not valid YAML.');
   const rawVer = Number.parseFloat(String(doc.lockfileVersion ?? '0'));
@@ -299,15 +300,19 @@ function parsePnpmLock(dir: string, file: string, text: string): LockRead {
     direct = directFromPackageJson(dir);
   }
 
+  const snapshots = doc.snapshots ?? {};
   const packages: LockPackage[] = [];
   for (const [rawKey, entry] of Object.entries(doc.packages ?? {})) {
     if (!entry || typeof entry !== 'object') continue;
     const { name, version } = parsePnpmPkgKey(rawKey);
     if (!name) continue;
+    const snap = snapshots[rawKey];
     const pnpmDeps: Record<string, string> = {};
     for (const [d, v] of Object.entries(entry.dependencies ?? {})) pnpmDeps[d] = String(v);
+    for (const [d, v] of Object.entries(snap?.dependencies ?? {})) pnpmDeps[d] = String(v);
     const pnpmPeers: Record<string, string> = {};
     for (const [d, v] of Object.entries(entry.peerDependencies ?? {})) pnpmPeers[d] = String(v);
+    for (const [d, v] of Object.entries(snap?.peerDependencies ?? {})) pnpmPeers[d] = String(v);
     packages.push({
       key: rawKey,
       name,

@@ -1,0 +1,15 @@
+{
+  "name": "e2e-express-node16-svc",
+  "version": "1.0.0",
+  "description": "Express-style HTTP service on Node 16 with deprecated APIs and HTTP health endpoint",
+  "main": "server.js",
+  "engines": {
+    "node": ">=16.0.0 <17.0.0"
+  },
+  "scripts": {
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2"
+  }
+}
