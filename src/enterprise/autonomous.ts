@@ -25,6 +25,7 @@ import {
   beginTransaction,
   commitTransaction,
   verifyOptimisticConcurrency,
+  persistTransactionProgress,
 } from './transaction.js';
 import { listMatching } from '../core/files.js';
 import { isInsideReal } from '../core/inside.js';
@@ -297,6 +298,7 @@ export class AutonomousMigrationOrchestrator {
       }
       addCheckpoint(tx, 'codemods-applied', `${changedFiles.size} file(s) across all waves`);
       manifestPath = createRollbackManifest(tx.migrationId, tx.projectDir, changedSnapshots, tx.stateDir).manifestPath;
+      persistTransactionProgress(tx, manifestPath);
       snapshotCoverageComplete = missingSnapshots.length === 0;
       if (missingSnapshots.length) throw new Error(`Missing rollback snapshots: ${missingSnapshots.join(', ')}`);
       if (!orch.finalReport || reports.some(report => report.errors.length > 0) || !orch.idempotent) {
@@ -336,6 +338,7 @@ export class AutonomousMigrationOrchestrator {
           else if (!before.equals(after)) changedSnapshots.push({ rel, before, after });
         }
         manifestPath = createRollbackManifest(tx.migrationId, tx.projectDir, changedSnapshots, tx.stateDir).manifestPath;
+      persistTransactionProgress(tx, manifestPath);
         if (!snapshotCoverageComplete) throw new Error('Dependency rollback coverage incomplete');
         if (inst.error || inst.status !== 0) {
           throw new Error(`Dependency lockfile update failed: ${inst.error?.message ?? inst.status}`);
