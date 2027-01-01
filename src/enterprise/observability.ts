@@ -30,7 +30,7 @@ export interface MigrationAuditRecord {
   validationResults: { overallPassed: boolean; stages: Array<{ stage: string; status: string }> } | null;
   failures: string[];
   recoveryOperations: string[];
-  status: 'succeeded' | 'failed' | 'rolled-back' | 'awaiting-authorization';
+  status: 'previewed' | 'succeeded' | 'failed' | 'rolled-back' | 'awaiting-authorization';
 }
 
 export class MigrationAuditLogger {

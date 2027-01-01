@@ -66,12 +66,12 @@ export interface MultiServiceMigrationReport {
   results: Array<{
     serviceId: string;
     wave: number;
-    status: 'succeeded' | 'failed' | 'rolled-back' | 'blocked-upstream' | 'awaiting-authorization';
+    status: 'previewed' | 'succeeded' | 'failed' | 'rolled-back' | 'blocked-upstream' | 'awaiting-authorization';
     rolledBack: boolean;
     error?: string;
     execution?: AutonomousExecutionResult;
   }>;
-  overallStatus: 'succeeded' | 'partial-failure' | 'failed';
+  overallStatus: 'previewed' | 'awaiting-authorization' | 'succeeded' | 'partial-failure' | 'failed';
 }
 
 function readPkgJson(dir: string): { name?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string> } | null {
@@ -384,7 +384,7 @@ export async function migrateMultiService(
             authorizeRisky: opts.authorizeRisky,
             authorizeBanking: opts.authorizeBanking,
           });
-          if (exec.status === 'failed' || exec.status === 'rolled-back') {
+          if (exec.status === 'failed' || exec.status === 'rolled-back' || exec.status === 'awaiting-authorization') {
             failedIds.add(svc.id);
           }
           return {
@@ -402,8 +402,9 @@ export async function migrateMultiService(
   }
 
   const anyFailed = results.some((r) => r.status === 'failed' || r.status === 'rolled-back' || r.status === 'blocked-upstream');
-  const anySucceeded = results.some((r) => r.status === 'succeeded');
-  const overallStatus = !anyFailed ? 'succeeded' : anySucceeded ? 'partial-failure' : 'failed';
+  const anySucceeded = results.some((r) => r.status === 'succeeded' || r.status === 'previewed');
+  const anyAwaiting = results.some((r) => r.status === 'awaiting-authorization');
+  const overallStatus = anyFailed ? (anySucceeded ? 'partial-failure' : 'failed') : anyAwaiting ? 'awaiting-authorization' : opts.dryRun !== false ? 'previewed' : 'succeeded';
 
   return {
     schema: 1,
