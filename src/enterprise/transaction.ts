@@ -214,6 +214,10 @@ export function verifyOptimisticConcurrency(tx: ActiveTransaction, targetFiles?:
       conflicts.push(`${rel} (deleted externally)`);
       continue;
     }
+    if (!isInsideReal(tx.projectDir, abs) || lstatSync(abs).isSymbolicLink() || !lstatSync(abs).isFile()) {
+      conflicts.push(`${rel} (unsafe file replacement after snapshot)`);
+      continue;
+    }
     const actual = sha256File(abs);
     if (actual !== expected) {
       conflicts.push(`${rel} (modified externally after snapshot)`);
