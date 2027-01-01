@@ -299,8 +299,17 @@ export class AutonomousMigrationOrchestrator {
       }
 
       if (auth.authorizeInstall && decision.plan.dependencyUpgrades.length > 0) {
+        const rootPackage = JSON.parse(readFileSync(path.join(decision.dir, 'package.json'), 'utf8')) as { packageManager?: string };
+        if ((rootPackage.packageManager && !rootPackage.packageManager.startsWith('npm@')) ||
+            ['yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb'].some(file => existsSync(path.join(decision.dir, file)))) {
+          throw new Error('Automatic dependency installation currently supports npm projects only');
+        }
+        // Avoid creating a new lockfile that the current rollback schema cannot remove.
+        if (!['package-lock.json', 'npm-shrinkwrap.json'].some(file => beforeContents.has(file))) {
+          throw new Error('Automatic npm installation requires an existing root lockfile for rollback');
+        }
         const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-        const spec = resolveSpawn(npmBin, ['install', '--ignore-scripts']);
+        const spec = resolveSpawn(npmBin, ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund']);
         const inst = spawnSync(spec.command, spec.args, {
           cwd: decision.dir,
           encoding: 'utf8',
@@ -308,9 +317,25 @@ export class AutonomousMigrationOrchestrator {
           shell: false,
           windowsVerbatimArguments: spec.windowsVerbatimArguments,
         });
-        if (inst.status !== 0) {
-          throw new Error(`Dependency install failed (exit ${inst.status})`);
+        // Refresh the manifest even when npm exits unsuccessfully after writing a lockfile.
+        for (const [rel, before] of beforeContents) {
+          if (!/(^|\/)(package-lock\.json|npm-shrinkwrap\.json|package\.json)$/.test(rel)) continue;
+          const abs = path.join(decision.dir, rel);
+          if (!existsSync(abs) || !isInsideReal(decision.dir, abs) || !lstatSync(abs).isFile()) {
+            snapshotCoverageComplete = false;
+            continue;
+          }
+          const after = readFileSync(abs);
+          const existing = changedSnapshots.findIndex(change => change.rel === rel);
+          if (existing >= 0) changedSnapshots[existing] = { rel, before, after };
+          else if (!before.equals(after)) changedSnapshots.push({ rel, before, after });
         }
+        manifestPath = createRollbackManifest(tx.migrationId, tx.projectDir, changedSnapshots, tx.stateDir).manifestPath;
+        if (!snapshotCoverageComplete) throw new Error('Dependency rollback coverage incomplete');
+        if (inst.error || inst.status !== 0) {
+          throw new Error(`Dependency lockfile update failed: ${inst.error?.message ?? inst.status}`);
+        }
+        addCheckpoint(tx, 'dependency-lockfile-updated', 'Lockfile only; installed dependencies unchanged');
       }
 
       const val = await runValidationPipeline(decision.dir, {
