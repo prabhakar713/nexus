@@ -338,6 +338,10 @@ export class AutonomousMigrationOrchestrator {
       if (ab.rollback) {
         recoveryOps.push(`Rolled back ${ab.rollback.restored.length} file(s)`);
       }
+      const rollbackComplete = Boolean(ab.rollback && ab.rollback.errors.length === 0 && ab.rollback.skippedDeveloperModified.length === 0);
+      if (ab.rollback && !rollbackComplete) {
+        failures.push('Rollback incomplete: inspect recovery errors and developer-modified files.');
+      }
       const rec = logger.record({
         schema: 1,
         migrationId: decision.migrationId,
@@ -353,17 +357,17 @@ export class AutonomousMigrationOrchestrator {
         validationResults: null,
         failures,
         recoveryOperations: recoveryOps,
-        status: ab.rollback ? 'rolled-back' : 'failed',
+        status: rollbackComplete ? 'rolled-back' : 'failed',
       });
       return {
         schema: 1,
         migrationId: decision.migrationId,
         dir: decision.dir,
-        status: ab.rollback ? 'rolled-back' : 'failed',
+        status: rollbackComplete ? 'rolled-back' : 'failed',
         orchestration: null,
         validation: null,
         auditRecord: rec,
-        rolledBack: Boolean(ab.rollback),
+        rolledBack: rollbackComplete,
         error: msg,
       };
     }
