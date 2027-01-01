@@ -121,13 +121,43 @@ export function saveWriteRollback(
   return createRollbackManifest(id, projectDir, changes, rollbackStoreDir(projectDir)).manifestPath;
 }
 
+function validateManifest(manifest: RollbackManifest): void {
+  const hash = /^[a-f0-9]{64}$/;
+  if (!manifest || manifest.schema !== 1 || manifest.kind !== 'nexus-rollback-manifest/1' ||
+      typeof manifest.projectDir !== 'string' || !path.isAbsolute(manifest.projectDir) ||
+      typeof manifest.migrationId !== 'string' || !Array.isArray(manifest.files)) {
+    throw new Error('Invalid rollback manifest schema');
+  }
+  assertSafeMigrationId(manifest.migrationId);
+  const targets = new Set<string>();
+  const snapshots = new Set<string>();
+  for (const entry of manifest.files) {
+    if (!entry || typeof entry.rel !== 'string' || !entry.rel ||
+        path.isAbsolute(entry.rel) || path.win32.isAbsolute(entry.rel) ||
+        entry.rel.split(/[\\/]/).some(part => !part || part === '.' || part === '..') ||
+        typeof entry.snapshotFile !== 'string' || !/^\d+\.bak$/.test(entry.snapshotFile) ||
+        typeof entry.beforeSha256 !== 'string' || !hash.test(entry.beforeSha256) ||
+        typeof entry.afterSha256 !== 'string' || !hash.test(entry.afterSha256) ||
+        (entry.intermediateSha256 !== undefined && (!Array.isArray(entry.intermediateSha256) ||
+          entry.intermediateSha256.some(value => typeof value !== 'string' || !hash.test(value))))) {
+      throw new Error('Invalid rollback manifest file entry');
+    }
+    const target = path.resolve(manifest.projectDir, entry.rel.replace(/\\/g, '/'));
+    const key = process.platform === 'win32' ? target.toLowerCase() : target;
+    if (targets.has(key) || snapshots.has(entry.snapshotFile)) throw new Error('Duplicate rollback manifest entry');
+    targets.add(key);
+    snapshots.add(entry.snapshotFile);
+  }
+}
+
 export function executeRollback(
   manifestPath: string,
   opts: { files?: string[]; dryRun?: boolean; force?: boolean; projectDir: string },
 ): RollbackResult {
   const absManifest = path.resolve(manifestPath);
+  if (!lstatSync(absManifest).isFile()) throw new Error('Unsafe rollback manifest file');
   const manifest = JSON.parse(readFileSync(absManifest, 'utf8')) as RollbackManifest;
-  assertSafeMigrationId(manifest.migrationId);
+  validateManifest(manifest);
   const wanted = path.resolve(opts.projectDir);
   const claimed = path.resolve(manifest.projectDir);
   if (wanted !== claimed) {
@@ -135,6 +165,7 @@ export function executeRollback(
   }
   const manifestDir = path.dirname(absManifest);
   const snapDir = path.join(manifestDir, 'snapshots', manifest.migrationId);
+  if (!isInsideReal(manifestDir, snapDir)) throw new Error('Unsafe rollback snapshot directory');
   const filterSet = opts.files && opts.files.length > 0 ? new Set(opts.files.map((f) => f.replace(/\\/g, '/'))) : null;
 
   const restored: string[] = [];
