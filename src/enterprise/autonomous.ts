@@ -251,6 +251,7 @@ export class AutonomousMigrationOrchestrator {
     const failures: string[] = [];
     let snapshotCoverageComplete = true;
     let mutationStarted = false;
+    const plannedSnapshots = new Map<string, { rel: string; before: Buffer; after: Buffer }>();
     let committed = false;
     let orchestration: OrchestrationReport | null = null;
     let validation: MigrationValidationPipelineReport | null = null;
@@ -282,6 +283,24 @@ export class AutonomousMigrationOrchestrator {
         write: true,
         force: auth.force === true,
         verifyIdempotency: true,
+        beforeBatchWrite: changes => {
+          const next = new Map(plannedSnapshots);
+          for (const change of changes) {
+            const previous = next.get(change.rel);
+            const original = previous?.before ?? beforeContents.get(change.rel);
+            if (!original || !(previous?.after ?? original).equals(change.before)) {
+              throw new Error(`Untracked or externally modified migration file: ${change.rel}`);
+            }
+            next.set(change.rel, { rel: change.rel, before: original, after: change.after });
+          }
+          // Use a fresh generation so an interrupted manifest write cannot corrupt earlier snapshots.
+          const generation = `${tx.migrationId}-wave-${tx.checkpoints.length}`;
+          const persisted = createRollbackManifest(generation, tx.projectDir, [...next.values()], tx.stateDir).manifestPath;
+          addCheckpoint(tx, 'batch-snapshot-persisted', `${next.size} tracked file(s)`);
+          persistTransactionProgress(tx, persisted);
+          manifestPath = persisted;
+          for (const [rel, snapshot] of next) plannedSnapshots.set(rel, snapshot);
+        },
       });
       const reports = orch.waveReports ?? (orch.finalReport ? [orch.finalReport] : []);
       const changedFiles = new Set(reports.flatMap(report => report.changed.map(change => change.file)));
