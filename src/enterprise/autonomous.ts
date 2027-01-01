@@ -261,7 +261,7 @@ export class AutonomousMigrationOrchestrator {
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         orch = await orchestrateMigration(decision.dir, decision.plan.requiredRecipes, {
           write: true,
-          force: auth.force ?? true,
+          force: auth.force === true,
           verifyIdempotency: true,
         });
         if (orch.finalReport && orch.finalReport.errors.length === 0) break;
