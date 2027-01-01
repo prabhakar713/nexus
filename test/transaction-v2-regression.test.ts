@@ -39,6 +39,43 @@ describe('transaction V2 regression', () => {
     } finally { releaseMigrationLock(root, 'edit'); }
   });
 
+  it('NEGATIVE: rejects a non-regular replacement even if its path still exists', async () => {
+    const file = path.join(root, 'index.js');
+    writeFileSync(file, 'const x = 1;');
+    const tx = await beginTransaction(root, 'replacement');
+    try {
+      rmSync(file);
+      mkdirSync(file);
+      expect(verifyOptimisticConcurrency(tx)).toEqual([
+        'index.js (unsafe file replacement after snapshot)',
+      ]);
+    } finally { releaseMigrationLock(root, 'replacement'); }
+  });
+
+  it('NEGATIVE: refuses to release another transaction lock', () => {
+    acquireMigrationLock(root, 'owner');
+    try {
+      expect(() => releaseMigrationLock(root, 'other')).toThrow(/ownership mismatch/);
+      expect(() => acquireMigrationLock(root, 'next')).toThrow();
+    } finally { releaseMigrationLock(root, 'owner'); }
+  });
+
+  it('NEGATIVE: records partial rollback as failed and preserves a developer edit', async () => {
+    const file = path.join(root, 'index.js');
+    writeFileSync(file, 'before');
+    const tx = await beginTransaction(root, 'partial');
+    const { manifestPath } = createRollbackManifest('partial', root, [{
+      rel: 'index.js', before: Buffer.from('before'), after: Buffer.from('after'),
+    }], tx.stateDir);
+    writeFileSync(file, 'developer');
+    const { rollback } = abortAndRollbackTransaction(tx, 'validation failed', manifestPath);
+    expect(rollback?.skippedDeveloperModified).toEqual(['index.js']);
+    expect(getMigrationHistory(root).at(-1)?.status).toBe('failed');
+    expect(readFileSync(file, 'utf8')).toBe('developer');
+    expect(() => acquireMigrationLock(root, 'next')).not.toThrow();
+    releaseMigrationLock(root, 'next');
+  });
+
   it('records missing rollback manifests as failures and releases the lock', async () => {
     const tx = await beginTransaction(root, 'missing');
     expect(() => abortAndRollbackTransaction(tx, 'failure', path.join(root, 'missing.json'))).toThrow();

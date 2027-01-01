@@ -73,7 +73,7 @@ export interface AutonomousExecutionResult {
   schema: 1;
   migrationId: string;
   dir: string;
-  status: 'succeeded' | 'failed' | 'rolled-back' | 'awaiting-authorization';
+  status: 'previewed' | 'succeeded' | 'failed' | 'rolled-back' | 'awaiting-authorization';
   orchestration: OrchestrationReport | null;
   validation: MigrationValidationPipelineReport | null;
   auditRecord: MigrationAuditRecord;
@@ -210,9 +210,10 @@ export class AutonomousMigrationOrchestrator {
       const val = await runValidationPipeline(decision.dir, {
         fromMajor: decision.plan.fromMajor,
         targetMajor: decision.plan.toMajor,
-        transformationCompleted: true,
+        transformationCompleted: false,
         executeScripts: false,
       });
+      const previewStatus = orch.finalReport && orch.finalReport.errors.length === 0 ? 'previewed' : 'failed';
       const rec = logger.record({
         schema: 1,
         migrationId: decision.migrationId,
@@ -228,13 +229,13 @@ export class AutonomousMigrationOrchestrator {
         validationResults: { overallPassed: val.overallPassed, stages: val.stages.map((s) => ({ stage: s.stage, status: s.status })) },
         failures: orch.finalReport?.errors.map((e) => `${e.file}: ${e.message}`) ?? [],
         recoveryOperations: [],
-        status: val.overallPassed ? 'succeeded' : 'failed',
+        status: previewStatus,
       });
       return {
         schema: 1,
         migrationId: decision.migrationId,
         dir: decision.dir,
-        status: val.overallPassed ? 'succeeded' : 'failed',
+        status: previewStatus,
         orchestration: orch,
         validation: val,
         auditRecord: rec,
