@@ -20,6 +20,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { writeOutputAtomic } from '../core/safe-write.js';
 import { listSourceFiles } from '../core/files.js';
 import { isInsideReal } from '../core/inside.js';
 import { recoverJournal, type Recovery } from '../core/write-journal.js';
@@ -351,22 +352,33 @@ export async function runCheckpointedSteps(
   steps: CheckpointedStep[],
   signal?: AbortSignal,
 ): Promise<CheckpointedRunResult> {
+  if (!/^[a-zA-Z0-9._-]+$/.test(migrationId) || migrationId.includes('..') || migrationId === '.') {
+    throw new Error('Invalid checkpoint migration ID');
+  }
+  const ids = steps.map(step => step.id);
+  if (ids.some(id => !id.trim()) || new Set(ids).size !== ids.length) {
+    throw new Error('Checkpoint step IDs must be nonempty and unique');
+  }
   const cpDir = path.join(enterpriseDir(projectDir), 'checkpoints');
   mkdirSync(cpDir, { recursive: true });
-  const cpFile = path.join(cpDir, `${migrationId.replace(/[^a-zA-Z0-9._-]/g, '_')}.json`);
-
-  let doneSet = new Set<string>();
-  let resumed = false;
-  if (existsSync(cpFile)) {
-    try {
-      const parsed = JSON.parse(readFileSync(cpFile, 'utf8')) as { completedSteps?: string[] };
-      doneSet = new Set(parsed.completedSteps ?? []);
-      resumed = doneSet.size > 0;
-    } catch {
-      doneSet = new Set();
-    }
+  const cpFile = path.join(cpDir, `${migrationId}.json`);
+  if (!isInsideReal(path.resolve(projectDir), cpFile)) {
+    throw new Error('Checkpoint path escapes project directory');
   }
-
+  const doneSet = new Set<string>();
+  if (existsSync(cpFile)) {
+    if (!lstatSync(cpFile).isFile()) throw new Error('Unsafe checkpoint file');
+    const parsed = JSON.parse(readFileSync(cpFile, 'utf8')) as {
+      migrationId?: string; completedSteps?: string[]; stepIds?: string[];
+    };
+    if (parsed.migrationId !== migrationId || !Array.isArray(parsed.completedSteps) ||
+        parsed.completedSteps.some((id, index) => id !== ids[index]) ||
+        (parsed.stepIds !== undefined && JSON.stringify(parsed.stepIds) !== JSON.stringify(ids))) {
+      throw new Error('Checkpoint does not match migration plan; refusing unsafe resume');
+    }
+    for (const id of parsed.completedSteps) doneSet.add(id);
+  }
+  const resumed = doneSet.size > 0;
   const skippedAlreadyDone: string[] = [];
   for (const step of steps) {
     if (signal?.aborted) {
@@ -378,13 +390,9 @@ export async function runCheckpointedSteps(
     }
     await step.run();
     doneSet.add(step.id);
-    writeFileSync(cpFile, JSON.stringify({ migrationId, completedSteps: [...doneSet], updatedAt: new Date().toISOString() }, null, 2) + '\n');
+    writeOutputAtomic(cpFile, JSON.stringify({
+      migrationId, stepIds: ids, completedSteps: [...doneSet], updatedAt: new Date().toISOString(),
+    }, null, 2) + '\n');
   }
-
-  return {
-    migrationId,
-    completedSteps: [...doneSet],
-    skippedAlreadyDone,
-    resumed,
-  };
+  return { migrationId, completedSteps: [...doneSet], skippedAlreadyDone, resumed };
 }
