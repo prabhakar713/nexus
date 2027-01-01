@@ -1,226 +1,33 @@
 /**
  * Persistent & Dynamic Fix History & AI Agent Activity (Phase 10).
  *
- * Captures dynamic Before & After code context, live git diffs, finding
- * resolution status against current scan output, external AI fix discovery,
- * and reviewer follow-up feedback for re-checking.
+ * Persists only allowlisted finding metadata and review state. Local diff
+ * analysis is transient; no source snippets or free-form feedback are stored.
  */
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { detectInConfigText, detectInText } from '../detect/index.js';
-import { writeOutputAtomic } from './safe-write.js';
+import { git } from './git.js';
 
-export interface FixFeedbackItem {
-  ts: string;
-  message: string;
-}
-
-export interface FixFindingRef {
-  ruleId: string;
-  file: string;
-  line: number;
-  message?: string;
-}
-
-export interface FixHistoryEntry {
-  id: string;
-  timestamp: string;
-  ruleId: string;
-  location: string;
-  issue: string;
-  actor: 'nexus-auto' | 'ai-agent';
-  summary?: string;
-  beforeSnippet?: string;
-  afterSnippet?: string;
-  diffPatch?: string;
-  diffStat?: string;
-  filesChanged: string[];
-  resolutionStatus?: 'pending' | 'resolved' | 'still-detected';
-  status: 'pending' | 'applied' | 'recheck-requested' | 'verified';
-  feedback: FixFeedbackItem[];
-}
-
-export interface FixHistoryFile {
-  schema: 1;
-  entries: FixHistoryEntry[];
-}
-
-interface ScanBaselineFile {
-  schema: 1;
-  timestamp: string;
-  findings: FixFindingRef[];
-}
-
-export function fixHistoryPath(rootDir: string): string {
-  return path.join(path.resolve(rootDir), '.nexus-review', 'fix-history.json');
-}
-
-export function scanBaselinePath(rootDir: string): string {
-  return path.join(path.resolve(rootDir), '.nexus-review', 'last-scan.json');
-}
-
-export function parseFixLocation(location: string): { file: string; line: number } {
-  const first = String(location || '').split(',')[0]?.trim() || '';
-  const match = first.match(/^(.*):(\d+)$/);
-  if (!match) return { file: first, line: 1 };
-  return { file: match[1] || first, line: Math.max(1, Number(match[2]) || 1) };
-}
-
-function sliceLinesWithNumbers(content: string, line: number, radius = 4): string {
-  const lines = content.split(/\r?\n/);
-  if (lines.length === 0) return '';
-  const start = Math.max(0, line - 1 - radius);
-  const end = Math.min(lines.length, line + radius);
-  return lines
-    .slice(start, end)
-    .map((text, idx) => `${start + idx + 1}: ${text}`)
-    .join('\n');
-}
-
-export function captureFileContextSnippet(
-  rootDir: string,
-  relFile: string,
-  line: number,
-  radius = 4,
-): string {
-  if (!relFile || relFile === 'unknown') return '';
-  const abs = path.isAbsolute(relFile) ? relFile : path.resolve(rootDir, relFile);
-  if (!existsSync(abs)) return '';
-  try {
-    return sliceLinesWithNumbers(readFileSync(abs, 'utf8'), line, radius);
-  } catch {
-    return '';
-  }
-}
-
-export function captureGitHeadSnippet(
-  rootDir: string,
-  relFile: string,
-  line: number,
-  radius = 4,
-): string {
-  if (!relFile || relFile === 'unknown') return '';
-  const normalized = path.isAbsolute(relFile) ? path.relative(rootDir, relFile) : relFile;
-  try {
-    const content = execFileSync('git', ['show', `HEAD:${normalized.replace(/\\/g, '/')}`], {
-      cwd: rootDir,
-      encoding: 'utf8',
-      timeout: 3000,
-    });
-    return sliceLinesWithNumbers(content, line, radius);
-  } catch {
-    return '';
-  }
-}
+import { parseFixLocation, safeReviewFile, readFixHistory, projectFixHistoryEntry, projectFixHistory, readScanBaseline, writeFixHistory, type FixFindingRef, type FixHistoryEntry } from './review-metadata.js';
+export * from './review-metadata.js';
 
 function runGit(rootDir: string, args: string[]): string {
   if (!existsSync(path.join(path.resolve(rootDir), '.git'))) return '';
   try {
-    return execFileSync(
-      'git',
-      ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', ...args],
-      {
-        cwd: rootDir,
-        encoding: 'utf8',
-        timeout: 3000,
-        shell: false,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' },
-      },
-    ).trim();
-  } catch {
-    return '';
-  }
+    return git(rootDir, ['--no-optional-locks', '--literal-pathspecs', ...args]).trim();
+  } catch { return ''; }
 }
 
-export function captureGitDiffForFiles(
-  rootDir: string,
-  files: string[],
-): { diffPatch: string; diffStat: string; changedFiles: string[] } {
-  const cleanFiles = files
-    .map((f) => (path.isAbsolute(f) ? path.relative(rootDir, f) : f).replace(/\\/g, '/'))
-    .filter((f) => Boolean(f) && f !== 'unknown' && !f.startsWith('..'));
-  const pathArgs = cleanFiles.length > 0 ? ['--', ...cleanFiles] : [];
-  const diffPatch = runGit(rootDir, ['diff', '-U3', ...pathArgs]);
-  const diffStatLine = runGit(rootDir, ['diff', '--stat', ...pathArgs])
-    .split(/\r?\n/)
-    .pop()
-    ?.trim() || '';
-  const nameOnly = runGit(rootDir, ['diff', '--name-only', ...pathArgs]);
-  const changedFiles = nameOnly ? nameOnly.split(/\r?\n/).filter(Boolean) : cleanFiles;
-  return { diffPatch, diffStat: diffStatLine, changedFiles };
-}
-
-export function readFixHistory(rootDir: string): FixHistoryEntry[] {
-  const file = fixHistoryPath(rootDir);
-  if (!existsSync(file)) return [];
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<FixHistoryFile>;
-    return Array.isArray(parsed.entries) ? parsed.entries : [];
-  } catch {
-    return [];
-  }
-}
-
-export function writeFixHistory(rootDir: string, entries: FixHistoryEntry[]): void {
-  writeOutputAtomic(fixHistoryPath(rootDir), JSON.stringify({ schema: 1, entries }, null, 2) + '\n');
-}
-
-export function recordFixHistory(rootDir: string, entry: FixHistoryEntry): FixHistoryEntry[] {
-  const entries = readFixHistory(rootDir);
-  const { file, line } = parseFixLocation(entry.location);
-  const beforeSnippet = entry.beforeSnippet || captureFileContextSnippet(rootDir, file, line);
-  entries.push({
-    ...entry,
-    ...(beforeSnippet ? { beforeSnippet } : {}),
-  });
-  writeFixHistory(rootDir, entries);
-  return entries;
-}
-
-export function appendFixFeedback(rootDir: string, fixId: string, message: string): FixHistoryEntry | null {
-  const entries = readFixHistory(rootDir);
-  const target = entries.find((e) => e.id === fixId);
-  if (!target) return null;
-  target.feedback.push({ ts: new Date().toISOString(), message });
-  target.status = 'recheck-requested';
-  writeFixHistory(rootDir, entries);
-  return target;
-}
-
-export function verifyFixEntry(rootDir: string, fixId: string): FixHistoryEntry | null {
-  const entries = readFixHistory(rootDir);
-  const target = entries.find((e) => e.id === fixId);
-  if (!target) return null;
-  target.status = 'verified';
-  writeFixHistory(rootDir, entries);
-  return target;
-}
-
-export function saveScanBaseline(rootDir: string, findings: FixFindingRef[]): void {
-  const payload: ScanBaselineFile = {
-    schema: 1,
-    timestamp: new Date().toISOString(),
-    findings: findings.map((f) => ({
-      ruleId: f.ruleId,
-      file: f.file,
-      line: f.line,
-      ...(f.message ? { message: f.message } : {}),
-    })),
-  };
-  writeOutputAtomic(scanBaselinePath(rootDir), JSON.stringify(payload, null, 2) + '\n');
-}
-
-export function readScanBaseline(rootDir: string): FixFindingRef[] {
-  const file = scanBaselinePath(rootDir);
-  if (!existsSync(file)) return [];
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<ScanBaselineFile>;
-    return Array.isArray(parsed.findings) ? parsed.findings : [];
-  } catch {
-    return [];
-  }
+/** Internal transient analysis only; never attach raw patches to history, reports or prompts. */
+function captureGitDiffForFiles(rootDir: string, files: string[]): { diffPatch: string; changedFiles: string[] } {
+  const cleanFiles = [...new Set(files.map(safeReviewFile).filter((f): f is string => Boolean(f)))];
+  if (cleanFiles.length === 0) return { diffPatch: '', changedFiles: [] };
+  const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames'];
+  const diffPatch = runGit(rootDir, [...args, '-U3', '--', ...cleanFiles]);
+  const nameOnly = runGit(rootDir, [...args, '--name-only', '--', ...cleanFiles]);
+  const changedFiles = nameOnly.split(/\r?\n/).map(safeReviewFile).filter((f): f is string => Boolean(f));
+  return { diffPatch, changedFiles };
 }
 
 interface DiffHunk {
@@ -308,41 +115,6 @@ export function extractRelevantDiffHunk(diffPatch: string, oldLine: number, radi
   ].join('\n');
 }
 
-export function summarizeFixFromDiff(scopedPatch: string, ruleId: string, targetOldLine?: number): string {
-  if (!scopedPatch) return '';
-  const removed: Array<{ line: number; text: string }> = [];
-  const added: string[] = [];
-  let curOld = 0;
-  for (const raw of scopedPatch.split(/\r?\n/)) {
-    const hm = raw.match(/^@@ -(\d+)/);
-    if (hm) {
-      curOld = Number(hm[1]);
-      continue;
-    }
-    if (raw.startsWith('-') && !raw.startsWith('---')) {
-      const t = raw.slice(1).trim();
-      if (t && !t.startsWith('//')) removed.push({ line: curOld, text: t });
-      curOld++;
-    } else if (raw.startsWith('+') && !raw.startsWith('+++')) {
-      const t = raw.slice(1).trim();
-      if (t && !t.startsWith('//')) added.push(t);
-    } else if (!raw.startsWith('\\') && !raw.startsWith('diff ') && !raw.startsWith('index ') && !raw.startsWith('---') && !raw.startsWith('+++')) {
-      curOld++;
-    }
-  }
-  if (removed.length === 0 && added.length === 0) return '';
-  const trunc = (s: string) => (s.length > 72 ? s.slice(0, 69) + '...' : s);
-  const nearest = targetOldLine !== undefined
-    ? [...removed].sort((a, b) => Math.abs(a.line - targetOldLine) - Math.abs(b.line - targetOldLine))[0]
-    : removed[0];
-  const beforeSample = nearest ? `"${trunc(nearest.text)}"` : `${removed.length} line(s)`;
-  const afterSample = added[0] ? `"${trunc(added[0])}"` : `${added.length} line(s)`;
-  if (removed.length <= 2 && added.length <= 2) {
-    return `For ${ruleId}, replaced ${beforeSample} with ${afterSample} (+${added.length}/-${removed.length} lines).`;
-  }
-  return `For ${ruleId}, replaced ${beforeSample} and updated ${removed.length} -> ${added.length} line(s) (starting with ${afterSample}).`;
-}
-
 function isFindingStillPresent(
   entry: FixHistoryEntry,
   currentFindings: FixFindingRef[],
@@ -363,7 +135,8 @@ const CODE_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.jsx',
 const CONFIG_BASENAMES = new Set(['package.json', 'Dockerfile']);
 
 function detectHeadFindingsForFile(rootDir: string, relFile: string): FixFindingRef[] {
-  const norm = relFile.replace(/\\/g, '/');
+  const norm = safeReviewFile(relFile);
+  if (!norm) return [];
   if (norm.includes('node_modules/') || norm.endsWith('package-lock.json')) return [];
   const ext = path.extname(norm);
   const base = path.basename(norm);
@@ -383,10 +156,11 @@ function detectHeadFindingsForFile(rootDir: string, relFile: string): FixFinding
 export function detectExternalFixes(
   rootDir: string,
   currentFindings: FixFindingRef[],
+  persist = true,
 ): FixHistoryEntry[] {
   const entries = readFixHistory(rootDir);
-  const gitChangedRaw = runGit(rootDir, ['diff', '--name-only']);
-  const gitChanged = new Set(gitChangedRaw ? gitChangedRaw.split(/\r?\n/).filter(Boolean) : []);
+  const gitChangedRaw = runGit(rootDir, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only']);
+  const gitChanged = new Set(gitChangedRaw ? gitChangedRaw.split(/\r?\n/).map(safeReviewFile).filter((f): f is string => Boolean(f)) : []);
   if (gitChanged.size === 0) return entries;
 
   const baseline = readScanBaseline(rootDir);
@@ -433,32 +207,21 @@ export function detectExternalFixes(
     );
     if (alreadyTracked) continue;
 
-    const beforeSnippet = captureGitHeadSnippet(rootDir, prev.file, prev.line);
-    const afterSnippet = captureFileContextSnippet(rootDir, prev.file, mappedLine);
-    const hunkForCard = extractRelevantDiffHunk(gitInfo.diffPatch, prev.line, 4) || gitInfo.diffPatch;
-    const summary = summarizeFixFromDiff(hunkForCard, prev.ruleId, prev.line);
-
-    entries.push({
+    const discovered = projectFixHistoryEntry({
       id: `FIX-${String(entries.length + 1).padStart(3, '0')}`,
       timestamp: new Date().toISOString(),
       ruleId: prev.ruleId,
       location: `${prev.file}:${prev.line}`,
-      issue: prev.message || `Compatibility finding ${prev.ruleId} at ${prev.file}:${prev.line}`,
-      actor: 'ai-agent',
-      ...(summary ? { summary } : {}),
-      beforeSnippet,
-      afterSnippet,
-      diffPatch: hunkForCard,
-      diffStat: gitInfo.diffStat,
+      issue: '', actor: 'ai-agent', changeObserved: true,
       filesChanged: gitInfo.changedFiles,
-      resolutionStatus: 'resolved',
-      status: 'applied',
-      feedback: [],
+      resolutionStatus: 'resolved', status: 'applied', feedback: [],
     });
+    if (!discovered) continue;
+    entries.push(discovered);
     added = true;
   }
 
-  if (added && existsSync(path.join(path.resolve(rootDir), '.nexus-review'))) {
+  if (persist && added && existsSync(path.join(path.resolve(rootDir), '.nexus-review'))) {
     writeFixHistory(rootDir, entries);
   }
   return entries;
@@ -468,54 +231,27 @@ export function syncFixHistoryWithWorkspace(
   rootDir: string,
   currentFindings: FixFindingRef[],
   initialEntries?: FixHistoryEntry[],
+  persist = true,
 ): FixHistoryEntry[] {
-  const entries = initialEntries ?? readFixHistory(rootDir);
+  const entries = initialEntries ? projectFixHistory(initialEntries) : readFixHistory(rootDir);
   if (entries.length === 0) return entries;
 
   let dirty = false;
   for (const entry of entries) {
+    if (entry.ruleId === 'SAFE-RECIPES') continue;
     const { file, line } = parseFixLocation(entry.location);
-    const targetFiles = entry.filesChanged?.length ? entry.filesChanged : file ? [file] : [];
-    const gitInfo = captureGitDiffForFiles(rootDir, targetFiles);
-    const mappedLine = gitInfo.diffPatch ? mapOldLineToNewLine(gitInfo.diffPatch, line) : line;
-    const liveAfter = captureFileContextSnippet(rootDir, file, mappedLine);
-    const hunkForCard = (gitInfo.diffPatch && extractRelevantDiffHunk(gitInfo.diffPatch, line, 4)) || gitInfo.diffPatch;
-
-    if (liveAfter && liveAfter !== entry.afterSnippet) {
-      entry.afterSnippet = liveAfter;
-      dirty = true;
-    }
-    if (!entry.beforeSnippet && file) {
-      const headSnippet = captureGitHeadSnippet(rootDir, file, line);
-      if (headSnippet) {
-        entry.beforeSnippet = headSnippet;
-        dirty = true;
-      }
-    }
-    if (hunkForCard && hunkForCard !== entry.diffPatch) {
-      entry.diffPatch = hunkForCard;
-      dirty = true;
-    }
-    if (!entry.summary && hunkForCard) {
-      const computedSummary = summarizeFixFromDiff(hunkForCard, entry.ruleId, line);
-      if (computedSummary) {
-        entry.summary = computedSummary;
-        dirty = true;
-      }
-    }
-    if (gitInfo.diffStat && gitInfo.diffStat !== entry.diffStat) {
-      entry.diffStat = gitInfo.diffStat;
+    // Limit line mapping to the finding's own file; never fall back to a repo-wide patch.
+    const gitInfo = captureGitDiffForFiles(rootDir, [file]);
+    const hasCodeChange = Boolean(gitInfo.diffPatch || entry.changeObserved);
+    if (hasCodeChange && entry.changeObserved !== true) {
+      entry.changeObserved = true;
+      entry.summary = 'A local change was observed; inspect the finding in the authorized workspace.';
       dirty = true;
     }
     if (gitInfo.changedFiles.length > 0 && entry.filesChanged.length === 0) {
       entry.filesChanged = gitInfo.changedFiles;
       dirty = true;
     }
-
-    const hasCodeChange = Boolean(
-      entry.diffPatch ||
-      (entry.beforeSnippet && entry.afterSnippet && entry.beforeSnippet !== entry.afterSnippet),
-    );
     const stillPresent = isFindingStillPresent(entry, currentFindings, gitInfo.diffPatch);
     const nextResolution: FixHistoryEntry['resolutionStatus'] = !hasCodeChange
       ? (stillPresent ? 'pending' : 'resolved')
@@ -531,25 +267,24 @@ export function syncFixHistoryWithWorkspace(
     }
   }
 
-  if (dirty && existsSync(path.join(path.resolve(rootDir), '.nexus-review'))) {
+  if (persist && dirty && existsSync(path.join(path.resolve(rootDir), '.nexus-review'))) {
     writeFixHistory(rootDir, entries);
   }
   return entries;
 }
 
-export function buildRecheckPrompt(
-  entry: FixHistoryEntry,
-  feedbackMessage: string,
-  targetMajor = 24,
-): string {
-  return [
-    `Re-check NEXUS fix ${entry.ruleId} at ${entry.location} for Node.js ${targetMajor}.`,
-    `Original issue: ${entry.issue}`,
-    entry.beforeSnippet ? `Before:\n${entry.beforeSnippet}` : '',
-    entry.diffPatch
-      ? `Current diff:\n${entry.diffPatch}`
-      : (entry.afterSnippet ? `After:\n${entry.afterSnippet}` : ''),
-    `Reviewer feedback: ${feedbackMessage}`,
-    `Please inspect the current code, address the reviewer feedback, and run npm test on Node ${targetMajor} to verify.`,
-  ].filter(Boolean).join('\n\n');
+/** One review status contract for all read-only review surfaces. Never persist inferred state. */
+export function buildReviewSnapshot(rootDir: string, scan: { complete: boolean; findings: FixFindingRef[]; files: Array<{ file: string; status: string }> }): {
+  schema: 1; status: 'analyzed' | 'inconclusive'; entries: FixHistoryEntry[];
+} {
+  if (scan.complete !== true) {
+    return { schema: 1, status: 'inconclusive', entries: readFixHistory(rootDir).map(entry => ({ ...entry, resolutionStatus: 'pending' })) };
+  }
+  const analyzedFiles = new Set(scan.files.filter(file => file.status === 'ok').map(file => safeReviewFile(file.file)));
+  const entries = syncFixHistoryWithWorkspace(rootDir, scan.findings, detectExternalFixes(rootDir, scan.findings, false), false);
+  // Absence alone is not fix evidence. Config files lack per-file success records today,
+  // so their resolution is conservative until the scanner provides that evidence.
+  return { schema: 1, status: 'analyzed', entries: entries.map(entry =>
+    entry.resolutionStatus === 'resolved' && (!entry.changeObserved || !analyzedFiles.has(parseFixLocation(entry.location).file))
+      ? { ...entry, resolutionStatus: 'pending' } : entry) };
 }

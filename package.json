@@ -16,7 +16,7 @@
     "lint:hygiene": "node scripts/lint-hygiene.mjs",
     "start": "node dist/cli/index.js",
     "dev": "tsx src/cli/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.review-host.json && node scripts/review-host-package.mjs",
     "typecheck": "tsc -p tsconfig.test.json",
     "verify": "node scripts/verify.mjs",
     "verify:docs": "node scripts/verify-docs.mjs",

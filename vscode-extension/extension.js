@@ -3,223 +3,34 @@
 const vscode = require('vscode');
 const { createHash } = require('node:crypto');
 const { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
-const { spawnSync } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
 const { resolveCliPath, resolveNodeBin, runNexus } = require('./lib/cli-runner.js');
 
-function readFixHistoryLocal(rootDir) {
-  const file = path.join(rootDir, '.nexus-review', 'fix-history.json');
-  if (!existsSync(file)) return [];
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8'));
-    return Array.isArray(parsed.entries) ? parsed.entries : [];
-  } catch {
-    return [];
-  }
-}
+// The extension only loads the compiled metadata engine from its own installation
+// or the development checkout. Never load executable code from a service workspace.
+const reviewMetadataPath = [
+  path.join(__dirname, 'bundled', 'dist', 'review-host', 'review-metadata.js'),
+  path.join(__dirname, '..', 'dist', 'review-host', 'review-metadata.js'),
+].find((candidate) => existsSync(candidate));
+if (!reviewMetadataPath) throw new Error('NEXUS review metadata engine missing; rebuild or reinstall Nexus.');
+const metadata = require(reviewMetadataPath);
+const readFixHistoryLocal = metadata.readFixHistory;
+const writeFixHistoryLocal = metadata.writeFixHistory;
 
-function writeFixHistoryLocal(rootDir, entries) {
-  const dir = path.join(rootDir, '.nexus-review');
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, 'fix-history.json'), JSON.stringify({ schema: 1, entries }, null, 2) + '\n', 'utf8');
-}
-
-function parseFixLocationLocal(location) {
-  const first = String(location || '').split(',')[0]?.trim() || '';
-  const match = first.match(/^(.*):(\d+)$/);
-  if (!match) return { file: first, line: 1 };
-  return { file: match[1] || first, line: Math.max(1, Number(match[2]) || 1) };
-}
-
-function sliceLinesWithNumbersLocal(content, line, radius = 4) {
-  const lines = String(content || '').split(/\r?\n/);
-  if (lines.length === 0) return '';
-  const start = Math.max(0, line - 1 - radius);
-  const end = Math.min(lines.length, line + radius);
-  return lines.slice(start, end).map((t, i) => `${start + i + 1}: ${t}`).join('\n');
-}
-
-function captureSnippetLocal(rootDir, relFile, line, radius = 4) {
-  if (!relFile || relFile === 'unknown') return '';
-  const abs = path.isAbsolute(relFile) ? relFile : path.resolve(rootDir, relFile);
-  if (!existsSync(abs)) return '';
-  try {
-    return sliceLinesWithNumbersLocal(readFileSync(abs, 'utf8'), line, radius);
-  } catch {
-    return '';
-  }
-}
-
-function runGitLocal(rootDir, args) {
-  try {
-    const r = spawnSync(
-      'git',
-      ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', ...args],
-      {
-        cwd: rootDir,
-        encoding: 'utf8',
-        timeout: 2500,
-        shell: false,
-        env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' },
-      },
-    );
-    return r.status === 0 ? (r.stdout || '').trim() : '';
-  } catch {
-    return '';
-  }
-}
-
-function captureGitDiffLocal(rootDir, files) {
-  const clean = (files || [])
-    .map((f) => (path.isAbsolute(f) ? path.relative(rootDir, f) : f).replace(/\\/g, '/'))
-    .filter((f) => Boolean(f) && f !== 'unknown' && !f.startsWith('..'));
-  const pathArgs = clean.length > 0 ? ['--', ...clean] : [];
-  const diffPatch = runGitLocal(rootDir, ['diff', '-U3', ...pathArgs]);
-  const statOut = runGitLocal(rootDir, ['diff', '--stat', ...pathArgs]);
-  const diffStat = statOut ? statOut.split(/\r?\n/).pop().trim() : '';
-  const nameOut = runGitLocal(rootDir, ['diff', '--name-only', ...pathArgs]);
-  const changedFiles = nameOut ? nameOut.split(/\r?\n/).filter(Boolean) : clean;
-  return { diffPatch, diffStat, changedFiles };
-}
-
-function readScanBaselineLocal(rootDir) {
-  const file = path.join(rootDir, '.nexus-review', 'last-scan.json');
-  if (!existsSync(file)) return [];
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8'));
-    return Array.isArray(parsed.findings) ? parsed.findings : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveScanBaselineLocal(rootDir, findings) {
-  const dir = path.join(rootDir, '.nexus-review');
-  mkdirSync(dir, { recursive: true });
-  const payload = {
-    schema: 1,
-    timestamp: new Date().toISOString(),
-    findings: (findings || []).map((f) => ({
-      ruleId: f.ruleId,
-      file: f.file,
-      line: f.line,
-      ...(f.message ? { message: f.message } : {}),
-    })),
-  };
-  writeFileSync(path.join(dir, 'last-scan.json'), JSON.stringify(payload, null, 2) + '\n', 'utf8');
-}
-
-function detectExternalFixesLocal(rootDir, currentFindings) {
-  const baseline = readScanBaselineLocal(rootDir);
-  if (baseline.length === 0) return readFixHistoryLocal(rootDir);
-  const entries = readFixHistoryLocal(rootDir);
-  const gitChangedRaw = runGitLocal(rootDir, ['diff', '--name-only']);
-  const gitChanged = new Set(gitChangedRaw ? gitChangedRaw.split(/\r?\n/).filter(Boolean) : []);
-  if (gitChanged.size === 0) return entries;
-  let added = false;
-  for (const prev of baseline) {
-    const stillExists = (currentFindings || []).some(
-      (f) => f.ruleId === prev.ruleId && f.file === prev.file && Math.abs((f.line || 0) - (prev.line || 0)) <= 5,
-    );
-    if (stillExists || !gitChanged.has(prev.file)) continue;
-    const alreadyTracked = entries.some(
-      (e) => e.ruleId === prev.ruleId && parseFixLocationLocal(e.location).file === prev.file,
-    );
-    if (alreadyTracked) continue;
-    const headOut = runGitLocal(rootDir, ['show', `HEAD:${String(prev.file).replace(/\\/g, '/')}`]);
-    const beforeSnippet = headOut ? sliceLinesWithNumbersLocal(headOut, prev.line || 1) : '';
-    const afterSnippet = captureSnippetLocal(rootDir, prev.file, prev.line || 1);
-    const gitInfo = captureGitDiffLocal(rootDir, [prev.file]);
-    entries.push({
-      id: `FIX-${String(entries.length + 1).padStart(3, '0')}`,
-      timestamp: new Date().toISOString(),
-      ruleId: prev.ruleId,
-      location: `${prev.file}:${prev.line || 1}`,
-      issue: prev.message || `Compatibility finding ${prev.ruleId} at ${prev.file}:${prev.line || 1}`,
-      actor: 'ai-agent',
-      beforeSnippet,
-      afterSnippet,
-      diffPatch: gitInfo.diffPatch,
-      diffStat: gitInfo.diffStat,
-      filesChanged: gitInfo.changedFiles,
-      resolutionStatus: 'resolved',
-      status: 'applied',
-      feedback: [],
-    });
-    added = true;
-  }
-  if (added) writeFixHistoryLocal(rootDir, entries);
-  return entries;
-}
-
-function syncFixHistoryLocal(rootDir, findingsByFileMap) {
-  const entries = readFixHistoryLocal(rootDir);
-  if (entries.length === 0) return entries;
-  const allFindings = [];
-  if (findingsByFileMap && typeof findingsByFileMap.values === 'function') {
-    for (const list of findingsByFileMap.values()) {
-      if (Array.isArray(list)) allFindings.push(...list);
-    }
-  }
-  let dirty = false;
-  for (const entry of entries) {
-    const { file, line } = parseFixLocationLocal(entry.location);
-    const targetFiles = Array.isArray(entry.filesChanged) && entry.filesChanged.length > 0 ? entry.filesChanged : (file ? [file] : []);
-    const liveAfter = captureSnippetLocal(rootDir, file, line);
-    const gitInfo = captureGitDiffLocal(rootDir, targetFiles);
-    if (liveAfter && liveAfter !== entry.afterSnippet) {
-      entry.afterSnippet = liveAfter;
-      dirty = true;
-    }
-    if (!entry.beforeSnippet && file) {
-      const headOut = runGitLocal(rootDir, ['show', `HEAD:${file.replace(/\\/g, '/')}`]);
-      if (headOut) {
-        entry.beforeSnippet = sliceLinesWithNumbersLocal(headOut, line);
-        dirty = true;
-      }
-    }
-    if (gitInfo.diffPatch && gitInfo.diffPatch !== entry.diffPatch) {
-      entry.diffPatch = gitInfo.diffPatch;
-      dirty = true;
-    }
-    if (gitInfo.diffStat && gitInfo.diffStat !== entry.diffStat) {
-      entry.diffStat = gitInfo.diffStat;
-      dirty = true;
-    }
-    if (gitInfo.changedFiles.length > 0 && (!entry.filesChanged || entry.filesChanged.length === 0)) {
-      entry.filesChanged = gitInfo.changedFiles;
-      dirty = true;
-    }
-    const hasCodeChange = Boolean(entry.diffPatch || (entry.beforeSnippet && entry.afterSnippet && entry.beforeSnippet !== entry.afterSnippet));
-    const stillPresent = allFindings.some((f) => f.ruleId === entry.ruleId && f.file === file && Math.abs((f.line || 0) - line) <= 5);
-    const nextRes = !hasCodeChange ? (stillPresent ? 'pending' : 'resolved') : (stillPresent ? 'still-detected' : 'resolved');
-    if (entry.resolutionStatus !== nextRes) {
-      entry.resolutionStatus = nextRes;
-      dirty = true;
-    }
-    if (hasCodeChange && entry.status === 'pending') {
-      entry.status = 'applied';
-      dirty = true;
-    }
-  }
-  if (dirty) writeFixHistoryLocal(rootDir, entries);
-  return entries;
+// Synchronous UI view: no independent Git processing and no source capture.
+// The review-history CLI performs authoritative local change analysis on request.
+function syncFixHistoryLocal(rootDir) {
+  return readFixHistoryLocal(rootDir);
 }
 
 function recordWorkspaceFix(rootDir, entry) {
   const entries = readFixHistoryLocal(rootDir);
-  const { file, line } = parseFixLocationLocal(entry.location);
-  const beforeSnippet = entry.beforeSnippet || captureSnippetLocal(rootDir, file, line);
-  entries.push({
-    id: `FIX-${String(entries.length + 1).padStart(3, '0')}`,
-    timestamp: new Date().toISOString(),
-    feedback: [],
-    beforeSnippet,
-    ...entry,
-  });
-  writeFixHistoryLocal(rootDir, entries);
-  return entries;
+  const next = Math.max(0, ...entries.map(e => Number(e.id.slice(4)) || 0)) + 1;
+  const safe = metadata.projectFixHistoryEntry({ ...entry, id: `FIX-${String(next).padStart(3, '0')}`, timestamp: new Date().toISOString(), feedback: [] });
+  if (!safe) return null;
+  metadata.recordFixHistory(rootDir, safe);
+  return safe;
 }
 
 const SAFE_RECIPES = [
@@ -517,7 +328,7 @@ class NexusTreeProvider {
           const fixes = this.rootDir ? readFixHistoryLocal(this.rootDir) : [];
           const resolved = fixes.filter((f) => f.resolutionStatus === 'resolved').length;
           return {
-            label: '11. Review Fixes & Agent Chat',
+            label: '11. Review Fixes & Evidence',
             desc: fixes.length > 0 ? `${fixes.length} tracked · ${resolved} resolved` : 'before/after + chat',
             cmd: 'nexus.reviewFixes',
             icon: 'comment-discussion',
@@ -587,6 +398,8 @@ function activate(context) {
   const diagnostics = vscode.languages.createDiagnosticCollection('nexus');
   const findingsByFile = new Map();
   let activeReviewPanel = null;
+  let activeReviewRoot = null;
+  let refreshActiveReview = null;
   let activeRoot = resolveDefaultRoot(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath);
 
   context.subscriptions.push(log, diagnostics);
@@ -647,12 +460,7 @@ function activate(context) {
         byUri.set(key, list);
       }
       for (const { uri, items } of byUri.values()) diagnostics.set(uri, items);
-      detectExternalFixesLocal(root, report.findings);
-      const syncedFixes = syncFixHistoryLocal(root, findingsByFile);
-      saveScanBaselineLocal(root, report.findings);
-      if (activeReviewPanel) {
-        activeReviewPanel.webview.html = renderFixReviewHtml(syncedFixes, root);
-      }
+      // Detection is read-only; never replace a review panel with another service’s data.
     } catch (e) {
       log.appendLine(`Error: ${e.message}`);
       provider.setError(e.message);
@@ -700,10 +508,10 @@ function activate(context) {
             proposeAct.command = { command: 'nexus.previewDryRun', title: 'Preview NEXUS Rewrite' };
             actions.push(proposeAct);
           }
-          const agentAct = new vscode.CodeAction(`NEXUS Agent: Ask AI to fix ${f.ruleId} (${ruleLabel(f.ruleId)})`, vscode.CodeActionKind.QuickFix);
+          const agentAct = new vscode.CodeAction(`NEXUS Agent: Copy AI review prompt for ${f.ruleId} (${ruleLabel(f.ruleId)})`, vscode.CodeActionKind.QuickFix);
           agentAct.command = {
             command: 'nexus.askAgent',
-            title: 'Ask AI Agent to Fix',
+            title: 'Copy AI Review Prompt',
             arguments: [f, document.uri.fsPath],
           };
           actions.push(agentAct);
@@ -903,17 +711,11 @@ function activate(context) {
           }
         }
 
-        const gitInfo = captureGitDiffLocal(root, changedFiles);
-        recordWorkspaceFix(root, {
-          ruleId: 'SAFE-RECIPES',
-          location: changedFiles.join(', ') || root,
-          issue: 'Deterministic SAFE Node.js compatibility rewrites',
-          actor: 'nexus-auto',
-          summary: `Applied ${res.totalEdits} SAFE edit(s) across ${changedFiles.length} file(s).`,
-          filesChanged: gitInfo.changedFiles.length ? gitInfo.changedFiles : changedFiles,
-          diffPatch: gitInfo.diffPatch,
-          diffStat: gitInfo.diffStat,
-          status: 'applied',
+        const allowedFiles = changedFiles.map(metadata.safeReviewFile).filter(Boolean);
+        if (allowedFiles.length > 0) recordWorkspaceFix(root, {
+          ruleId: 'SAFE-RECIPES', location: `${allowedFiles[0]}:1`,
+          issue: '', actor: 'nexus-auto', changeObserved: true,
+          filesChanged: allowedFiles, status: 'applied', resolutionStatus: 'pending',
         });
         vscode.window.showInformationMessage(`NEXUS applied ${res.totalEdits} SAFE edits across ${res.changed.length} files.`);
         await refreshDetect();
@@ -1066,36 +868,25 @@ function activate(context) {
       const targetFile = resolvedFinding?.file || (resolvedPath ? path.relative(root, resolvedPath) : 'unknown');
       const line = resolvedFinding?.line || (vscode.window.activeTextEditor ? vscode.window.activeTextEditor.selection.active.line + 1 : 1);
       const ruleId = resolvedFinding?.ruleId || 'NEXUS';
-      const msg = resolvedFinding?.message || 'Review Node.js 24 compatibility at this site.';
-      const targetMajor = getTargetMajor();
-      const prompt = [
-        `Fix NEXUS finding ${ruleId} (${ruleLabel(ruleId)}) at ${targetFile}:${line} in ${path.basename(root)} for Node.js ${targetMajor}.`,
-        `Guidance: ${msg}`,
-        `Rules: preserve business logic and formatting, make the minimal safe edit, and run npm test on Node ${targetMajor} to verify.`,
-      ].join('\n');
-
-      const beforeSnippet = captureSnippetLocal(root, targetFile, line);
-      recordWorkspaceFix(root, {
-        ruleId,
-        location: `${targetFile}:${line}`,
-        issue: msg,
-        actor: 'ai-agent',
-        beforeSnippet,
-        filesChanged: targetFile !== 'unknown' ? [targetFile] : [],
-        resolutionStatus: 'pending',
-        status: 'pending',
+      const record = recordWorkspaceFix(root, {
+        ruleId, location: `${targetFile}:${line}`, issue: '', actor: 'ai-agent',
+        filesChanged: [targetFile], resolutionStatus: 'pending', status: 'pending',
       });
-
-      await dispatchPromptToAgent(root, prompt, targetFile, line);
+      if (!record) {
+        vscode.window.showWarningMessage('NEXUS: select a supported finding in an allowed file.');
+        return;
+      }
+      await copyMetadataPrompt(record);
     }),
     vscode.commands.registerCommand('nexus.reviewFixes', async () => {
       const root = getRoot();
       if (!root) return;
-      if (activeReviewPanel) {
+      if (activeReviewPanel && activeReviewRoot === root) {
         activeReviewPanel.reveal(vscode.ViewColumn?.One ?? 1);
-        activeReviewPanel.webview.html = renderFixReviewHtml(syncFixHistoryLocal(root, findingsByFile), root);
+        await refreshActiveReview?.();
         return;
       }
+      activeReviewPanel?.dispose();
       const panel = vscode.window.createWebviewPanel(
         'nexusFixReview',
         `NEXUS Fix Review & Re-Check (${path.basename(root)})`,
@@ -1103,98 +894,65 @@ function activate(context) {
         { enableScripts: true, retainContextWhenHidden: true },
       );
       activeReviewPanel = panel;
+      activeReviewRoot = root;
       panel.onDidDispose(() => {
-        if (activeReviewPanel === panel) activeReviewPanel = null;
+        if (activeReviewPanel === panel) { activeReviewPanel = null; activeReviewRoot = null; refreshActiveReview = null; }
       });
+      let displayed = readFixHistoryLocal(root);
+      let reviewCoverage = 'recorded';
       const refreshPanel = async () => {
-        let synced = syncFixHistoryLocal(root, findingsByFile);
-        if (synced.length === 0 && runGitLocal(root, ['diff', '--name-only'])) {
-          try {
-            const outDir = path.join(os.tmpdir(), 'nexus-vscode-report', path.basename(root));
-            const rep = await runNexus(root, ['report', root, '--from', detectSourceMajor(root), '--to', String(getTargetMajor()), '--out', outDir, '--format', 'json'], log);
-            if (Array.isArray(rep?.fixesApplied) && rep.fixesApplied.length > 0) {
-              writeFixHistoryLocal(root, rep.fixesApplied);
-              synced = rep.fixesApplied;
-            } else {
-              const reportJsonPath = rep?.file || path.join(outDir, 'report.json');
-              if (existsSync(reportJsonPath)) {
-                const parsed = JSON.parse(readFileSync(reportJsonPath, 'utf8'));
-                if (Array.isArray(parsed?.fixesApplied) && parsed.fixesApplied.length > 0) {
-                  writeFixHistoryLocal(root, parsed.fixesApplied);
-                  synced = parsed.fixesApplied;
-                }
-              }
-            }
-          } catch { /* ignore */ }
+        try {
+          const response = await runNexus(root, ['review-history', root], log);
+          displayed = metadata.projectFixHistory(Array.isArray(response?.entries) ? response.entries : []);
+          reviewCoverage = response?.status === 'analyzed' ? 'analyzed' : 'inconclusive';
+          if (reviewCoverage !== 'analyzed') {
+            vscode.window.showWarningMessage('NEXUS review coverage is inconclusive; findings are not clearance.');
+          }
+        } catch {
+          displayed = readFixHistoryLocal(root);
+          reviewCoverage = 'recorded';
+          vscode.window.showWarningMessage('NEXUS metadata refresh unavailable; showing recorded history only.');
         }
-        panel.webview.html = renderFixReviewHtml(synced, root);
+        if (activeReviewPanel === panel) panel.webview.html = renderFixReviewHtml(displayed, root, reviewCoverage);
       };
-      void refreshPanel();
+      refreshActiveReview = refreshPanel;
       panel.webview.onDidReceiveMessage(async (msg) => {
-        if (msg?.type === 'refresh') {
-          await refreshDetect();
-          refreshPanel();
+        if (activeReviewPanel !== panel) return;
+        if (msg?.type === 'refresh') { await refreshPanel(); return; }
+        if (msg?.type !== 'verify' && msg?.type !== 'recheck') return;
+        const fx = displayed.find((e) => e.id === msg.fixId);
+        if (!fx) return;
+        const stored = readFixHistoryLocal(root);
+        const existing = stored.find((e) => e.id === fx.id);
+        // A refreshed discovery may not have been stored yet; preserve independently saved entries.
+        if (existing && (existing.ruleId !== fx.ruleId || existing.location !== fx.location)) {
+          vscode.window.showWarningMessage('NEXUS review history changed; refresh before continuing.');
           return;
         }
-        if (msg?.type === 'verify' && msg.fixId) {
-          const synced = syncFixHistoryLocal(root, findingsByFile);
-          const fx = synced.find((e) => e.id === msg.fixId);
-          if (!fx) return;
-          fx.status = 'verified';
-          writeFixHistoryLocal(root, synced);
-          refreshPanel();
-          return;
+        const next = metadata.projectFixHistoryEntry({ ...fx, ...(existing ? { feedback: existing.feedback, status: existing.status } : {}) });
+        if (!next) return;
+        if (msg.type === 'verify') next.status = 'verified'; // Manual acknowledgement, not automated test evidence.
+        else {
+          next.feedback.push({ ts: new Date().toISOString(), message: '' });
+          next.status = 'recheck-requested';
         }
-        if (msg?.type === 'recheck' && msg.fixId && String(msg.message || '').trim()) {
-          const synced = syncFixHistoryLocal(root, findingsByFile);
-          const fx = synced.find((e) => e.id === msg.fixId);
-          if (!fx) return;
-          const fbText = String(msg.message).trim();
-          fx.feedback = Array.isArray(fx.feedback) ? fx.feedback : [];
-          fx.feedback.push({ ts: new Date().toISOString(), message: fbText });
-          fx.status = 'recheck-requested';
-          writeFixHistoryLocal(root, synced);
-
-          const targetMajor = getTargetMajor();
-          const followUpPrompt = [
-            `Re-check NEXUS fix ${fx.ruleId} at ${fx.location} in ${path.basename(root)} for Node.js ${targetMajor}.`,
-            `Original issue: ${fx.issue}`,
-            fx.beforeSnippet ? `Before:\n${fx.beforeSnippet}` : '',
-            fx.diffPatch ? `Current diff:\n${fx.diffPatch}` : (fx.afterSnippet ? `After:\n${fx.afterSnippet}` : ''),
-            `Reviewer feedback (not satisfied): ${fbText}`,
-            `Please inspect the current code, address the reviewer's feedback, and re-run npm test on Node ${targetMajor} to verify.`,
-          ].filter(Boolean).join('\n\n');
-          await dispatchPromptToAgent(root, followUpPrompt, fx.location, 1);
-          await refreshDetect();
-          refreshPanel();
-        }
+        writeFixHistoryLocal(root, [...stored.filter((e) => e.id !== next.id), next]);
+        if (msg.type === 'recheck') await copyMetadataPrompt(next);
+        await refreshPanel();
       });
+      await refreshPanel();
     })
   );
 
-  async function dispatchPromptToAgent(root, prompt, targetFile, line) {
-    if (vscode.env?.clipboard) {
-      await vscode.env.clipboard.writeText(prompt);
+  async function copyMetadataPrompt(entry) {
+    const prompt = metadata.buildRecheckPrompt(entry, '', Number(getTargetMajor()));
+    // The user may use an approved local workflow. Nexus never invokes chat or a CLI agent automatically.
+    if (!vscode.env?.clipboard) {
+      vscode.window.showWarningMessage('NEXUS: clipboard unavailable; no agent invoked.');
+      return;
     }
-    const aiTarget = vscode.workspace.getConfiguration('nexus').get('aiTarget') || 'both';
-    if (aiTarget === 'chat' || aiTarget === 'both') {
-      try {
-        await vscode.commands.executeCommand('workbench.action.chat.open', { query: prompt });
-      } catch {
-        // Chat command may not exist in all hosts; prompt is on clipboard.
-      }
-    }
-    if ((aiTarget === 'claude-cli' || aiTarget === 'both') && typeof vscode.window.createTerminal === 'function') {
-      const promptFile = path.join(os.tmpdir(), `nexus-agent-prompt-${Date.now()}.txt`);
-      writeFileSync(promptFile, prompt, 'utf8');
-      const term = vscode.window.createTerminal({ name: `NEXUS + Claude (${path.basename(root)})`, cwd: root });
-      term.show();
-      const cmdText = process.platform === 'win32'
-        ? `type "${promptFile}" | claude -p -`
-        : `claude -p - < '${promptFile.replace(/'/g, "'\\''")}'`;
-      term.sendText(cmdText);
-    }
-    vscode.window.showInformationMessage(`NEXUS Agent prompt ready (${aiTarget}) for ${targetFile}:${line}`);
+    await vscode.env.clipboard.writeText(prompt);
+    vscode.window.showInformationMessage('NEXUS Agent prompt ready (metadata only, copied to clipboard). No agent invoked.');
   }
 
   // Real-time auto-refresh when any file inside the active service is saved
@@ -1287,40 +1045,21 @@ function renderPreviewDiffHtml(report, root) {
 
 function deactivate() {}
 
-function formatDiffPatchHtmlLocal(patch) {
-  if (!patch) return '';
-  return String(patch).split(/\r?\n/).map((line) => {
-    const cls = line.startsWith('+') && !line.startsWith('+++') ? 'diff-add'
-      : line.startsWith('-') && !line.startsWith('---') ? 'diff-del'
-      : line.startsWith('@@') ? 'diff-hunk' : 'diff-ctx';
-    return `<div class="${cls}">${escapeHtml(line)}</div>`;
-  }).join('');
-}
-
-function renderFixReviewHtml(entries, root) {
-  const list = Array.isArray(entries) ? entries : [];
+function renderFixReviewHtml(entries, root, coverage = 'recorded') {
+  const list = metadata.projectFixHistory(Array.isArray(entries) ? entries : []).map(entry => coverage === 'analyzed' ? entry : { ...entry, resolutionStatus: 'pending' });
   const resolvedCount = list.filter((e) => (e.resolutionStatus || e.status) === 'resolved').length;
   const stillCount = list.filter((e) => (e.resolutionStatus || e.status) === 'still-detected').length;
   const pendingCount = list.filter((e) => (e.resolutionStatus || e.status || 'pending') === 'pending').length;
   const verifiedCount = list.filter((e) => e.status === 'verified').length;
 
   const cards = list.length === 0
-    ? '<p class="summary">No fixes recorded yet. Run <strong>Apply SAFE</strong> or <strong>Ask AI Agent</strong> to track fixes here.</p>'
+    ? '<p class="summary">No fixes recorded yet. Run <strong>Apply SAFE</strong> or <strong>Copy AI Review Prompt</strong> to track fixes here.</p>'
     : list.map((e) => {
         const resState = e.resolutionStatus || e.status || 'pending';
         const isVerified = e.status === 'verified';
         const fbHtml = (e.feedback || []).map((f) =>
           `<div class="fb-item"><strong>Reviewer:</strong> ${escapeHtml(f.message)} <span class="meta">(${escapeHtml(f.ts)})</span></div>`
         ).join('');
-        const beforeAfterHtml = (e.beforeSnippet || e.afterSnippet)
-          ? `<div class="diff-grid" style="margin-top:8px;">
-              <div class="code-box"><div class="code-hdr before-hdr">Before</div><pre>${escapeHtml(e.beforeSnippet || '(not captured)')}</pre></div>
-              <div class="code-box"><div class="code-hdr after-hdr">After (Live)</div><pre>${escapeHtml(e.afterSnippet || '(awaiting edit)')}</pre></div>
-            </div>`
-          : '';
-        const patchHtml = e.diffPatch
-          ? `<details open style="margin-top:8px;"><summary class="meta" style="cursor:pointer;">Live Git Diff ${e.diffStat ? '(' + escapeHtml(e.diffStat) + ')' : ''}</summary><div class="patch-box">${formatDiffPatchHtmlLocal(e.diffPatch)}</div></details>`
-          : '';
         return `
           <section class="file-card" data-status="${escapeHtml(resState)}" style="padding:12px;">
             <header style="margin-bottom:8px;">
@@ -1329,20 +1068,17 @@ function renderFixReviewHtml(entries, root) {
                 ${e.timestamp ? `<span class="meta" style="margin-left:8px;">${escapeHtml(e.timestamp)}</span>` : ''}
               </div>
               <div style="display:flex;gap:6px;align-items:center;">
-                ${isVerified ? '<span class="badge status-resolved">VERIFIED</span>' : ''}
-                <span class="badge status-${escapeHtml(resState)}">${escapeHtml(e.actor === 'ai-agent' ? 'AI Agent / Claude' : 'NEXUS Auto')} &middot; ${escapeHtml(String(resState).toUpperCase())}</span>
+                ${isVerified ? '<span class="badge status-resolved">MANUALLY REVIEWED</span>' : ''}
+                <span class="badge status-${escapeHtml(resState)}">${escapeHtml(e.actor === 'ai-agent' ? 'External change' : 'NEXUS Auto')} &middot; ${escapeHtml(String(resState).toUpperCase())}</span>
               </div>
             </header>
             <div><strong>Issue:</strong> ${escapeHtml(e.issue)}</div>
-            ${e.summary ? `<div style="margin-top:6px;padding:8px 10px;border-radius:6px;background:rgba(74,222,128,0.08);border-left:3px solid #4ade80;"><strong>What AI Agent Did:</strong> ${escapeHtml(e.summary)}</div>` : ''}
-            ${Array.isArray(e.filesChanged) && e.filesChanged.length ? `<div class="meta" style="margin-top:4px;">Files: ${escapeHtml(e.filesChanged.join(', '))} ${e.diffStat ? '&middot; ' + escapeHtml(e.diffStat) : ''}</div>` : ''}
-            ${beforeAfterHtml}
-            ${patchHtml}
+            ${e.summary ? `<div style="margin-top:6px;padding:8px 10px;border-radius:6px;background:rgba(74,222,128,0.08);border-left:3px solid #4ade80;"><strong>Observed change:</strong> ${escapeHtml(e.summary)}</div>` : ''}
+            ${Array.isArray(e.filesChanged) && e.filesChanged.length ? `<div class="meta" style="margin-top:4px;">Files: ${escapeHtml(e.filesChanged.join(', '))}</div>` : ''}
             ${fbHtml ? `<div class="fb-list">${fbHtml}</div>` : ''}
             <div class="chat-row">
-              <textarea id="msg-${escapeHtml(e.id)}" rows="2" placeholder="Not satisfied? Write feedback to send back to the AI agent & re-check... (Ctrl/Cmd+Enter)"></textarea>
-              <button type="button" data-fix-id="${escapeHtml(e.id)}">Send to Agent &amp; Re-Check</button>
-              ${!isVerified ? `<button type="button" class="verify-btn" data-verify-id="${escapeHtml(e.id)}">Approve &amp; Mark Verified</button>` : ''}
+              <button type="button" data-fix-id="${escapeHtml(e.id)}">Request Metadata Recheck</button>
+              ${!isVerified ? `<button type="button" class="verify-btn" data-verify-id="${escapeHtml(e.id)}">Mark Manually Reviewed</button>` : ''}
             </div>
           </section>`;
       }).join('\n');
@@ -1392,14 +1128,15 @@ function renderFixReviewHtml(entries, root) {
 <body>
   <div class="top-bar">
     <h1 style="margin:0;font-size:16px;">NEXUS Fix Review &amp; Agent Re-Check (${escapeHtml(path.basename(root || ''))})</h1>
-    <button type="button" id="refreshBtn" class="secondary">Refresh Live Diff &amp; Re-Scan</button>
+    <button type="button" id="refreshBtn" class="secondary">Refresh &amp; Re-Scan</button>
   </div>
+  <p class="meta">${coverage === 'analyzed' ? 'Local scan completed. Finding resolution is not proof of runtime correctness.' : 'Historical metadata only; current review coverage is not established.'}</p>
   <div class="kpi-grid">
     <div class="kpi"><div class="lbl">Total Fixes</div><div class="val">${list.length}</div></div>
     <div class="kpi"><div class="lbl">Resolved</div><div class="val" style="color:#4ade80;">${resolvedCount}</div></div>
     <div class="kpi"><div class="lbl">Still Detected</div><div class="val" style="color:#f87171;">${stillCount}</div></div>
     <div class="kpi"><div class="lbl">Pending</div><div class="val" style="color:#fbbf24;">${pendingCount}</div></div>
-    <div class="kpi"><div class="lbl">Verified</div><div class="val" style="color:#38bdf8;">${verifiedCount}</div></div>
+    <div class="kpi"><div class="lbl">Manually reviewed</div><div class="val" style="color:#38bdf8;">${verifiedCount}</div></div>
   </div>
   <div class="filter-bar">
     <button type="button" class="filter-btn active" data-filter="all">All (${list.length})</button>
@@ -1424,14 +1161,7 @@ function renderFixReviewHtml(entries, root) {
     });
     document.querySelectorAll('button[data-fix-id]').forEach((btn) => {
       const fixId = btn.getAttribute('data-fix-id');
-      const ta = document.getElementById('msg-' + fixId);
-      const send = () => {
-        const message = ta ? ta.value.trim() : '';
-        if (!message) return;
-        vscode.postMessage({ type: 'recheck', fixId, message });
-      };
-      btn.addEventListener('click', send);
-      if (ta) ta.addEventListener('keydown', (ev) => { if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') send(); });
+      btn.addEventListener('click', () => vscode.postMessage({ type: 'recheck', fixId }));
     });
     document.querySelectorAll('button[data-verify-id]').forEach((btn) => {
       btn.addEventListener('click', () => vscode.postMessage({ type: 'verify', fixId: btn.getAttribute('data-verify-id') }));

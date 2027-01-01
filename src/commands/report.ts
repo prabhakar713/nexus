@@ -4,7 +4,6 @@ import { resolveOut } from '../core/safe-out.js';
 import { renderJunit, renderSarif } from '../core/sarif.js';
 import { renderCompareHtml, renderFullHtml } from '../core/html-report.js';
 import { mdc } from '../core/service-report.js';
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { scanProject, type ScanReport } from '../scanner/index.js';
 import { detectInDir, fingerprintSourceFindings, type DetectReport } from '../detect/index.js';
@@ -17,9 +16,7 @@ import type { Severity } from '../detect/rules.js';
 import type { Confidence } from '../core/confidence.js';
 import { applyInlineSuppressions, type SuppressedFinding } from '../core/suppression.js';
 import {
-  detectExternalFixes,
-  saveScanBaseline,
-  syncFixHistoryWithWorkspace,
+  buildReviewSnapshot,
   type FixHistoryEntry,
 } from '../core/fix-history.js';
 
@@ -54,6 +51,7 @@ export interface MigrationReport {
   register: RegisterItem[];
   suppressed?: SuppressedFinding[];
   fixesApplied?: FixHistoryEntry[];
+  reviewStatus?: 'analyzed' | 'inconclusive';
   telemetry?: ReportTelemetry;
   stagesNotRun: Array<{ stage: string; status: 'not run' }>;
 }
@@ -99,11 +97,8 @@ export async function buildReport(projectDir: string, from: number, to: number):
       evidence: location,
     };
   });
-  const discoveredFixes = detectExternalFixes(root, detect.findings);
-  const fixesApplied = syncFixHistoryWithWorkspace(root, detect.findings, discoveredFixes);
-  if (existsSync(path.join(root, '.nexus-review'))) {
-    saveScanBaseline(root, detect.findings);
-  }
+  const review = buildReviewSnapshot(root, detect);
+  const fixesApplied = review.entries;
   return {
     projectDir: root,
     from,
@@ -113,6 +108,7 @@ export async function buildReport(projectDir: string, from: number, to: number):
     detect,
     register,
     suppressed,
+    reviewStatus: review.status,
     ...(fixesApplied.length > 0 ? { fixesApplied } : {}),
     telemetry: { scanMs, detectMs, planMs, totalMs: Date.now() - totalStart },
     stagesNotRun: NOT_RUN.map((stage) => ({ stage, status: 'not run' as const })),

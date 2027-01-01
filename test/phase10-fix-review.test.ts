@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 describe('Phase 10 Dynamic Before/After Fix Review & Agent Re-Check Chat', () => {
-  it('captures dynamic Before & After snippets, live git diff, and resolution status in buildReport & HTML report', async () => {
+  it('keeps change metadata and resolution status without raw code in buildReport & HTML report', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'nexus-p10-dynamic-'));
     temps.push(dir);
     mkdirSync(path.join(dir, 'src', 'legacy'), { recursive: true });
@@ -37,7 +37,7 @@ describe('Phase 10 Dynamic Before/After Fix Review & Agent Re-Check Chat', () =>
     execFileSync('git', ['add', '.'], { cwd: dir });
     execFileSync('git', ['commit', '-m', 'init'], { cwd: dir });
 
-    // Record fix before edit — Before snippet is captured dynamically from disk
+    // Record fix before edit without source capture.
     recordFixHistory(dir, {
       id: 'FIX-001',
       timestamp: new Date().toISOString(),
@@ -53,7 +53,7 @@ describe('Phase 10 Dynamic Before/After Fix Review & Agent Re-Check Chat', () =>
     const beforeSync = syncFixHistoryWithWorkspace(dir, [
       { ruleId: 'NX-R028', file: 'src/legacy/legacy.js', line: 1 },
     ]);
-    expect(beforeSync[0]?.beforeSnippet).toContain("require('punycode')");
+    expect(beforeSync[0]?.beforeSnippet).toBeUndefined();
     expect(beforeSync[0]?.resolutionStatus).toBe('pending');
 
     // Simulate Claude / AI agent editing the file dynamically
@@ -61,23 +61,22 @@ describe('Phase 10 Dynamic Before/After Fix Review & Agent Re-Check Chat', () =>
 
     const updated = appendFixFeedback(dir, 'FIX-001', 'Verify uppercase IDNs pass npm test');
     expect(updated?.status).toBe('recheck-requested');
-    expect(readFixHistory(dir)[0]?.feedback[0]?.message).toBe('Verify uppercase IDNs pass npm test');
+    expect(readFixHistory(dir)[0]?.feedback[0]?.message).toContain('not retained');
     const verified = verifyFixEntry(dir, 'FIX-001');
     expect(verified?.status).toBe('verified');
 
     const report = await buildReport(dir, 16, 24);
     expect(report.fixesApplied).toHaveLength(1);
     const synced = report.fixesApplied![0]!;
-    expect(synced.beforeSnippet).toContain("require('punycode')");
-    expect(synced.afterSnippet).toContain("require('punycode/')");
-    expect(synced.diffPatch).toContain("-const punycode = require('punycode');");
-    expect(synced.diffPatch).toContain("+const punycode = require('punycode/');");
+    expect(synced.beforeSnippet).toBeUndefined();
+    expect(synced.afterSnippet).toBeUndefined();
+    expect(synced.diffPatch).toBeUndefined();
     expect(synced.resolutionStatus).toBe('resolved');
 
     const prompt = buildRecheckPrompt(synced, 'Verify uppercase IDNs');
-    expect(prompt).toContain('Before:');
-    expect(prompt).toContain('Current diff:');
-    expect(prompt).toContain('Verify uppercase IDNs');
+    expect(prompt).toContain('NX-R028');
+    expect(prompt).not.toContain('Current diff:');
+    expect(prompt).not.toContain('Verify uppercase IDNs');
 
     const html = renderFullHtml(report);
     expect(html).toContain("connect-src 'none'");
@@ -89,11 +88,12 @@ describe('Phase 10 Dynamic Before/After Fix Review & Agent Re-Check Chat', () =>
     expect(html).toContain('Audited Suppressions');
     expect(html).toContain('Fixes Applied &amp; AI Agent Activity (1)');
     expect(html).toContain('NX-R028');
-    expect(html).toContain('Before');
-    expect(html).toContain('After (Live)');
-    expect(html).toContain('Live Git Diff');
-    expect(html).toContain('Send to Agent &amp; Re-Check');
-    expect(html).toContain('/api/fixes/recheck');
+    expect(html).not.toContain('fx.beforeSnippet');
+    expect(html).not.toContain('fx.afterSnippet');
+    expect(html).not.toContain('fx.diffPatch');
+    expect(html).toContain('Request Metadata Recheck');
+    expect(html).not.toContain('/api/fixes/recheck');
+    expect(html).toContain('await navigator.clipboard.writeText(prompt)');
     const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
     expect(scriptMatch?.[1]).toBeTruthy();
     expect(() => new Function(scriptMatch![1]!)).not.toThrow();
@@ -119,9 +119,9 @@ describe('Phase 10 Dynamic Before/After Fix Review & Agent Re-Check Chat', () =>
     const discovered = detectExternalFixes(dir, []);
     expect(discovered).toHaveLength(1);
     expect(discovered[0]?.ruleId).toBe('NX-R012');
-    expect(discovered[0]?.beforeSnippet).toContain("new Buffer('abc')");
-    expect(discovered[0]?.afterSnippet).toContain("Buffer.from('abc')");
-    expect(discovered[0]?.diffPatch).toContain("+const b = Buffer.from('abc');");
+    expect(discovered[0]?.beforeSnippet).toBeUndefined();
+    expect(discovered[0]?.afterSnippet).toBeUndefined();
+    expect(discovered[0]?.diffPatch).toBeUndefined();
     expect(discovered[0]?.resolutionStatus).toBe('resolved');
   });
 
@@ -143,12 +143,12 @@ describe('Phase 10 Dynamic Before/After Fix Review & Agent Re-Check Chat', () =>
     const report = await buildReport(dir, 16, 24);
     expect(report.fixesApplied?.length).toBe(1);
     expect(report.fixesApplied?.[0]?.ruleId).toBe('NX-R028');
-    expect(report.fixesApplied?.[0]?.summary).toContain('NX-R028');
-    expect(report.fixesApplied?.[0]?.beforeSnippet).toContain("require('punycode')");
-    expect(report.fixesApplied?.[0]?.afterSnippet).toContain("require('punycode/')");
+    expect(report.fixesApplied?.[0]?.changeObserved).toBe(true);
+    expect(report.fixesApplied?.[0]?.beforeSnippet).toBeUndefined();
+    expect(report.fixesApplied?.[0]?.afterSnippet).toBeUndefined();
     const html = renderFullHtml(report);
     expect(html).toContain('Fixes Applied &amp; AI Agent Activity (1)');
-    expect(html).toContain('What AI Agent Did:');
+    expect(html).toContain('Observed change:');
   });
 
   it('does not falsely mark shifted findings as resolved when lines are inserted above them', async () => {
@@ -172,7 +172,7 @@ describe('Phase 10 Dynamic Before/After Fix Review & Agent Re-Check Chat', () =>
     expect(report.fixesApplied?.map((f) => f.ruleId)).toEqual(['NX-R028']);
   });
 
-  it('VS Code extension manifest & renderFixReviewHtml expose dynamic Before/After diff and agent re-check chat box', () => {
+  it('VS Code extension uses the same metadata boundary and rejects raw fix context', () => {
     const pkg = JSON.parse(readFileSync(path.resolve('vscode-extension', 'package.json'), 'utf8'));
     const cmds = pkg.contributes.commands.map((c: { command: string }) => c.command);
     expect(cmds).toContain('nexus.reviewFixes');
@@ -190,14 +190,17 @@ describe('Phase 10 Dynamic Before/After Fix Review & Agent Re-Check Chat', () =>
         [
           {
             id: 'FIX-001',
+            timestamp: '2026-12-02T00:00:00Z',
             ruleId: 'NX-R028',
             location: 'src/legacy/legacy.js:6',
-            issue: 'DEP0040 punycode',
+            issue: 'SYNTHETIC_EXTENSION_PRIVATE_CONTEXT',
             actor: 'ai-agent',
             beforeSnippet: "6: const punycode = require('punycode');",
             afterSnippet: "6: const punycode = require('punycode/');",
             diffPatch: "-const punycode = require('punycode');\n+const punycode = require('punycode/');",
             diffStat: '1 file changed, 1 insertion(+), 1 deletion(-)',
+            changeObserved: true,
+            filesChanged: ['src/legacy/legacy.js'],
             resolutionStatus: 'resolved',
             status: 'applied',
             feedback: [{ ts: '2026-12-02T00:00:00Z', message: 'Check edge cases' }],
@@ -206,14 +209,17 @@ describe('Phase 10 Dynamic Before/After Fix Review & Agent Re-Check Chat', () =>
         '/tmp/ledger-batch-node16',
       );
       expect(html).toContain('NEXUS Fix Review &amp; Agent Re-Check');
-      expect(html).toContain('Refresh Live Diff &amp; Re-Scan');
+      expect(html).toContain('Refresh &amp; Re-Scan');
       expect(html).toContain('Total Fixes');
-      expect(html).toContain('Approve &amp; Mark Verified');
-      expect(html).toContain('Before');
-      expect(html).toContain('After (Live)');
-      expect(html).toContain('Live Git Diff');
-      expect(html).toContain('Send to Agent &amp; Re-Check');
-      expect(html).toContain('Check edge cases');
+      expect(html).toContain('data-status="pending"');
+      expect(html).not.toContain('data-status="resolved"');
+      expect(html).toContain('Mark Manually Reviewed');
+      expect(html).not.toContain("require('punycode')");
+      expect(html).not.toContain("require('punycode/')");
+      expect(html).not.toContain('Live Git Diff');
+      expect(html).toContain('Request Metadata Recheck');
+      expect(html).not.toContain('Check edge cases');
+      expect(html).not.toContain('SYNTHETIC_EXTENSION_PRIVATE_CONTEXT');
       const webviewScript = html.match(/<script>([\s\S]*?)<\/script>/);
       expect(webviewScript?.[1]).toBeTruthy();
       expect(() => new Function(webviewScript![1]!)).not.toThrow();

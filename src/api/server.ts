@@ -12,10 +12,9 @@ import path from 'node:path';
 import { isInsideReal } from '../core/inside.js';
 import { NEXUS_VERSION } from '../core/version.js';
 import {
-  appendFixFeedback,
+  readFixHistory,
   buildRecheckPrompt,
-  detectExternalFixes,
-  syncFixHistoryWithWorkspace,
+  buildReviewSnapshot,
 } from '../core/fix-history.js';
 import { detectInDirCached as detectInDir } from '../core/detect-cached.js';
 import { generateMigrationPreview } from '../core/preview.js';
@@ -684,10 +683,8 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
           return;
         }
         assertDirWithinAllowedRoots(dir, allowedRoots);
-        const detect = await detectInDir(dir);
-        const discovered = detectExternalFixes(dir, detect.findings);
-        const entries = syncFixHistoryWithWorkspace(dir, detect.findings, discovered);
-        sendJson(res, 200, { schema: 1, root: path.resolve(dir), entries });
+        const detect = await detectInDir(dir, { useCache: false, workers: 1 });
+        sendJson(res, 200, { ...buildReviewSnapshot(dir, detect), root: path.resolve(dir) });
         return;
       }
 
@@ -702,13 +699,15 @@ export async function startNexusServer(opts: NexusServerOptions = {}): Promise<N
           return;
         }
         assertDirWithinAllowedRoots(rootDir, allowedRoots);
-        const updated = appendFixFeedback(rootDir, fixId, message);
-        if (!updated) {
-          sendJson(res, 404, { error: `Fix entry "${fixId}" not found.` });
+        const recorded = readFixHistory(rootDir).find(entry => entry.id === fixId);
+        if (!recorded) {
+          sendJson(res, 404, { error: 'Fix entry not found.' });
           return;
         }
-        const recheckPrompt = buildRecheckPrompt(updated, message);
-        sendJson(res, 200, { schema: 1, entry: updated, recheckPrompt });
+        // read-metrics credentials may generate a prompt, never mutate repository history.
+        const entry = { ...recorded, resolutionStatus: 'pending' as const };
+        const recheckPrompt = buildRecheckPrompt(entry, message);
+        sendJson(res, 200, { schema: 1, entry, recheckPrompt, persisted: false });
         return;
       }
 
