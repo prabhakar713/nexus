@@ -58,6 +58,7 @@ export interface ActiveTransaction {
   startedAt: string;
   baselineHashes: Map<string, string>;
   checkpoints: TransactionCheckpoint[];
+  phase?: 'active' | 'committed' | 'aborted';
 }
 
 function enterpriseDir(projectDir: string): string {
@@ -225,6 +226,7 @@ export async function beginTransaction(
     startedAt,
     baselineHashes,
     checkpoints,
+    phase: 'active',
   };
 }
 
@@ -265,7 +267,19 @@ export function verifyOptimisticConcurrency(tx: ActiveTransaction, targetFiles?:
   return conflicts;
 }
 
+function assertActiveTransaction(tx: ActiveTransaction): void {
+  if (tx.phase && tx.phase !== 'active') throw new Error('Transaction is already finalized');
+  const lp = lockFilePath(tx.projectDir);
+  if (!isInsideReal(tx.projectDir, lp) || !lstatSync(lp).isFile()) {
+    throw new Error('Unsafe transaction lock');
+  }
+  const owner = JSON.parse(readFileSync(lp, 'utf8')) as Partial<MigrationLockInfo>;
+  if (owner.migrationId !== tx.migrationId || owner.pid !== process.pid ||
+      owner.projectDir !== tx.projectDir) throw new Error('Transaction lock ownership mismatch');
+}
+
 export function addCheckpoint(tx: ActiveTransaction, name: string, detail?: string): void {
+  assertActiveTransaction(tx);
   tx.checkpoints.push({ name, timestamp: new Date().toISOString(), ...(detail ? { detail } : {}) });
 }
 
@@ -273,6 +287,7 @@ export function commitTransaction(
   tx: ActiveTransaction,
   changes: Array<{ rel: string; before: Buffer; after: Buffer }>,
 ): { manifestPath: string } {
+  assertActiveTransaction(tx);
   const { manifestPath } = createRollbackManifest(tx.migrationId, tx.projectDir, changes, tx.stateDir);
   addCheckpoint(tx, 'committed', `${changes.length} file(s) persisted in rollback manifest`);
   appendHistory(tx.projectDir, {
@@ -285,6 +300,7 @@ export function commitTransaction(
     checkpoints: tx.checkpoints,
     manifestPath,
   });
+  tx.phase = 'committed';
   releaseMigrationLock(tx.projectDir, tx.migrationId);
   return { manifestPath };
 }
@@ -295,6 +311,7 @@ export function abortAndRollbackTransaction(
   manifestPath?: string,
   incompleteCoverage = false,
 ): { rollback: RollbackResult | null } {
+  assertActiveTransaction(tx);
   let rollback: RollbackResult | null = null;
   let failure: string | undefined = incompleteCoverage ? 'Rollback snapshot coverage incomplete' : undefined;
   try {
@@ -327,6 +344,7 @@ export function abortAndRollbackTransaction(
       error: detail,
     });
   } finally {
+    tx.phase = 'aborted';
     releaseMigrationLock(tx.projectDir, tx.migrationId);
   }
   if (failure && !rollback) throw new Error(detail);
