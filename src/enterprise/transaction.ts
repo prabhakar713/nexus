@@ -290,9 +290,10 @@ export function abortAndRollbackTransaction(
   tx: ActiveTransaction,
   reason: string,
   manifestPath?: string,
+  incompleteCoverage = false,
 ): { rollback: RollbackResult | null } {
   let rollback: RollbackResult | null = null;
-  let failure: string | undefined;
+  let failure: string | undefined = incompleteCoverage ? 'Rollback snapshot coverage incomplete' : undefined;
   try {
     if (manifestPath) {
       if (!existsSync(manifestPath)) {
