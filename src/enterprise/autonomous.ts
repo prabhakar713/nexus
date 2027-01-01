@@ -10,7 +10,7 @@
  * Never lets AI recommendations directly mutate files.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { buildMigrationExecutionPlan, type MigrationExecutionPlan } from '../intelligence/migration-planner.js';
@@ -26,6 +26,9 @@ import {
   commitTransaction,
   verifyOptimisticConcurrency,
 } from './transaction.js';
+import { listMatching } from '../core/files.js';
+import { isInsideReal } from '../core/inside.js';
+import { resolveRecipes } from '../recipes/all.js';
 import { createRollbackManifest } from './rollback.js';
 import { MigrationAuditLogger, type MigrationAuditRecord } from './observability.js';
 import type { UpgradeStrategy } from '../deps/planner.js';
@@ -245,11 +248,22 @@ export class AutonomousMigrationOrchestrator {
     let manifestPath: string | undefined;
     const recoveryOps: string[] = [];
     const failures: string[] = [];
+    let snapshotCoverageComplete = true;
 
     try {
       for (const rel of tx.baselineHashes.keys()) {
         const abs = path.join(decision.dir, rel);
         if (existsSync(abs)) beforeContents.set(rel, readFileSync(abs));
+      }
+      const configPatterns = resolveRecipes(decision.plan.requiredRecipes).config.flatMap(recipe => recipe.files);
+      const configFiles = await listMatching(decision.dir, [
+        ...configPatterns, '**/package.json', '**/package-lock.json', '**/npm-shrinkwrap.json',
+      ], ['**/node_modules/**', '**/.git/**', '**/.nexus-enterprise/**']);
+      for (const rel of configFiles) {
+        const abs = path.join(decision.dir, rel);
+        if (isInsideReal(decision.dir, abs) && lstatSync(abs).isFile()) {
+          beforeContents.set(rel, readFileSync(abs));
+        }
       }
       // Optimistic concurrency check before writing
       const concurrent = verifyOptimisticConcurrency(tx);
@@ -257,30 +271,31 @@ export class AutonomousMigrationOrchestrator {
         throw new Error(`Optimistic concurrency conflict: ${concurrent.join(', ')}`);
       }
 
-      const maxRetries = Math.max(0, auth.maxRetries ?? 1);
-      let orch: OrchestrationReport | null = null;
-      for (let attempt = 0; attempt <= maxRetries; attempt++) {
-        orch = await orchestrateMigration(decision.dir, decision.plan.requiredRecipes, {
-          write: true,
-          force: auth.force === true,
-          verifyIdempotency: true,
-        });
-        if (orch.finalReport && orch.finalReport.errors.length === 0) break;
-      }
-      addCheckpoint(tx, 'codemods-applied', `${orch?.finalReport?.changed.length ?? 0} file(s)`);
-
+      // Do not retry a partially applied multi-wave migration without rollback.
+      const orch = await orchestrateMigration(decision.dir, decision.plan.requiredRecipes, {
+        write: true,
+        force: auth.force === true,
+        verifyIdempotency: true,
+      });
+      const reports = orch.waveReports ?? (orch.finalReport ? [orch.finalReport] : []);
+      const changedFiles = new Set(reports.flatMap(report => report.changed.map(change => change.file)));
       const changedSnapshots: Array<{ rel: string; before: Buffer; after: Buffer }> = [];
-      for (const ch of orch?.finalReport?.changed ?? []) {
-        const abs = path.join(decision.dir, ch.file);
-        const before = beforeContents.get(ch.file);
-        if (before && existsSync(abs)) {
-          changedSnapshots.push({ rel: ch.file, before, after: readFileSync(abs) });
+      const missingSnapshots: string[] = [];
+      for (const rel of changedFiles) {
+        const abs = path.join(decision.dir, rel);
+        const before = beforeContents.get(rel);
+        if (before && existsSync(abs) && isInsideReal(decision.dir, abs) && lstatSync(abs).isFile()) {
+          changedSnapshots.push({ rel, before, after: readFileSync(abs) });
+        } else {
+          missingSnapshots.push(rel);
         }
       }
-
+      addCheckpoint(tx, 'codemods-applied', `${changedFiles.size} file(s) across all waves`);
       manifestPath = createRollbackManifest(tx.migrationId, tx.projectDir, changedSnapshots, tx.stateDir).manifestPath;
-      if (!orch?.finalReport || orch.finalReport.errors.length > 0) {
-        throw new Error('Migration transformations failed');
+      snapshotCoverageComplete = missingSnapshots.length === 0;
+      if (missingSnapshots.length) throw new Error(`Missing rollback snapshots: ${missingSnapshots.join(', ')}`);
+      if (!orch.finalReport || reports.some(report => report.errors.length > 0) || !orch.idempotent) {
+        throw new Error('Migration transformations or idempotency verification failed');
       }
 
       if (auth.authorizeInstall && decision.plan.dependencyUpgrades.length > 0) {
@@ -345,7 +360,7 @@ export class AutonomousMigrationOrchestrator {
       } catch (rollbackError) {
         failures.push(rollbackError instanceof Error ? rollbackError.message : String(rollbackError));
       }
-      const rollbackComplete = Boolean(ab.rollback && !ab.rollback.errors.length && !ab.rollback.skippedDeveloperModified.length);
+      const rollbackComplete = Boolean(snapshotCoverageComplete && ab.rollback && !ab.rollback.errors.length && !ab.rollback.skippedDeveloperModified.length);
       if (ab.rollback) {
         recoveryOps.push(`Rolled back ${ab.rollback.restored.length} file(s)`);
       }
