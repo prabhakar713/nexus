@@ -8,7 +8,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, openSync, closeSync, fsyncSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { git } from '../core/git.js';
 import { isInsideReal } from '../core/inside.js';
@@ -63,14 +63,27 @@ export function createRollbackManifest(
   const absProject = path.resolve(projectDir);
   const absOut = path.resolve(outDir);
   const snapDir = path.join(absOut, 'snapshots', migrationId);
-  mkdirSync(snapDir, { recursive: true });
+  mkdirSync(absOut, { recursive: true, mode: 0o700 });
+  if (!lstatSync(absOut).isDirectory() || !isInsideReal(absOut, snapDir)) throw new Error('Unsafe snapshot directory');
+  mkdirSync(snapDir, { recursive: true, mode: 0o700 });
+  if (!lstatSync(snapDir).isDirectory()) throw new Error('Unsafe snapshot directory');
 
   const entries: RollbackFileEntry[] = [];
   for (let i = 0; i < changes.length; i++) {
     const ch = changes[i]!;
     const rel = ch.rel.replace(/\\/g, '/');
     const snapshotFile = `${i}.bak`;
-    writeFileSync(path.join(snapDir, snapshotFile), ch.before);
+    const snapshotPath = path.join(snapDir, snapshotFile);
+    // Never overwrite an existing recovery snapshot with different bytes.
+    try {
+      const fd = openSync(snapshotPath, 'wx', 0o600);
+      try { writeFileSync(fd, ch.before); fsyncSync(fd); } finally { closeSync(fd); }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      if (!lstatSync(snapshotPath).isFile() || !readFileSync(snapshotPath).equals(ch.before)) {
+        throw new Error('Existing rollback snapshot differs from original bytes');
+      }
+    }
     entries.push({
       rel,
       beforeSha256: sha256(ch.before),
@@ -89,6 +102,7 @@ export function createRollbackManifest(
     files: entries,
   };
 
+  validateManifest(manifest);
   const manifestPath = path.join(absOut, `rollback-${migrationId}.json`);
   writeOutputAtomic(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   return { manifestPath, manifest };
