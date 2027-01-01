@@ -26,6 +26,7 @@ import {
   commitTransaction,
   verifyOptimisticConcurrency,
 } from './transaction.js';
+import { createRollbackManifest } from './rollback.js';
 import { MigrationAuditLogger, type MigrationAuditRecord } from './observability.js';
 import type { UpgradeStrategy } from '../deps/planner.js';
 
@@ -240,16 +241,16 @@ export class AutonomousMigrationOrchestrator {
     // Real write execution inside a MigrationTransaction
     const tx = await beginTransaction(decision.dir, decision.migrationId);
     const beforeContents = new Map<string, Buffer>();
-    for (const rel of tx.baselineHashes.keys()) {
-      const abs = path.join(decision.dir, rel);
-      if (existsSync(abs)) beforeContents.set(rel, readFileSync(abs));
-    }
 
     let manifestPath: string | undefined;
     const recoveryOps: string[] = [];
     const failures: string[] = [];
 
     try {
+      for (const rel of tx.baselineHashes.keys()) {
+        const abs = path.join(decision.dir, rel);
+        if (existsSync(abs)) beforeContents.set(rel, readFileSync(abs));
+      }
       // Optimistic concurrency check before writing
       const concurrent = verifyOptimisticConcurrency(tx);
       if (concurrent.length > 0) {
@@ -261,7 +262,7 @@ export class AutonomousMigrationOrchestrator {
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         orch = await orchestrateMigration(decision.dir, decision.plan.requiredRecipes, {
           write: true,
-          force: auth.force ?? true,
+          force: auth.force === true,
           verifyIdempotency: true,
         });
         if (orch.finalReport && orch.finalReport.errors.length === 0) break;
@@ -277,8 +278,10 @@ export class AutonomousMigrationOrchestrator {
         }
       }
 
-      const committed = commitTransaction(tx, changedSnapshots);
-      manifestPath = committed.manifestPath;
+      manifestPath = createRollbackManifest(tx.migrationId, tx.projectDir, changedSnapshots, tx.stateDir).manifestPath;
+      if (!orch?.finalReport || orch.finalReport.errors.length > 0) {
+        throw new Error('Migration transformations failed');
+      }
 
       if (auth.authorizeInstall && decision.plan.dependencyUpgrades.length > 0) {
         const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -302,6 +305,8 @@ export class AutonomousMigrationOrchestrator {
         executeScripts: auth.executeValidationScripts === true,
       });
 
+      if (!val.overallPassed) throw new Error('Migration validation failed');
+      commitTransaction(tx, changedSnapshots);
       const status = val.overallPassed ? 'succeeded' : 'failed';
       const rec = logger.record({
         schema: 1,
@@ -334,7 +339,13 @@ export class AutonomousMigrationOrchestrator {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       failures.push(msg);
-      const ab = abortAndRollbackTransaction(tx, msg, manifestPath);
+      let ab: ReturnType<typeof abortAndRollbackTransaction> = { rollback: null };
+      try {
+        ab = abortAndRollbackTransaction(tx, msg, manifestPath);
+      } catch (rollbackError) {
+        failures.push(rollbackError instanceof Error ? rollbackError.message : String(rollbackError));
+      }
+      const rollbackComplete = Boolean(ab.rollback && !ab.rollback.errors.length && !ab.rollback.skippedDeveloperModified.length);
       if (ab.rollback) {
         recoveryOps.push(`Rolled back ${ab.rollback.restored.length} file(s)`);
       }
@@ -353,17 +364,17 @@ export class AutonomousMigrationOrchestrator {
         validationResults: null,
         failures,
         recoveryOperations: recoveryOps,
-        status: ab.rollback ? 'rolled-back' : 'failed',
+        status: rollbackComplete ? 'rolled-back' : 'failed',
       });
       return {
         schema: 1,
         migrationId: decision.migrationId,
         dir: decision.dir,
-        status: ab.rollback ? 'rolled-back' : 'failed',
+        status: rollbackComplete ? 'rolled-back' : 'failed',
         orchestration: null,
         validation: null,
         auditRecord: rec,
-        rolledBack: Boolean(ab.rollback),
+        rolledBack: rollbackComplete,
         error: msg,
       };
     }
