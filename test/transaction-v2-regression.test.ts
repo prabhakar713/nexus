@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -8,11 +8,72 @@ import {
   runCheckpointedSteps, verifyOptimisticConcurrency,
 } from '../src/enterprise/transaction.js';
 import { createRollbackManifest, executeRollback } from '../src/enterprise/rollback.js';
+import { isClean } from '../src/core/git.js';
+import { makeRepo } from './helpers.js';
 
 describe('transaction V2 regression', () => {
   let root: string;
   beforeEach(() => { root = mkdtempSync(path.join(tmpdir(), 'nexus-tx-')); });
   afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+
+  it('keeps a clean Git worktree clean while recording transaction state', async () => {
+    const repo = makeRepo({ 'index.js': 'const x = 1;' });
+    try {
+      expect(isClean(repo)).toBe(true);
+      const tx = await beginTransaction(repo, 'clean');
+      expect(isClean(repo)).toBe(true);
+      expect(getMigrationHistory(repo).at(-1)?.status).toBe('started');
+      abortAndRollbackTransaction(tx, 'test complete');
+      expect(isClean(repo)).toBe(true);
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  });
+
+  it('isolates transaction state between subprojects of a Git monorepo', async () => {
+    const repo = makeRepo({ 'a/index.js': 'const a = 1;', 'b/index.js': 'const b = 2;' });
+    const a = path.join(repo, 'a');
+    const b = path.join(repo, 'b');
+    try {
+      const txA = await beginTransaction(a, 'same-id');
+      const txB = await beginTransaction(b, 'same-id');
+      expect(txA.stateDir).not.toBe(txB.stateDir);
+      expect(isClean(repo)).toBe(true);
+      abortAndRollbackTransaction(txA, 'test complete');
+      abortAndRollbackTransaction(txB, 'test complete');
+      expect(getMigrationHistory(a).at(-1)?.projectDir).toBe(a);
+      expect(getMigrationHistory(b).at(-1)?.projectDir).toBe(b);
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  });
+
+  it('NEGATIVE: aliases of the same physical worktree cannot acquire a separate lock', () => {
+    const repo = makeRepo({ 'index.js': 'const x = 1;' });
+    const alias = path.join(root, 'alias');
+    try {
+      symlinkSync(repo, alias, process.platform === 'win32' ? 'junction' : 'dir');
+      acquireMigrationLock(repo, 'owner');
+      expect(() => acquireMigrationLock(alias, 'other')).toThrow();
+      releaseMigrationLock(repo, 'owner');
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  });
+
+  it('NEGATIVE: refuses ambiguous legacy and Git metadata state', async () => {
+    const repo = makeRepo({ 'index.js': 'const x = 1;' });
+    try {
+      const tx = await beginTransaction(repo, 'modern');
+      abortAndRollbackTransaction(tx, 'test complete');
+      mkdirSync(path.join(repo, '.nexus-enterprise'));
+      expect(() => acquireMigrationLock(repo, 'other')).toThrow(/Ambiguous migration state/);
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  });
+
+  it('NEGATIVE: retains existing legacy locks rather than creating a second lock', () => {
+    const repo = makeRepo({ 'index.js': 'const x = 1;' });
+    try {
+      mkdirSync(path.join(repo, '.nexus-enterprise'));
+      acquireMigrationLock(repo, 'legacy');
+      expect(() => acquireMigrationLock(repo, 'new')).toThrow();
+      releaseMigrationLock(repo, 'legacy');
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  });
 
   it('does not recover while a migration owns the lock', () => {
     acquireMigrationLock(root, 'owner');

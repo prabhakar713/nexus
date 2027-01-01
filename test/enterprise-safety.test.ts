@@ -32,6 +32,7 @@ import { MigrationAuditLogger } from '../src/enterprise/observability.js';
 import { formatPullRequestReport, generateCiCdTemplate } from '../src/enterprise/cicd.js';
 import { buildMigrationExecutionPlan } from '../src/intelligence/migration-planner.js';
 import { executeRollback } from '../src/enterprise/rollback.js';
+import { makeRepo } from './helpers.js';
 
 function makeTmp(files: Record<string, string>): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'nx-ent-'));
@@ -100,6 +101,38 @@ describe('Phase 2: Transaction Safety, Concurrency & Recovery', () => {
 });
 
 describe('Phase 3: Autonomous Migration Orchestrator', () => {
+  it('applies an authorized migration on a clean Git repository without force', async () => {
+    const dir = makeRepo({
+      'package.json': JSON.stringify({ name: 'clean-svc', version: '1.0.0', engines: { node: '18' } }),
+      'src/index.ts': "import { parse } from 'url';\nexport const u = parse('https://example.test');\n",
+    });
+    try {
+      const orch = new AutonomousMigrationOrchestrator();
+      const decision = await orch.prepareDecision(dir, { fromMajor: 18, toMajor: 24 });
+      const result = await orch.execute(decision, { dryRun: false, authorizeRisky: true, authorizeBanking: true });
+      expect(result.status).toBe('succeeded');
+      expect(readFileSync(path.join(dir, 'src/index.ts'), 'utf8')).toContain("new URL('https://example.test')");
+      expect(getMigrationHistory(dir).at(-1)?.status).toBe('committed');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('NEGATIVE: refuses an uncommitted developer edit without explicit force', async () => {
+    const source = "import { parse } from 'url';\nexport const u = parse('https://example.test');\n";
+    const dir = makeRepo({
+      'package.json': JSON.stringify({ name: 'dirty-svc', version: '1.0.0', engines: { node: '18' } }),
+      'src/index.ts': source,
+    });
+    const edited = source + '// developer edit\n';
+    try {
+      writeFileSync(path.join(dir, 'src/index.ts'), edited);
+      const orch = new AutonomousMigrationOrchestrator();
+      const decision = await orch.prepareDecision(dir, { fromMajor: 18, toMajor: 24 });
+      const result = await orch.execute(decision, { dryRun: false, authorizeRisky: true, authorizeBanking: true });
+      expect(result.status).not.toBe('succeeded');
+      expect(readFileSync(path.join(dir, 'src/index.ts'), 'utf8')).toBe(edited);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it('separates decision from execution and blocks risky/banking writes without authorization', async () => {
     const dir = makeTmp({
       'package.json': JSON.stringify({

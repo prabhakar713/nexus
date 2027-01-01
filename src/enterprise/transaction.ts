@@ -3,10 +3,10 @@
  *
  * Wraps existing `write-journal.ts` (crash recovery) and `enterprise/rollback.ts`
  * (SHA-256 snapshot manifests) with:
- *   - Exclusive concurrent-job lock (`.nexus-enterprise/migration.lock`)
+ *   - Exclusive concurrent-job lock in project-scoped enterprise state
  *   - Pre-migration file snapshot & optimistic concurrency verification
  *   - Interrupted / partial migration detection
- *   - Reproducible execution history (`.nexus-enterprise/history.jsonl`)
+ *   - Reproducible execution history (history.jsonl)
  */
 
 import { createHash } from 'node:crypto';
@@ -16,6 +16,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -24,6 +25,7 @@ import { hostname } from 'node:os';
 import { writeOutputAtomic } from '../core/safe-write.js';
 import { listSourceFiles } from '../core/files.js';
 import { isInsideReal } from '../core/inside.js';
+import { git } from '../core/git.js';
 import { recoverJournal, type Recovery } from '../core/write-journal.js';
 import { createRollbackManifest, executeRollback, type RollbackResult } from './rollback.js';
 
@@ -63,8 +65,51 @@ export interface ActiveTransaction {
   phase?: 'active' | 'committed' | 'aborted';
 }
 
+/** Unlike existsSync, lstat detects broken symbolic links as occupied paths. */
+function entryExists(file: string): boolean {
+  try {
+    lstatSync(file);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+/**
+ * Keep new transaction state out of a Git worktree so the first wave can
+ * still enforce its clean-tree guard. Use a project-specific directory within
+ * Git metadata (including monorepo subprojects and linked worktrees).
+ * Existing legacy state remains discoverable; never silently split its locks.
+ */
 function enterpriseDir(projectDir: string): string {
-  return path.join(path.resolve(projectDir), '.nexus-enterprise');
+  const root = path.resolve(projectDir);
+  const legacy = path.join(root, '.nexus-enterprise');
+  let gitDir: string | undefined;
+  try {
+    gitDir = git(root, ['rev-parse', '--absolute-git-dir']).trim();
+  } catch { /* standalone folders retain the existing location */ }
+  let anchor = root;
+  let state = legacy;
+  if (gitDir && path.isAbsolute(gitDir)) {
+    const parent = path.join(gitDir, 'nexus-enterprise');
+    if (entryExists(parent) && !lstatSync(parent).isDirectory()) {
+      throw new Error('Unsafe migration metadata directory');
+    }
+    const key = createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 24);
+    const modern = path.join(parent, key);
+    if (entryExists(legacy) && entryExists(modern)) {
+      throw new Error('Ambiguous migration state: both legacy and Git metadata exist');
+    }
+    if (!entryExists(legacy)) {
+      state = modern;
+      anchor = gitDir;
+    }
+  }
+  if (!isInsideReal(anchor, state) || (entryExists(state) && !lstatSync(state).isDirectory())) {
+    throw new Error('Unsafe migration state directory');
+  }
+  return state;
 }
 
 function lockFilePath(projectDir: string): string {
@@ -82,10 +127,9 @@ function sha256File(absPath: string): string {
 export function acquireMigrationLock(projectDir: string, migrationId: string): MigrationLockInfo {
   const absDir = path.resolve(projectDir);
   const entDir = enterpriseDir(absDir);
-  if (!isInsideReal(absDir, entDir)) throw new Error('Unsafe migration state directory');
   mkdirSync(entDir, { recursive: true, mode: 0o700 });
   if (!lstatSync(entDir).isDirectory()) throw new Error('Unsafe migration state directory');
-  const lp = lockFilePath(absDir);
+  const lp = path.join(entDir, 'migration.lock');
   const info: MigrationLockInfo = {
     migrationId,
     pid: process.pid,
@@ -99,13 +143,7 @@ export function acquireMigrationLock(projectDir: string, migrationId: string): M
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === 'EEXIST') {
-      let existing = '';
-      try {
-        existing = readFileSync(lp, 'utf8').trim();
-      } catch {
-        existing = 'unknown';
-      }
-      throw new Error(`Concurrent migration job already holds lock at ${lp}: ${existing}`);
+      throw new Error(`Concurrent migration job already holds lock at ${lp}`);
     }
     throw e;
   }
@@ -116,9 +154,10 @@ export type MigrationLockStatus = 'absent' | 'active' | 'stale' | 'unknown';
 /** Read-only inspection. Never automatically remove a lock based solely on age or PID. */
 export function inspectMigrationLock(projectDir: string): MigrationLockStatus {
   const root = path.resolve(projectDir);
-  const lp = lockFilePath(root);
   try {
-    if (!isInsideReal(root, lp) || !lstatSync(lp).isFile()) return 'unknown';
+    const state = enterpriseDir(root);
+    const lp = path.join(state, 'migration.lock');
+    if (!isInsideReal(state, lp) || !lstatSync(lp).isFile()) return 'unknown';
     const info = JSON.parse(readFileSync(lp, 'utf8')) as Partial<MigrationLockInfo>;
     if (info.projectDir !== root || info.hostname !== hostname() ||
         typeof info.migrationId !== 'string' || !Number.isSafeInteger(info.pid) ||
@@ -136,9 +175,10 @@ export function inspectMigrationLock(projectDir: string): MigrationLockStatus {
 }
 
 export function releaseMigrationLock(projectDir: string, migrationId?: string): void {
-  const lp = lockFilePath(path.resolve(projectDir));
-  if (!existsSync(lp)) return;
-  if (!lstatSync(lp).isFile() || !isInsideReal(path.resolve(projectDir), lp)) {
+  const state = enterpriseDir(projectDir);
+  const lp = path.join(state, 'migration.lock');
+  if (!entryExists(lp)) return;
+  if (!lstatSync(lp).isFile() || !isInsideReal(state, lp)) {
     throw new Error('Unsafe migration lock path');
   }
   if (migrationId) {
@@ -152,7 +192,8 @@ export function releaseMigrationLock(projectDir: string, migrationId?: string): 
 
 export function getMigrationHistory(projectDir: string): MigrationHistoryEntry[] {
   const hp = historyFilePath(path.resolve(projectDir));
-  if (!existsSync(hp)) return [];
+  if (!entryExists(hp)) return [];
+  if (!lstatSync(hp).isFile()) throw new Error('Unsafe migration history file');
   return readFileSync(hp, 'utf8')
     .split('\n')
     .map((l) => l.trim())
@@ -163,7 +204,9 @@ export function getMigrationHistory(projectDir: string): MigrationHistoryEntry[]
 function appendHistory(projectDir: string, entry: MigrationHistoryEntry): void {
   const entDir = enterpriseDir(projectDir);
   mkdirSync(entDir, { recursive: true });
-  appendFileSync(historyFilePath(projectDir), JSON.stringify(entry) + '\n', 'utf8');
+  const hp = path.join(entDir, 'history.jsonl');
+  if (entryExists(hp) && !lstatSync(hp).isFile()) throw new Error('Unsafe migration history file');
+  appendFileSync(hp, JSON.stringify(entry) + '\n', 'utf8');
 }
 
 export function detectInterruptedMigration(projectDir: string): {
@@ -355,8 +398,9 @@ export function persistTransactionProgress(tx: ActiveTransaction, manifestPath?:
 
 function assertActiveTransaction(tx: ActiveTransaction): void {
   if (tx.phase && tx.phase !== 'active') throw new Error('Transaction is already finalized');
-  const lp = lockFilePath(tx.projectDir);
-  if (!isInsideReal(tx.projectDir, lp) || !lstatSync(lp).isFile()) {
+  const state = enterpriseDir(tx.projectDir);
+  const lp = path.join(state, 'migration.lock');
+  if (state !== tx.stateDir || !isInsideReal(state, lp) || !lstatSync(lp).isFile()) {
     throw new Error('Unsafe transaction lock');
   }
   const owner = JSON.parse(readFileSync(lp, 'utf8')) as Partial<MigrationLockInfo>;
@@ -451,7 +495,7 @@ export interface CheckpointedRunResult {
 
 /**
  * WS7.2 Checkpoint & Resume Runner: persists completed step IDs to
- * `.nexus-enterprise/checkpoints/<migrationId>.json` so interrupted runs
+ * the enterprise state checkpoint directory so interrupted runs
  * resume from the next incomplete step without repeating completed work.
  */
 export async function runCheckpointedSteps(
@@ -467,12 +511,13 @@ export async function runCheckpointedSteps(
   if (ids.some(id => !id.trim()) || new Set(ids).size !== ids.length) {
     throw new Error('Checkpoint step IDs must be nonempty and unique');
   }
-  const cpDir = path.join(enterpriseDir(projectDir), 'checkpoints');
-  mkdirSync(cpDir, { recursive: true });
+  const state = enterpriseDir(projectDir);
+  const cpDir = path.join(state, 'checkpoints');
   const cpFile = path.join(cpDir, `${migrationId}.json`);
-  if (!isInsideReal(path.resolve(projectDir), cpFile)) {
-    throw new Error('Checkpoint path escapes project directory');
+  if (!isInsideReal(state, cpFile) || (entryExists(cpDir) && !lstatSync(cpDir).isDirectory())) {
+    throw new Error('Checkpoint path escapes enterprise state directory');
   }
+  mkdirSync(cpDir, { recursive: true });
   const doneSet = new Set<string>();
   if (existsSync(cpFile)) {
     if (!lstatSync(cpFile).isFile()) throw new Error('Unsafe checkpoint file');
