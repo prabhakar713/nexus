@@ -66,7 +66,7 @@ export interface MultiServiceMigrationReport {
   results: Array<{
     serviceId: string;
     wave: number;
-    status: 'previewed' | 'failed' | 'rolled-back' | 'blocked-upstream' | 'awaiting-authorization';
+    status: 'previewed' | 'succeeded' | 'failed' | 'rolled-back' | 'blocked-upstream' | 'awaiting-authorization';
     rolledBack: boolean;
     error?: string;
     execution?: AutonomousExecutionResult;
