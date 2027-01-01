@@ -150,8 +150,8 @@ export function executeRollback(
     const existed = existsSync(targetAbs);
     if (existed) {
       try {
-        if (lstatSync(targetAbs).isSymbolicLink()) {
-          errors.push({ file: entry.rel, message: 'Refusing to write through symbolic link' });
+        if (!lstatSync(targetAbs).isFile()) {
+          errors.push({ file: entry.rel, message: 'Refusing rollback to a non-regular file' });
           continue;
         }
         const currentBytes = readFileSync(targetAbs);
@@ -176,15 +176,23 @@ export function executeRollback(
       continue;
     }
 
-    const beforeBytes = readFileSync(snapPath);
-    if (sha256(beforeBytes) !== entry.beforeSha256) {
-      errors.push({ file: entry.rel, message: `Snapshot checksum mismatch for ${entry.snapshotFile}` });
-      continue;
-    }
+    try {
+      const snapshotStat = lstatSync(snapPath);
+      if (!snapshotStat.isFile() || snapshotStat.isSymbolicLink()) {
+        throw new Error('Snapshot must be a regular file');
+      }
+      const beforeBytes = readFileSync(snapPath);
+      if (sha256(beforeBytes) !== entry.beforeSha256) {
+        throw new Error(`Snapshot checksum mismatch for ${entry.snapshotFile}`);
+      }
 
-    if (!opts.dryRun) {
-      if (existed) writeAtomic(targetAbs, beforeBytes);
-      else writeOutputAtomic(targetAbs, beforeBytes);
+      if (!opts.dryRun) {
+        if (existed) writeAtomic(targetAbs, beforeBytes);
+        else writeOutputAtomic(targetAbs, beforeBytes);
+      }
+    } catch (error) {
+      errors.push({ file: entry.rel, message: error instanceof Error ? error.message : String(error) });
+      continue;
     }
     restored.push(entry.rel);
   }
