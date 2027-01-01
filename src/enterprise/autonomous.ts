@@ -249,6 +249,10 @@ export class AutonomousMigrationOrchestrator {
     const recoveryOps: string[] = [];
     const failures: string[] = [];
     let snapshotCoverageComplete = true;
+    let mutationStarted = false;
+    let committed = false;
+    let orchestration: OrchestrationReport | null = null;
+    let validation: MigrationValidationPipelineReport | null = null;
 
     try {
       for (const rel of tx.baselineHashes.keys()) {
@@ -272,7 +276,8 @@ export class AutonomousMigrationOrchestrator {
       }
 
       // Do not retry a partially applied multi-wave migration without rollback.
-      const orch = await orchestrateMigration(decision.dir, decision.plan.requiredRecipes, {
+      mutationStarted = true;
+      const orch = orchestration = await orchestrateMigration(decision.dir, decision.plan.requiredRecipes, {
         write: true,
         force: auth.force === true,
         verifyIdempotency: true,
@@ -338,7 +343,7 @@ export class AutonomousMigrationOrchestrator {
         addCheckpoint(tx, 'dependency-lockfile-updated', 'Lockfile only; installed dependencies unchanged');
       }
 
-      const val = await runValidationPipeline(decision.dir, {
+      const val = validation = await runValidationPipeline(decision.dir, {
         fromMajor: decision.plan.fromMajor,
         targetMajor: decision.plan.toMajor,
         transformationCompleted: Boolean(orch?.finalReport && orch.finalReport.errors.length === 0),
@@ -347,6 +352,7 @@ export class AutonomousMigrationOrchestrator {
 
       if (!val.overallPassed) throw new Error('Migration validation failed');
       commitTransaction(tx, changedSnapshots);
+      committed = true;
       const status = val.overallPassed ? 'succeeded' : 'failed';
       const rec = logger.record({
         schema: 1,
@@ -379,9 +385,11 @@ export class AutonomousMigrationOrchestrator {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       failures.push(msg);
+      // Audit failures after commit must never trigger rollback without the lock.
+      if (committed) throw e;
       let ab: ReturnType<typeof abortAndRollbackTransaction> = { rollback: null };
       try {
-        ab = abortAndRollbackTransaction(tx, msg, manifestPath);
+        ab = abortAndRollbackTransaction(tx, msg, manifestPath, mutationStarted && (!manifestPath || !snapshotCoverageComplete));
       } catch (rollbackError) {
         failures.push(rollbackError instanceof Error ? rollbackError.message : String(rollbackError));
       }
@@ -401,7 +409,7 @@ export class AutonomousMigrationOrchestrator {
         recipesExecuted: decision.plan.requiredRecipes,
         fileChanges: [],
         dependencyChanges: [],
-        validationResults: null,
+        validationResults: validation ? { overallPassed: validation.overallPassed, stages: validation.stages.map(s => ({ stage: s.stage, status: s.status })) } : null,
         failures,
         recoveryOperations: recoveryOps,
         status: rollbackComplete ? 'rolled-back' : 'failed',
@@ -411,8 +419,8 @@ export class AutonomousMigrationOrchestrator {
         migrationId: decision.migrationId,
         dir: decision.dir,
         status: rollbackComplete ? 'rolled-back' : 'failed',
-        orchestration: null,
-        validation: null,
+        orchestration,
+        validation,
         auditRecord: rec,
         rolledBack: rollbackComplete,
         error: msg,
