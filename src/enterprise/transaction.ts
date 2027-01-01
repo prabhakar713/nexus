@@ -207,6 +207,44 @@ export function detectInterruptedMigration(projectDir: string): {
   return { interrupted, lockHeld: recoveryBlocked, incompleteHistory, journalRecovery, lockStatus: inspectMigrationLock(absDir) };
 }
 
+/**
+ * Explicit recovery of a previously interrupted transaction. Refuses concurrent
+ * jobs and preserves unknown or developer-modified files for manual review.
+ */
+export function reconcileInterruptedTransaction(projectDir: string, migrationId: string): RollbackResult {
+  const root = path.resolve(projectDir);
+  const recoveryId = `reconcile-${process.pid}-${Date.now()}`;
+  acquireMigrationLock(root, recoveryId);
+  try {
+    const history = getMigrationHistory(root).filter(entry => entry.migrationId === migrationId);
+    const latest = history[history.length - 1];
+    if (!latest || latest.status !== 'started' || latest.projectDir !== root || !latest.manifestPath) {
+      throw new Error('No recoverable interrupted transaction with a persisted manifest');
+    }
+    const manifestPath = latest.manifestPath;
+    if (!isInsideReal(enterpriseDir(root), manifestPath) || !lstatSync(manifestPath).isFile()) {
+      throw new Error('Unsafe recovery manifest');
+    }
+    const journal = recoverJournal(root);
+    if (journal && journal.left.length > 0) throw new Error('Write journal recovery incomplete');
+    const result = executeRollback(manifestPath, { projectDir: root });
+    const complete = result.errors.length === 0 && result.skippedDeveloperModified.length === 0;
+    appendHistory(root, {
+      ...latest,
+      status: complete ? 'rolled-back' : 'started',
+      ...(complete ? { finishedAt: new Date().toISOString() } : {}),
+      checkpoints: [...latest.checkpoints, {
+        name: complete ? 'reconciled' : 'reconciliation-incomplete',
+        timestamp: new Date().toISOString(),
+      }],
+      ...(!complete ? { error: 'Recovery requires manual review' } : {}),
+    });
+    return result;
+  } finally {
+    releaseMigrationLock(root, recoveryId);
+  }
+}
+
 export async function beginTransaction(
   projectDir: string,
   migrationId = `mig-${Date.now()}-${process.pid}`,
