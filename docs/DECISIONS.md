@@ -107,3 +107,10 @@ No assertion was deleted. Each expectation below changed because the previous on
 | `test/docs.test.ts`, referenced paths | A directory under `docs/` (the pictures in `docs/images/`) is not opened as a document | The check reads each entry of `docs/` as text. A folder is not a document. The pictures stay |
 
 Open choices are in `docs/OPEN-ITEMS.md`. The build uses TypeScript 6.0.2 (D43). Do not move it back to 7 as part of an unrelated task.
+
+## Draft code review decision (T95)
+- The first review increment is a metadata-only planner using existing TypeScript tooling; no new parser, model provider, network calls, or dependencies. A plan is not a completed review. Unhandled scopes are explicitly incomplete. Repository names and source contents are not returned in the plan. Banking-related path heuristics request human review but do not establish business safety. External integrations await source/license/security evaluation.
+
+### T95 increment B — local PR scope
+Use local Git with explicit base/head, refuse shallow history or nonunique merge bases, pin immutable commit IDs, compare raw NUL-delimited tree metadata without rename similarity, textconv or external diff. Fail closed on Git without `--no-lazy-fetch`. Return commit IDs, counts and selected specialists only; exclude protected/unsupported paths, nonregular modes and ambiguous names. Deletions route to specialist planning but do not imply readable head content. No new dependency, remote PR provider, model or source reader. Existing Git configuration boundary remains subject to the separate security hardening task.
+Review command audit records omit raw arguments (including file names and refs); explicit audit output must pass the existing safe-output check outside the reviewed project (for path-only planning, outside the current directory).
