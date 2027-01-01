@@ -48,6 +48,8 @@ import { registerBaseline } from './register-baseline.js';
 import { registerLeap } from './register-leap.js';
 import { registerSelftest } from './register-selftest.js';
 import { registerInventory } from './register-inventory.js';
+import { registerReview } from './register-review.js';
+import { resolveOut } from '../core/safe-out.js';
 import { registerFleet } from './register-fleet.js';
 import { registerMemory } from './register-memory.js';
 import { registerProbe } from './register-probe.js';
@@ -157,6 +159,13 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   program.hook('preAction', (_thisCommand, actionCommand) => {
     commandName = commandPath(actionCommand);
     if (auditFile) {
+      if (commandName === 'review pr' || commandName === 'review plan') {
+        // Only explicitly requested external evidence is allowed; never mutate the reviewed worktree.
+        const projectDir = commandName === 'review pr' ? actionCommand.args[0] : process.cwd();
+        if (!projectDir) throw new Error('Review audit requires an external evidence path.');
+        try { resolveOut(auditFile, { projectDirs: [projectDir], kind: 'file', overwrite: true }); }
+        catch { throw new Error('Review audit requires a safe evidence path outside the project.'); }
+      }
       assertAuditWritable(auditFile);
       auditOk = true;
     }
@@ -856,6 +865,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   registerLeap(ctx);
   registerSelftest(ctx);
   registerInventory(ctx);
+  registerReview(ctx);
   registerFleet(ctx);
   registerMemory(ctx);
   registerProbe(ctx);
@@ -898,7 +908,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       try {
         appendChainedAudit(auditFile, buildAuditRecord({
           command: commandName,
-          args: argv.slice(2),
+          args: commandName === 'review pr' || commandName === 'review plan' ? commandName.split(' ') : argv.slice(2),
           exitCode: process.exitCode ?? 0,
           durationMs: Date.now() - started,
           summary,

@@ -61,6 +61,8 @@ Every command that processes files reports a per-file status in its JSON: `{file
 ### Commands
 | Command | Behaviour |
 |---|---|
+| `nexus review pr <repo> --base <ref> --head <ref>` | Local committed PR scope planning against the unique merge base; pins commit IDs, excludes uncommitted changes, protected paths, symlink/gitlink/type changes, returns only counts and specialist names, never opens source blobs or executes reviews. Exit 0 planned, 1 partial/empty, 2 refused/unavailable history or malformed metadata. Needs Git supporting `--no-lazy-fetch`; no network fallback. |
+| `nexus review plan --file <path>` | Metadata-only specialist selection; repeat `--file`. No source or model access and no review execution. Exit 0 for a planned scope; 1 for incomplete or empty scope. |
 | `nexus info` | Prints version, Node version, platform (nothing with `--quiet`) |
 | `nexus doctor` | Checks Node version, platform, git, npm, temp folder, proxy variable names, knowledge base, parser. Exit 2 if a required check fails |
 | `nexus scan <dir>` | Read-only configuration report (`ScanReport` in `src/scanner/index.ts`), including `enginesClass`, `typesNode`, `suggestions` (text only; `scan` itself never writes; the opt-in `bump-runtime` command can apply the plain-literal ones), `notScanned` and `fileStatus`. An unparseable package.json, workflow or compose file is a per-file error (exit 2) |

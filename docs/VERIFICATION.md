@@ -103,3 +103,21 @@ Environment: macOS arm64 (`darwin`), Node.js v24.22.3, git 2.56.1, OpenSSL repor
 ## Earlier record, not re-run in this session
 
 27 Nov 2026, Linux, Node.js v22.23.5: `npm run verify` was reported VERIFY PASSED for the original base (scanner, detect, knowledge base, `nexus.util-is-array`, doctor, portable bundle). That run is not repeated here.
+
+## 2027-01-01 — T95 code review planner (in progress)
+- Starting commit: `7eea3abaf0e8d35aab86af0e790c3d1dc44d86e4`.
+- `vitest run test/review-planner.test.ts`: failed before implementation (module missing), then passed: 5 tests, 1 file.
+- Full verification on this feature branch: not run yet; do not mark this task complete.
+- `tsc -p tsconfig.test.json --noEmit`: passed on the feature worktree.
+- The unmodified baseline full verification reached unit tests and reported at least one failure in `test/undo.test.ts`; complete run outcome not yet collected.
+
+2027-01-01 T95 follow-up: CLI red/green tests (3 failing before wiring, 3 passing after wiring); planner and CLI 8/8 passing; TypeScript test project `tsc --noEmit` passed. Existing baseline `npm run verify` failed 1 test (`undo` missing identity) because system Git identity was present; targeted rerun with isolated empty `GIT_CONFIG_SYSTEM` 6/6 passed. No system configuration or pre-existing test changed. Whole-suite rerun initiated with isolated synthetic Git configs. No verification of HLD/LLD proposed capabilities implied.
+Docs check `npm run verify:docs`: passed (110 Markdown files checked; 0 broken links). `git diff --check`: passed.
+First isolated whole-suite run: 4,333 passed, 42 skipped, 2 failed. Existing absolute 250 ms CLI startup limit exceeded during concurrent tests; new top-level test inventory needed README synchronization. Preserved historical README verification figures and added actual inventory count (269). Focused rerun of catalogue counts, startup/scale, planner and reviewer CLI: 13/13 passed. No test threshold or assertion changed. Full verification remains outstanding.
+
+2027-01-01 Phase 0 initial targeted audit pass: 11 selected Vitest files, 124 passing tests under temporary synthetic global/system Git configuration with 2 workers; full results in workspace audit evidence. `npm run verify:docs` passed (111 Markdown files; 0 broken links). `git diff --check` passed. No new production code added in this audit pass. Previous full retry output unavailable; full verification remains unproven.
+
+2027-01-01 T95 increment B: local committed PR planning. Two initial PR CLI regressions failed because command was absent. Fresh tests for divergence, pinned commit lineage, dirty workspace isolation, excluded protected/gitlink modes, invalid/missing refs, empty scope and malformed raw tree metadata passed. Initial audit-boundary test failed on raw argument retention; fixed review-specific audit args to retain command names only; refused in-repository audit output using existing output path validation. Final focused run: 3 files, 18 passed. Previous build/typecheck succeeded before the audit change; final full verification required. Docs verification passed (111 files, zero broken links); diff check passed. No remote PR, source blobs or model calls in this feature; no deployment. GitHub CLI is unauthenticated and remote PR publication requires connected authorized access. Original main remains unchanged.
+
+
+2027-01-01 T95 increment B full Linux verification: `npm run verify` ended with `VERIFY PASSED`. 269 test files passed, 1 skipped; 4,341 tests passed, 42 skipped. CLI smoke, recipe dry-run/write safeguards, plan/apply/report/study, packed install and portable production-only bundle passed. Evidence: external pr-scope-full-verify.log. This milestone covers read-only metadata planning, not live PR platform integration, AI review execution or banking release certification.
