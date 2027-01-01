@@ -20,6 +20,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { hostname } from 'node:os';
 import { writeOutputAtomic } from '../core/safe-write.js';
 import { listSourceFiles } from '../core/files.js';
 import { isInsideReal } from '../core/inside.js';
@@ -29,6 +30,7 @@ import { createRollbackManifest, executeRollback, type RollbackResult } from './
 export interface MigrationLockInfo {
   migrationId: string;
   pid: number;
+  hostname?: string;
   startedAt: string;
   projectDir: string;
 }
@@ -87,6 +89,7 @@ export function acquireMigrationLock(projectDir: string, migrationId: string): M
   const info: MigrationLockInfo = {
     migrationId,
     pid: process.pid,
+    hostname: hostname(),
     startedAt: new Date().toISOString(),
     projectDir: absDir,
   };
@@ -105,6 +108,30 @@ export function acquireMigrationLock(projectDir: string, migrationId: string): M
       throw new Error(`Concurrent migration job already holds lock at ${lp}: ${existing}`);
     }
     throw e;
+  }
+}
+
+export type MigrationLockStatus = 'absent' | 'active' | 'stale' | 'unknown';
+
+/** Read-only inspection. Never automatically remove a lock based solely on age or PID. */
+export function inspectMigrationLock(projectDir: string): MigrationLockStatus {
+  const root = path.resolve(projectDir);
+  const lp = lockFilePath(root);
+  try {
+    if (!isInsideReal(root, lp) || !lstatSync(lp).isFile()) return 'unknown';
+    const info = JSON.parse(readFileSync(lp, 'utf8')) as Partial<MigrationLockInfo>;
+    if (info.projectDir !== root || info.hostname !== hostname() ||
+        typeof info.migrationId !== 'string' || !Number.isSafeInteger(info.pid) ||
+        info.pid === undefined || info.pid <= 0) return 'unknown';
+    try {
+      process.kill(info.pid, 0);
+      return 'active';
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      return code === 'ESRCH' ? 'stale' : code === 'EPERM' ? 'active' : 'unknown';
+    }
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'unknown';
   }
 }
 
@@ -144,6 +171,7 @@ export function detectInterruptedMigration(projectDir: string): {
   lockHeld: boolean;
   incompleteHistory: MigrationHistoryEntry[];
   journalRecovery: Recovery | null;
+  lockStatus: MigrationLockStatus;
 } {
   const absDir = path.resolve(projectDir);
   const lockHeld = existsSync(lockFilePath(absDir));
@@ -176,7 +204,7 @@ export function detectInterruptedMigration(projectDir: string): {
     recoveryBlocked ||
     incompleteHistory.length > 0 ||
     Boolean(journalRecovery && (journalRecovery.restored.length > 0 || journalRecovery.left.length > 0));
-  return { interrupted, lockHeld: recoveryBlocked, incompleteHistory, journalRecovery };
+  return { interrupted, lockHeld: recoveryBlocked, incompleteHistory, journalRecovery, lockStatus: inspectMigrationLock(absDir) };
 }
 
 export async function beginTransaction(
