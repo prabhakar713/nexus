@@ -97,6 +97,8 @@ export interface RunOptions {
    * so a failed write still has a record. Tests use `afterFile` to throw after the first file.
    */
   beforeWrite?: () => void;
+  /** Persist cross-wave recovery data before any file in this batch is mutated. */
+  beforeBatchWrite?: (changes: ReadonlyArray<{ rel: string; before: Buffer; after: Buffer }>) => void;
   /** Called after each file is written and verified. A throw restores every file written in this run. */
   afterFile?: (index: number) => void;
 }
@@ -304,12 +306,15 @@ export type WriteFailure = { file: string; message: string; restored: string[]; 
  * on any failure every file written in this run is restored from the bytes read before the write.
  * A successful write returns the rollback manifest path. Null means nothing was written.
  */
-export function writeChanged(changed: Analysed[], hooks: { beforeWrite?: () => void; afterFile?: (index: number) => void } = {}, root?: string): WriteFailure | { manifestPath: string } | null {
+export function writeChanged(changed: Analysed[], hooks: { beforeWrite?: () => void; beforeBatchWrite?: RunOptions['beforeBatchWrite']; afterFile?: (index: number) => void } = {}, root?: string): WriteFailure | { manifestPath: string } | null {
   const originals = new Map<string, Buffer>();
   let current = '';
   try {
     if (root && changed.length > 0) beginJournal(root, changed.map((c) => ({ abs: c.abs, rel: c.rel, before: c.beforeBytes })));
-    if (changed.length > 0) hooks.beforeWrite?.();
+    if (changed.length > 0) {
+      hooks.beforeWrite?.();
+      hooks.beforeBatchWrite?.(changed.map(c => ({ rel: c.rel, before: Buffer.from(c.beforeBytes), after: Buffer.from(c.afterBytes) })));
+    }
     for (let i = 0; i < changed.length; i++) {
       const c = changed[i]!;
       current = c.rel;
@@ -437,7 +442,7 @@ function buildTypeOfExpr(root: string): RecipeContext['typeOfExpr'] {
 
   if (opts.write) {
     if (errors.length === 0 && changedList.length > 0) {
-      const outcome = writeChanged(changedList, { beforeWrite: opts.beforeWrite, afterFile: opts.afterFile }, root);
+      const outcome = writeChanged(changedList, { beforeWrite: opts.beforeWrite, beforeBatchWrite: opts.beforeBatchWrite, afterFile: opts.afterFile }, root);
       if (outcome && 'file' in outcome) {
         rolledBack = true;
         errors.push({ file: outcome.file, message: outcome.message + (outcome.restoreFailed.length ? `; COULD NOT RESTORE: ${outcome.restoreFailed.length} file(s)` : '; every file written in this run was restored') });

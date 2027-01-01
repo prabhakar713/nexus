@@ -10,7 +10,7 @@
  * Never lets AI recommendations directly mutate files.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { buildMigrationExecutionPlan, type MigrationExecutionPlan } from '../intelligence/migration-planner.js';
@@ -25,7 +25,12 @@ import {
   beginTransaction,
   commitTransaction,
   verifyOptimisticConcurrency,
+  persistTransactionProgress,
 } from './transaction.js';
+import { listMatching } from '../core/files.js';
+import { isInsideReal } from '../core/inside.js';
+import { resolveRecipes } from '../recipes/all.js';
+import { createRollbackManifest } from './rollback.js';
 import { MigrationAuditLogger, type MigrationAuditRecord } from './observability.js';
 import type { UpgradeStrategy } from '../deps/planner.js';
 
@@ -241,49 +246,99 @@ export class AutonomousMigrationOrchestrator {
     // Real write execution inside a MigrationTransaction
     const tx = await beginTransaction(decision.dir, decision.migrationId);
     const beforeContents = new Map<string, Buffer>();
-    for (const rel of tx.baselineHashes.keys()) {
-      const abs = path.join(decision.dir, rel);
-      if (existsSync(abs)) beforeContents.set(rel, readFileSync(abs));
-    }
 
     let manifestPath: string | undefined;
     const recoveryOps: string[] = [];
     const failures: string[] = [];
+    let snapshotCoverageComplete = true;
+    let mutationStarted = false;
+    const plannedSnapshots = new Map<string, { rel: string; before: Buffer; after: Buffer; intermediate?: Buffer[] }>();
+    let committed = false;
+    let orchestration: OrchestrationReport | null = null;
+    let validation: MigrationValidationPipelineReport | null = null;
 
     try {
+      for (const rel of tx.baselineHashes.keys()) {
+        const abs = path.join(decision.dir, rel);
+        if (existsSync(abs)) beforeContents.set(rel, readFileSync(abs));
+      }
+      const configPatterns = resolveRecipes(decision.plan.requiredRecipes).config.flatMap(recipe => recipe.files);
+      const configFiles = await listMatching(decision.dir, [
+        ...configPatterns, '**/package.json', '**/package-lock.json', '**/npm-shrinkwrap.json',
+      ], ['**/node_modules/**', '**/.git/**', '**/.nexus-enterprise/**']);
+      for (const rel of configFiles) {
+        const abs = path.join(decision.dir, rel);
+        if (isInsideReal(decision.dir, abs) && lstatSync(abs).isFile()) {
+          beforeContents.set(rel, readFileSync(abs));
+        }
+      }
       // Optimistic concurrency check before writing
       const concurrent = verifyOptimisticConcurrency(tx);
       if (concurrent.length > 0) {
         throw new Error(`Optimistic concurrency conflict: ${concurrent.join(', ')}`);
       }
 
-      const maxRetries = Math.max(0, auth.maxRetries ?? 1);
-      let orch: OrchestrationReport | null = null;
-      for (let attempt = 0; attempt <= maxRetries; attempt++) {
-        orch = await orchestrateMigration(decision.dir, decision.plan.requiredRecipes, {
-          write: true,
-          force: auth.force ?? true,
-          verifyIdempotency: true,
-        });
-        if (orch.finalReport && orch.finalReport.errors.length === 0) break;
-      }
-      addCheckpoint(tx, 'codemods-applied', `${orch?.finalReport?.changed.length ?? 0} file(s)`);
-
+      // Do not retry a partially applied multi-wave migration without rollback.
+      mutationStarted = true;
+      const orch = orchestration = await orchestrateMigration(decision.dir, decision.plan.requiredRecipes, {
+        write: true,
+        force: auth.force === true,
+        verifyIdempotency: true,
+        beforeBatchWrite: changes => {
+          const next = new Map(plannedSnapshots);
+          for (const change of changes) {
+            const previous = next.get(change.rel);
+            const original = previous?.before ?? beforeContents.get(change.rel);
+            if (!original || !(previous?.after ?? original).equals(change.before)) {
+              throw new Error(`Untracked or externally modified migration file: ${change.rel}`);
+            }
+            next.set(change.rel, { rel: change.rel, before: original, after: change.after,
+              intermediate: previous ? [...(previous.intermediate ?? []), previous.after] : [],
+            });
+          }
+          // Use a fresh generation so an interrupted manifest write cannot corrupt earlier snapshots.
+          const generation = `${tx.migrationId}-wave-${tx.checkpoints.length}`;
+          const persisted = createRollbackManifest(generation, tx.projectDir, [...next.values()], tx.stateDir).manifestPath;
+          addCheckpoint(tx, 'batch-snapshot-persisted', `${next.size} tracked file(s)`);
+          persistTransactionProgress(tx, persisted);
+          manifestPath = persisted;
+          for (const [rel, snapshot] of next) plannedSnapshots.set(rel, snapshot);
+        },
+      });
+      const reports = orch.waveReports ?? (orch.finalReport ? [orch.finalReport] : []);
+      const changedFiles = new Set(reports.flatMap(report => report.changed.map(change => change.file)));
       const changedSnapshots: Array<{ rel: string; before: Buffer; after: Buffer }> = [];
-      for (const ch of orch?.finalReport?.changed ?? []) {
-        const abs = path.join(decision.dir, ch.file);
-        const before = beforeContents.get(ch.file);
-        if (before && existsSync(abs)) {
-          changedSnapshots.push({ rel: ch.file, before, after: readFileSync(abs) });
+      const missingSnapshots: string[] = [];
+      for (const rel of changedFiles) {
+        const abs = path.join(decision.dir, rel);
+        const before = beforeContents.get(rel);
+        if (before && existsSync(abs) && isInsideReal(decision.dir, abs) && lstatSync(abs).isFile()) {
+          changedSnapshots.push({ rel, before, after: readFileSync(abs) });
+        } else {
+          missingSnapshots.push(rel);
         }
       }
-
-      const committed = commitTransaction(tx, changedSnapshots);
-      manifestPath = committed.manifestPath;
+      addCheckpoint(tx, 'codemods-applied', `${changedFiles.size} file(s) across all waves`);
+      manifestPath = createRollbackManifest(tx.migrationId, tx.projectDir, changedSnapshots, tx.stateDir).manifestPath;
+      persistTransactionProgress(tx, manifestPath);
+      snapshotCoverageComplete = missingSnapshots.length === 0;
+      if (missingSnapshots.length) throw new Error(`Missing rollback snapshots: ${missingSnapshots.join(', ')}`);
+      if (!orch.finalReport || reports.some(report => report.errors.length > 0) || !orch.idempotent) {
+        throw new Error('Migration transformations or idempotency verification failed');
+      }
 
       if (auth.authorizeInstall && decision.plan.dependencyUpgrades.length > 0) {
+        const rootPackage = JSON.parse(readFileSync(path.join(decision.dir, 'package.json'), 'utf8')) as { packageManager?: string };
+        if ((rootPackage.packageManager && !rootPackage.packageManager.startsWith('npm@')) ||
+            ['yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb'].some(file => existsSync(path.join(decision.dir, file)))) {
+          throw new Error('Automatic dependency installation currently supports npm projects only');
+        }
+        // Avoid creating a new lockfile that the current rollback schema cannot remove.
+        if (!['package-lock.json', 'npm-shrinkwrap.json'].some(file => beforeContents.has(file))) {
+          throw new Error('Automatic npm installation requires an existing root lockfile for rollback');
+        }
         const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-        const spec = resolveSpawn(npmBin, ['install', '--ignore-scripts']);
+        const spec = resolveSpawn(npmBin, ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund']);
         const inst = spawnSync(spec.command, spec.args, {
           cwd: decision.dir,
           encoding: 'utf8',
@@ -291,18 +346,38 @@ export class AutonomousMigrationOrchestrator {
           shell: false,
           windowsVerbatimArguments: spec.windowsVerbatimArguments,
         });
-        if (inst.status !== 0) {
-          throw new Error(`Dependency install failed (exit ${inst.status})`);
+        // Refresh the manifest even when npm exits unsuccessfully after writing a lockfile.
+        for (const [rel, before] of beforeContents) {
+          if (!/(^|\/)(package-lock\.json|npm-shrinkwrap\.json|package\.json)$/.test(rel)) continue;
+          const abs = path.join(decision.dir, rel);
+          if (!existsSync(abs) || !isInsideReal(decision.dir, abs) || !lstatSync(abs).isFile()) {
+            snapshotCoverageComplete = false;
+            continue;
+          }
+          const after = readFileSync(abs);
+          const existing = changedSnapshots.findIndex(change => change.rel === rel);
+          if (existing >= 0) changedSnapshots[existing] = { rel, before, after };
+          else if (!before.equals(after)) changedSnapshots.push({ rel, before, after });
         }
+        manifestPath = createRollbackManifest(tx.migrationId, tx.projectDir, changedSnapshots, tx.stateDir).manifestPath;
+      persistTransactionProgress(tx, manifestPath);
+        if (!snapshotCoverageComplete) throw new Error('Dependency rollback coverage incomplete');
+        if (inst.error || inst.status !== 0) {
+          throw new Error(`Dependency lockfile update failed: ${inst.error?.message ?? inst.status}`);
+        }
+        addCheckpoint(tx, 'dependency-lockfile-updated', 'Lockfile only; installed dependencies unchanged');
       }
 
-      const val = await runValidationPipeline(decision.dir, {
+      const val = validation = await runValidationPipeline(decision.dir, {
         fromMajor: decision.plan.fromMajor,
         targetMajor: decision.plan.toMajor,
         transformationCompleted: Boolean(orch?.finalReport && orch.finalReport.errors.length === 0),
         executeScripts: auth.executeValidationScripts === true,
       });
 
+      if (!val.overallPassed) throw new Error('Migration validation failed');
+      commitTransaction(tx, changedSnapshots);
+      committed = true;
       const status = val.overallPassed ? 'succeeded' : 'failed';
       const rec = logger.record({
         schema: 1,
@@ -335,7 +410,15 @@ export class AutonomousMigrationOrchestrator {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       failures.push(msg);
-      const ab = abortAndRollbackTransaction(tx, msg, manifestPath);
+      // Audit failures after commit must never trigger rollback without the lock.
+      if (committed) throw e;
+      let ab: ReturnType<typeof abortAndRollbackTransaction> = { rollback: null };
+      try {
+        ab = abortAndRollbackTransaction(tx, msg, manifestPath, mutationStarted && (!manifestPath || !snapshotCoverageComplete));
+      } catch (rollbackError) {
+        failures.push(rollbackError instanceof Error ? rollbackError.message : String(rollbackError));
+      }
+      const rollbackComplete = Boolean(snapshotCoverageComplete && ab.rollback && !ab.rollback.errors.length && !ab.rollback.skippedDeveloperModified.length);
       if (ab.rollback) {
         recoveryOps.push(`Rolled back ${ab.rollback.restored.length} file(s)`);
       }
@@ -351,20 +434,20 @@ export class AutonomousMigrationOrchestrator {
         recipesExecuted: decision.plan.requiredRecipes,
         fileChanges: [],
         dependencyChanges: [],
-        validationResults: null,
+        validationResults: validation ? { overallPassed: validation.overallPassed, stages: validation.stages.map(s => ({ stage: s.stage, status: s.status })) } : null,
         failures,
         recoveryOperations: recoveryOps,
-        status: ab.rollback ? 'rolled-back' : 'failed',
+        status: rollbackComplete ? 'rolled-back' : 'failed',
       });
       return {
         schema: 1,
         migrationId: decision.migrationId,
         dir: decision.dir,
-        status: ab.rollback ? 'rolled-back' : 'failed',
-        orchestration: null,
-        validation: null,
+        status: rollbackComplete ? 'rolled-back' : 'failed',
+        orchestration,
+        validation,
         auditRecord: rec,
-        rolledBack: Boolean(ab.rollback),
+        rolledBack: rollbackComplete,
         error: msg,
       };
     }
