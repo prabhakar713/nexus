@@ -146,7 +146,8 @@ export function detectInterruptedMigration(projectDir: string): {
   const byId = new Map<string, MigrationHistoryEntry>();
   for (const h of history) byId.set(h.migrationId, h);
   const incompleteHistory = [...byId.values()].filter((h) => h.status === 'started');
-  const journalRecovery = recoverJournal(absDir);
+  // Recovery can modify source files; never run it while another migration owns the lock.
+  const journalRecovery = lockHeld ? null : recoverJournal(absDir);
   const interrupted =
     lockHeld ||
     incompleteHistory.length > 0 ||
