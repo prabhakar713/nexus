@@ -18,6 +18,8 @@ export interface RollbackFileEntry {
   rel: string;
   beforeSha256: string;
   afterSha256: string;
+  /** Explicitly recorded intermediate migration states eligible for recovery. */
+  intermediateSha256?: string[];
   snapshotFile: string;
 }
 
@@ -54,7 +56,7 @@ function assertSafeMigrationId(id: string): void {
 export function createRollbackManifest(
   migrationId: string,
   projectDir: string,
-  changes: Array<{ rel: string; before: Buffer; after: Buffer }>,
+  changes: Array<{ rel: string; before: Buffer; after: Buffer; intermediate?: Buffer[] }>,
   outDir: string,
 ): { manifestPath: string; manifest: RollbackManifest } {
   assertSafeMigrationId(migrationId);
@@ -73,6 +75,7 @@ export function createRollbackManifest(
       rel,
       beforeSha256: sha256(ch.before),
       afterSha256: sha256(ch.after),
+      ...(ch.intermediate?.length ? { intermediateSha256: [...new Set(ch.intermediate.map(sha256))] } : {}),
       snapshotFile,
     });
   }
@@ -156,7 +159,7 @@ export function executeRollback(
         }
         const currentBytes = readFileSync(targetAbs);
         const currentHash = sha256(currentBytes);
-        if (!opts.force && currentHash !== entry.afterSha256 && currentHash !== entry.beforeSha256) {
+        if (!opts.force && currentHash !== entry.afterSha256 && currentHash !== entry.beforeSha256 && !entry.intermediateSha256?.includes(currentHash)) {
           skippedDeveloperModified.push(entry.rel);
           continue;
         }
