@@ -116,6 +116,11 @@ describe('Phase 3: Autonomous Migration Orchestrator', () => {
     expect(decision.authorizationRequired.bankingIntegrations).toBe(true);
     expect(decision.riskClassification.manualApprovalRequired).toBe(true);
 
+    const preview = await orch.execute(decision, { dryRun: true });
+    expect(preview.status).toBe('previewed');
+    expect(preview.auditRecord.status).toBe('previewed');
+    expect(readFileSync(path.join(dir, 'src/index.ts'), 'utf8')).toContain("parse('https://bank.example.com')");
+
     // Without authorization, write mode is blocked
     const blocked = await orch.execute(decision, { dryRun: false });
     expect(blocked.status).toBe('awaiting-authorization');
@@ -169,7 +174,7 @@ describe('Phase 4: Multi-Microservice & Shared Library Migration', () => {
     const notifyRes = rep.results.find((r) => r.serviceId === 'services/notifications');
     expect(authRes?.rolledBack).toBe(true);
     expect(payRes?.status).toBe('blocked-upstream');
-    expect(notifyRes?.status).toBe('succeeded');
+    expect(notifyRes?.status).toBe('previewed');
     rmSync(dir, { recursive: true, force: true });
   });
 });
