@@ -251,7 +251,7 @@ export class AutonomousMigrationOrchestrator {
     const failures: string[] = [];
     let snapshotCoverageComplete = true;
     let mutationStarted = false;
-    const plannedSnapshots = new Map<string, { rel: string; before: Buffer; after: Buffer }>();
+    const plannedSnapshots = new Map<string, { rel: string; before: Buffer; after: Buffer; intermediate?: Buffer[] }>();
     let committed = false;
     let orchestration: OrchestrationReport | null = null;
     let validation: MigrationValidationPipelineReport | null = null;
@@ -291,7 +291,9 @@ export class AutonomousMigrationOrchestrator {
             if (!original || !(previous?.after ?? original).equals(change.before)) {
               throw new Error(`Untracked or externally modified migration file: ${change.rel}`);
             }
-            next.set(change.rel, { rel: change.rel, before: original, after: change.after });
+            next.set(change.rel, { rel: change.rel, before: original, after: change.after,
+              intermediate: previous ? [...(previous.intermediate ?? []), previous.after] : [],
+            });
           }
           // Use a fresh generation so an interrupted manifest write cannot corrupt earlier snapshots.
           const generation = `${tx.migrationId}-wave-${tx.checkpoints.length}`;
