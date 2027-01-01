@@ -180,14 +180,19 @@ export async function beginTransaction(
     { name: 'snapshot-captured', timestamp: startedAt, detail: `${baselineHashes.size} file(s) hashed` },
   ];
 
-  appendHistory(absDir, {
-    schema: 1,
-    migrationId,
-    projectDir: absDir,
-    status: 'started',
-    startedAt,
-    checkpoints,
-  });
+  try {
+    appendHistory(absDir, {
+      schema: 1,
+      migrationId,
+      projectDir: absDir,
+      status: 'started',
+      startedAt,
+      checkpoints,
+    });
+  } catch (e) {
+    releaseMigrationLock(absDir, migrationId);
+    throw e;
+  }
 
   return {
     migrationId,
