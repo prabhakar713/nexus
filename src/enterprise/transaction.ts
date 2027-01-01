@@ -146,12 +146,32 @@ export function detectInterruptedMigration(projectDir: string): {
   const byId = new Map<string, MigrationHistoryEntry>();
   for (const h of history) byId.set(h.migrationId, h);
   const incompleteHistory = [...byId.values()].filter((h) => h.status === 'started');
-  const journalRecovery = recoverJournal(absDir);
+  // Recovery mutates files. Hold the same exclusive lock as migration jobs.
+  let journalRecovery: Recovery | null = null;
+  let recoveryBlocked = lockHeld;
+  if (!lockHeld) {
+    const recoveryId = `recovery-${process.pid}-${Date.now()}`;
+    let acquired = false;
+    try {
+      acquireMigrationLock(absDir, recoveryId);
+      acquired = true;
+    } catch (error) {
+      if (!existsSync(lockFilePath(absDir))) throw error;
+      recoveryBlocked = true;
+    }
+    if (acquired) {
+      try {
+        journalRecovery = recoverJournal(absDir);
+      } finally {
+        releaseMigrationLock(absDir, recoveryId);
+      }
+    }
+  }
   const interrupted =
-    lockHeld ||
+    recoveryBlocked ||
     incompleteHistory.length > 0 ||
     Boolean(journalRecovery && (journalRecovery.restored.length > 0 || journalRecovery.left.length > 0));
-  return { interrupted, lockHeld, incompleteHistory, journalRecovery };
+  return { interrupted, lockHeld: recoveryBlocked, incompleteHistory, journalRecovery };
 }
 
 export async function beginTransaction(
