@@ -79,7 +79,9 @@ function sha256File(absPath: string): string {
 export function acquireMigrationLock(projectDir: string, migrationId: string): MigrationLockInfo {
   const absDir = path.resolve(projectDir);
   const entDir = enterpriseDir(absDir);
-  mkdirSync(entDir, { recursive: true });
+  if (!isInsideReal(absDir, entDir)) throw new Error('Unsafe migration state directory');
+  mkdirSync(entDir, { recursive: true, mode: 0o700 });
+  if (!lstatSync(entDir).isDirectory()) throw new Error('Unsafe migration state directory');
   const lp = lockFilePath(absDir);
   const info: MigrationLockInfo = {
     migrationId,
@@ -88,7 +90,7 @@ export function acquireMigrationLock(projectDir: string, migrationId: string): M
     projectDir: absDir,
   };
   try {
-    writeFileSync(lp, JSON.stringify(info, null, 2) + '\n', { flag: 'wx', encoding: 'utf8' });
+    writeFileSync(lp, JSON.stringify(info, null, 2) + '\n', { flag: 'wx', encoding: 'utf8', mode: 0o600 });
     return info;
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
@@ -108,12 +110,13 @@ export function acquireMigrationLock(projectDir: string, migrationId: string): M
 export function releaseMigrationLock(projectDir: string, migrationId?: string): void {
   const lp = lockFilePath(path.resolve(projectDir));
   if (!existsSync(lp)) return;
+  if (!lstatSync(lp).isFile() || !isInsideReal(path.resolve(projectDir), lp)) {
+    throw new Error('Unsafe migration lock path');
+  }
   if (migrationId) {
-    try {
-      const info = JSON.parse(readFileSync(lp, 'utf8')) as Partial<MigrationLockInfo>;
-      if (info.migrationId && info.migrationId !== migrationId) return;
-    } catch {
-      // ignore malformed lock during cleanup
+    const info = JSON.parse(readFileSync(lp, 'utf8')) as Partial<MigrationLockInfo>;
+    if (info.migrationId !== migrationId || info.pid !== process.pid) {
+      throw new Error('Migration lock ownership mismatch');
     }
   }
   rmSync(lp, { force: true });
@@ -188,7 +191,7 @@ export async function beginTransaction(
     for (const rel of files) {
       const abs = path.join(absDir, rel);
       if (!isInsideReal(absDir, abs)) continue;
-      if (lstatSync(abs).isSymbolicLink()) continue;
+      if (!lstatSync(abs).isFile()) continue;
       baselineHashes.set(rel, sha256File(abs));
     }
   } catch (e) {
