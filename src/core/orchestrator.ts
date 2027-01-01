@@ -135,7 +135,7 @@ export async function orchestrateMigration(
       const rep = await runRecipes(absDir, waveIdsWithConfig, {
         ...opts,
         ...(opts.recipeImpl ? { recipeImpl: waves[i]! } : {}),
-        force: true, // intermediate waves operate on dirty tree after wave 1
+        force: i === 0 ? opts.force === true : true, // preserve initial safety guard; later waves see migration edits
       });
       finalReport = rep;
       checkpoints.push({
@@ -157,7 +157,7 @@ export async function orchestrateMigration(
       write: false,
       ...(opts.recipeImpl ? { recipeImpl: orderedCode } : {}),
     });
-    idempotent = secondPass.totalEdits === 0;
+    idempotent = secondPass.errors.length === 0 && secondPass.totalEdits === 0;
   }
 
   return {
