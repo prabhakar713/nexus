@@ -267,6 +267,26 @@ export function verifyOptimisticConcurrency(tx: ActiveTransaction, targetFiles?:
   return conflicts;
 }
 
+/**
+ * Persist recovery metadata without storing source content in transaction history.
+ * A started record remains recoverable until a terminal history record exists.
+ */
+export function persistTransactionProgress(tx: ActiveTransaction, manifestPath?: string): void {
+  assertActiveTransaction(tx);
+  if (manifestPath && (!isInsideReal(tx.stateDir, manifestPath) || !lstatSync(manifestPath).isFile())) {
+    throw new Error('Unsafe transaction manifest path');
+  }
+  appendHistory(tx.projectDir, {
+    schema: 1,
+    migrationId: tx.migrationId,
+    projectDir: tx.projectDir,
+    status: 'started',
+    startedAt: tx.startedAt,
+    checkpoints: [...tx.checkpoints],
+    ...(manifestPath ? { manifestPath } : {}),
+  });
+}
+
 function assertActiveTransaction(tx: ActiveTransaction): void {
   if (tx.phase && tx.phase !== 'active') throw new Error('Transaction is already finalized');
   const lp = lockFilePath(tx.projectDir);
