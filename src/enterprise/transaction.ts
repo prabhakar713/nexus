@@ -200,14 +200,19 @@ export async function beginTransaction(
     { name: 'snapshot-captured', timestamp: startedAt, detail: `${baselineHashes.size} file(s) hashed` },
   ];
 
-  appendHistory(absDir, {
-    schema: 1,
-    migrationId,
-    projectDir: absDir,
-    status: 'started',
-    startedAt,
-    checkpoints,
-  });
+  try {
+    appendHistory(absDir, {
+      schema: 1,
+      migrationId,
+      projectDir: absDir,
+      status: 'started',
+      startedAt,
+      checkpoints,
+    });
+  } catch (error) {
+    releaseMigrationLock(absDir, migrationId);
+    throw error;
+  }
 
   return {
     migrationId,
@@ -286,22 +291,40 @@ export function abortAndRollbackTransaction(
   manifestPath?: string,
 ): { rollback: RollbackResult | null } {
   let rollback: RollbackResult | null = null;
-  if (manifestPath && existsSync(manifestPath)) {
-    rollback = executeRollback(manifestPath, { projectDir: tx.projectDir });
+  let failure: string | undefined;
+  try {
+    if (manifestPath) {
+      if (!existsSync(manifestPath)) {
+        failure = 'Rollback manifest is missing';
+      } else {
+        rollback = executeRollback(manifestPath, { projectDir: tx.projectDir });
+        if (rollback.errors.length || rollback.skippedDeveloperModified.length) {
+          failure = 'Rollback incomplete: errors or developer modifications remain';
+        }
+      }
+    }
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
   }
-  addCheckpoint(tx, 'rolled-back', reason);
-  appendHistory(tx.projectDir, {
-    schema: 1,
-    migrationId: tx.migrationId,
-    projectDir: tx.projectDir,
-    status: 'rolled-back',
-    startedAt: tx.startedAt,
-    finishedAt: new Date().toISOString(),
-    checkpoints: tx.checkpoints,
-    ...(manifestPath ? { manifestPath } : {}),
-    error: reason,
-  });
-  releaseMigrationLock(tx.projectDir, tx.migrationId);
+  const status = failure ? 'failed' : 'rolled-back';
+  const detail = failure ? `${reason}: ${failure}` : reason;
+  try {
+    addCheckpoint(tx, status, detail);
+    appendHistory(tx.projectDir, {
+      schema: 1,
+      migrationId: tx.migrationId,
+      projectDir: tx.projectDir,
+      status,
+      startedAt: tx.startedAt,
+      finishedAt: new Date().toISOString(),
+      checkpoints: tx.checkpoints,
+      ...(manifestPath ? { manifestPath } : {}),
+      error: detail,
+    });
+  } finally {
+    releaseMigrationLock(tx.projectDir, tx.migrationId);
+  }
+  if (failure && !rollback) throw new Error(detail);
   return { rollback };
 }
 
