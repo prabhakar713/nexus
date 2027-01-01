@@ -214,13 +214,23 @@ export function verifyOptimisticConcurrency(tx: ActiveTransaction, targetFiles?:
       conflicts.push(`${rel} (deleted externally)`);
       continue;
     }
-    if (!isInsideReal(tx.projectDir, abs) || lstatSync(abs).isSymbolicLink() || !lstatSync(abs).isFile()) {
-      conflicts.push(`${rel} (unsafe file replacement after snapshot)`);
-      continue;
-    }
-    const actual = sha256File(abs);
-    if (actual !== expected) {
-      conflicts.push(`${rel} (modified externally after snapshot)`);
+    try {
+      const before = lstatSync(abs);
+      if (!isInsideReal(tx.projectDir, abs) || before.isSymbolicLink() || !before.isFile()) {
+        conflicts.push(`${rel} (unsafe file replacement after snapshot)`);
+        continue;
+      }
+      const actual = sha256File(abs);
+      const after = lstatSync(abs);
+      if (!isInsideReal(tx.projectDir, abs) || !after.isFile() ||
+          before.dev !== after.dev || before.ino !== after.ino ||
+          before.size !== after.size || before.mtimeMs !== after.mtimeMs ||
+          before.ctimeMs !== after.ctimeMs || actual !== expected) {
+        conflicts.push(`${rel} (modified externally after snapshot)`);
+      }
+    } catch {
+      // A disappearing or unreadable file must block migration, not escape verification.
+      conflicts.push(`${rel} (unable to verify baseline file)`);
     }
   }
   return conflicts;
