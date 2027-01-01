@@ -115,14 +115,19 @@ describe('nexus undo (T54 / E05)', () => {
     git(repo, 'checkout', '--', 'src/a.js');
 
     const prevGlobal = process.env.GIT_CONFIG_GLOBAL;
+    const prevSystem = process.env.GIT_CONFIG_SYSTEM;
     const emptyCfg = path.join(track(mkdtempSync(path.join(tmpdir(), 'nx-empty-git-'))), 'empty.gitconfig');
     writeFileSync(emptyCfg, '');
     process.env.GIT_CONFIG_GLOBAL = emptyCfg;
+    process.env.GIT_CONFIG_SYSTEM = emptyCfg;
     try {
       const noIdRes = await capture(() => main(['node', 'nexus', 'undo', repo, '--write']));
       expect(noIdRes.code).toBe(2);
     } finally {
-      process.env.GIT_CONFIG_GLOBAL = prevGlobal;
+      if (prevGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = prevGlobal;
+      if (prevSystem === undefined) delete process.env.GIT_CONFIG_SYSTEM;
+      else process.env.GIT_CONFIG_SYSTEM = prevSystem;
       ensureCommitIdentity();
     }
   });

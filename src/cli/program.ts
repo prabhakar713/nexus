@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { buildReviewSnapshot } from '../core/fix-history.js';
 import { realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -168,6 +169,14 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     console.log('Node version:', process.version);
     console.log('Platform:', process.platform);
   });
+
+  withAudit(program.command('review-history <projectDir>').description('Refresh fix metadata using local scan and diff evidence; read-only.'))
+    .action(async (projectDir: string) => {
+      assertProjectDir(projectDir);
+      const report = await detectInDir(projectDir, { useCache: false, workers: 1 });
+      assertDetectReadSomething(report);
+      print(buildReviewSnapshot(projectDir, report));
+    });
 
   withAudit(program.command('scan <projectDir>').description('Scan a project (read-only) and report its configuration'))
     .option('--json', 'emit JSON output (default)')

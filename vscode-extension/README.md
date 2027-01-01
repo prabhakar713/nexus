@@ -16,7 +16,7 @@ Sidebar TreeView, inline Problems diagnostics, `Cmd+.` Quick Fixes, Hover KB car
 8. **Verify Runtime** (`nexus.runtimeVerify`) — isolated Node 24 startup, RSS, and `SIGTERM` shutdown probe.
 9. **Open HTML Report** (`nexus.openReport`) — generates and opens `full-report.html`.
 10. **Rollback Manifest** (`nexus.rollback`) — QuickPick or manifest path restore with developer-edit protection.
-11. **Review Fixes & Agent Chat** (`nexus.reviewFixes`) — live before/after diff and fix verification Webview.
+11. **Review Fixes & Evidence** (`nexus.reviewFixes`) — metadata-only review Webview, local read-only rescan, manual acknowledgement and metadata recheck. Finding resolution is not runtime verification.
 
 ## Additional Core Commands
 
@@ -25,7 +25,7 @@ Sidebar TreeView, inline Problems diagnostics, `Cmd+.` Quick Fixes, Hover KB car
 - `nexus.enterpriseAnalyze` — Combined recommendations + enterprise service/API/Kafka inventory.
 - `nexus.coverage` — Inspects migration rule & recipe coverage.
 - `nexus.selectService` — Switch active service in a monorepo.
-- `nexus.askAgent` (`Cmd+Alt+A`) — Generates bounded AI fix prompt for a finding.
+- `nexus.askAgent` (`Cmd+Alt+A`) — Copies rule/location metadata to the clipboard; never automatically launches an AI agent, terminal or chat.
 
 ## Configuration
 
@@ -33,7 +33,7 @@ Sidebar TreeView, inline Problems diagnostics, `Cmd+.` Quick Fixes, Hover KB car
 |---|---|---|
 | `nexus.cliPath` | `""` | Custom path to NEXUS CLI binary or `dist/cli/index.js`. |
 | `nexus.nodePath` | `""` | Node.js 24 executable path for tests and runtime verification. |
-| `nexus.aiTarget` | `"copilot"` | Target AI assistant (`copilot`, `cursor`, `claude`, `clipboard`). |
+| `nexus.aiTarget` | `"clipboard"` | Deprecated; legacy dispatch choices are ignored. |
 | `nexus.targetMajor` | `"24"` | Target Node.js major (`20`, `22`, `24`, `26`). |
 
 ## Installation & Troubleshooting

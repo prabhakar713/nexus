@@ -61,6 +61,7 @@ Every command that processes files reports a per-file status in its JSON: `{file
 ### Commands
 | Command | Behaviour |
 |---|---|
+| `nexus review-history <dir>` | Read-only review metadata refresh; no cache or history writes. Returns schema 1, scan status (`analyzed` or `inconclusive`) and projected historical entries. Incomplete detection returns pending current resolution, without modifying stored history. Complete detection needs local change evidence and analyzed source-file status before marking a finding resolved. This is not runtime verification. No source snippets or external agent invocation. |
 | `nexus info` | Prints version, Node version, platform (nothing with `--quiet`) |
 | `nexus doctor` | Checks Node version, platform, git, npm, temp folder, proxy variable names, knowledge base, parser. Exit 2 if a required check fails |
 | `nexus scan <dir>` | Read-only configuration report (`ScanReport` in `src/scanner/index.ts`), including `enginesClass`, `typesNode`, `suggestions` (text only; `scan` itself never writes; the opt-in `bump-runtime` command can apply the plain-literal ones), `notScanned` and `fileStatus`. An unparseable package.json, workflow or compose file is a per-file error (exit 2) |

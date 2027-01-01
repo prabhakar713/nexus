@@ -66,6 +66,8 @@ if (!module.parent) { enc('ok'); }
     const infoMsgs: string[] = [];
     const errorMsgs: string[] = [];
     const openedExternal: string[] = [];
+    const clipboardTexts: string[] = [];
+    const invokedCommands: string[] = [];
     let treeProvider: { getChildren: (el?: unknown) => Array<{ label?: string; contextValue?: string }> } | null = null;
     let hoverProvider: { provideHover: (doc: unknown, pos: unknown) => unknown } | null = null;
     let codeActionProvider: { provideCodeActions: (doc: unknown, range: unknown) => Array<{ title: string }> } | null = null;
@@ -146,11 +148,11 @@ if (!module.parent) { enc('ok'); }
           commands.set(name, fn);
           return { dispose() {} };
         },
-        executeCommand: async () => {},
+        executeCommand: async (name: string) => { invokedCommands.push(name); },
       },
       env: {
         openExternal: async (uri: { fsPath: string }) => { openedExternal.push(uri.fsPath); return true; },
-        clipboard: { writeText: async () => {} },
+        clipboard: { writeText: async (value: string) => { clipboardTexts.push(value); } },
       },
     };
 
@@ -176,7 +178,7 @@ if (!module.parent) { enc('ok'); }
       const wfSteps = treeProvider!.getChildren(roots[2]);
       expect(wfSteps.length).toBe(11);
       expect(wfSteps[1]!.label).toBe('2. Diagnose & Risk');
-      expect(wfSteps[10]!.label).toBe('11. Review Fixes & Agent Chat');
+      expect(wfSteps[10]!.label).toBe('11. Review Fixes & Evidence');
       expect(commands.has('nexus.diagnose')).toBe(true);
       expect(commands.has('nexus.reviewFixes')).toBe(true);
       expect(commands.has('nexus.runtimeVerify')).toBe(true);
@@ -207,7 +209,7 @@ if (!module.parent) { enc('ok'); }
         new vscodeMock.Range(3, 0, 3, 10) // line 4 (0-based 3) -> NX-R012
       );
       expect(quickFixes.some((a) => a.title.includes('NEXUS') && a.title.includes('NX-R012'))).toBe(true);
-      expect(quickFixes.some((a) => a.title.includes('Ask AI to fix NX-R012'))).toBe(true);
+      expect(quickFixes.some((a) => a.title.includes('Copy AI review prompt for NX-R012'))).toBe(true);
 
       const rmdirFixes = codeActionProvider!.provideCodeActions(
         { uri: legacyUri, lineAt: () => ({ text: 'function rm(dir) { fs.rmdirSync(dir, { recursive: true }); }' }) },
@@ -243,7 +245,15 @@ if (!module.parent) { enc('ok'); }
         else process.env.NEXUS_CLI_PATH = prevEnv;
       }
 
-      await commands.get('nexus.askAgent')!(legacyFindings[0], legacyUri.fsPath);
+      expect(existsSync(path.join(pilotDir, '.nexus-review'))).toBe(false);
+      const commandsBefore = invokedCommands.length;
+      await commands.get('nexus.askAgent')!({ ruleId: 'NX-R012', file: 'src/legacy/legacy.js', line: 4, message: 'SYNTHETIC_PRIVATE_REVIEW_TEXT' }, legacyUri.fsPath);
+      expect(clipboardTexts).toHaveLength(1);
+      expect(clipboardTexts[0]).toContain('NX-R');
+      expect(clipboardTexts[0]).not.toContain('SYNTHETIC_PRIVATE_REVIEW_TEXT');
+      expect(invokedCommands).toHaveLength(commandsBefore);
+      expect(readFileSync(path.join(pilotDir, '.nexus-review', 'fix-history-metadata.json'), 'utf8')).not.toContain('SYNTHETIC_PRIVATE_REVIEW_TEXT');
+      expect(existsSync(path.join(pilotDir, '.nexus-review', 'fix-history.json'))).toBe(false);
       expect(infoMsgs.some((m) => m.includes('NEXUS Agent prompt ready'))).toBe(true);
 
       // 3. Run nexus.testGen and nexus.openReport

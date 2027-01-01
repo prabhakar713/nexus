@@ -33,6 +33,7 @@ Most codemod tools rewrite syntax blindly and stop at "it compiles." **NEXUS** i
 | **Enterprise Fleet Control Plane** | Coordinates single services or 1,000-repo ecosystems (`org`, `campaign`, `fleet`, `migrate-all`) with dependency-ordered rollouts, quality gates, CycloneDX SBOMs, and SHA-256 rollback. |
 
 > **Verified Snapshot (4 December 2026, working tree):** `npm run build` & `npm run typecheck` exit `0` · Full `vitest` suite: **267 / 267 test files** (**4,336 passed, 33 skipped, 0 failed**) on macOS arm64, Node.js `v24.22.3`. See [docs/index.md](docs/index.md) ([browse on GitHub](https://github.com/prabhakar713/nexus/tree/main/docs)) and [docs/getting-started/quick-start.md](docs/getting-started/quick-start.md) for developer onboarding.
+> Current top-level test inventory: 268 / 268 test files enumerated; inventory only, not a verification result.
 
 ### Feature Implementation Status
 - **Verified & Implemented:** AST detection (`NX-R*`), `33` core recipes (`25` code + `8` config) + `3` opt-in, write-journal SHA-256 rollback, runtime verifier, HTTP Control Plane & 6-tab Web Dashboard (`nexus serve`, `--state-dir`, SSE `/api/events`), Phase 10 Version Intelligence & Recipe Factory (`coverage`, `monitor`), Phase 11 Plugin SDK & isolated child-process runner (`plugins`), Phase 12 Multi-Tenant Portfolio Intelligence (`src/portfolio/`, `/api/portfolio/*`), VS Code extension (`vscode-extension/`), and MV3 Browser Extension (`browser-extension/`).
@@ -195,7 +196,7 @@ Also includes **Build Upgrade Plan** (`nexus.plan`) and **Preview Dry-Run** (`ne
 
 **Editor Shortcuts:**
 - **`Cmd+.` (Quick Fix):** Deterministic inline fixes (`new Buffer()`, `util.isError()`, `fs.rmdir()`, `fs.exists()`, `bytesRead`, `!module.parent` → `require.main === module`, plus recipe fallback actions).
-- **`Cmd+Alt+A` (Ask AI Agent):** Sends structured finding context to VS Code Chat and/or a Claude CLI terminal (`nexus.aiTarget`).
+- **`Cmd+Alt+A` (Copy AI Review Prompt):** Copies rule/location metadata only; never starts an agent or terminal. Use an approved local workflow.
 - **`Cmd+Alt+N`:** Re-runs `NEXUS: Scan & Detect`.
 
 ---

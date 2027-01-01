@@ -95,7 +95,7 @@
       },
       {
         "command": "nexus.askAgent",
-        "title": "NEXUS: Ask AI Agent to Fix",
+        "title": "NEXUS: Copy AI Review Prompt",
         "icon": "$(sparkle)"
       },
       {
@@ -188,9 +188,10 @@
         },
         "nexus.aiTarget": {
           "type": "string",
-          "enum": ["both", "claude-cli", "chat"],
-          "default": "both",
-          "description": "Where Cmd+Alt+A sends NEXUS findings: VS Code Chat, Claude CLI terminal, or both"
+          "enum": ["clipboard", "both", "claude-cli", "chat"],
+          "default": "clipboard",
+          "description": "Review prompts are copied to the clipboard only. Legacy automatic dispatch settings are ignored.",
+          "deprecationMessage": "NEXUS no longer invokes external agents automatically; this setting has no effect."
         },
         "nexus.targetMajor": {
           "type": "string",
