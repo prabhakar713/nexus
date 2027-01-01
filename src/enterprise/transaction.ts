@@ -255,12 +255,13 @@ export function abortAndRollbackTransaction(
   if (manifestPath && existsSync(manifestPath)) {
     rollback = executeRollback(manifestPath, { projectDir: tx.projectDir });
   }
-  addCheckpoint(tx, 'rolled-back', reason);
+  const status = rollback && (rollback.errors.length > 0 || rollback.skippedDeveloperModified.length > 0) ? 'failed' : 'rolled-back';
+  addCheckpoint(tx, status, reason);
   appendHistory(tx.projectDir, {
     schema: 1,
     migrationId: tx.migrationId,
     projectDir: tx.projectDir,
-    status: 'rolled-back',
+    status,
     startedAt: tx.startedAt,
     finishedAt: new Date().toISOString(),
     checkpoints: tx.checkpoints,
