@@ -28,6 +28,8 @@ export interface OrchestrationReport {
   checkpoints: OrchestratorCheckpoint[];
   idempotent: boolean;
   finalReport: RunReport | null;
+  /** Individual wave reports, including changes from earlier waves. */
+  waveReports?: RunReport[];
 }
 
 /**
@@ -116,10 +118,12 @@ export async function orchestrateMigration(
 
   const checkpoints: OrchestratorCheckpoint[] = [];
   let finalReport: RunReport | null = null;
+  const waveReports: RunReport[] = [];
 
   // 3. Execute waves (or single combined dry-run when write=false and 1 wave)
   if (waves.length <= 1) {
     finalReport = await runRecipes(absDir, orderedRecipes, opts);
+    waveReports.push(finalReport);
     checkpoints.push({
       wave: 1,
       recipes: orderedRecipes,
@@ -135,9 +139,11 @@ export async function orchestrateMigration(
       const rep = await runRecipes(absDir, waveIdsWithConfig, {
         ...opts,
         ...(opts.recipeImpl ? { recipeImpl: waves[i]! } : {}),
-        force: true, // intermediate waves operate on dirty tree after wave 1
+        ...(i > 0 && opts.write ? { force: true } : {}),
+        ...(opts.configRecipeImpl ? { configRecipeImpl: isLast ? resolved.config : [] } : {}),
       });
       finalReport = rep;
+      waveReports.push(rep);
       checkpoints.push({
         wave: i + 1,
         recipes: waveIdsWithConfig,
@@ -157,7 +163,7 @@ export async function orchestrateMigration(
       write: false,
       ...(opts.recipeImpl ? { recipeImpl: orderedCode } : {}),
     });
-    idempotent = secondPass.totalEdits === 0;
+    idempotent = secondPass.totalEdits === 0 && secondPass.errors.length === 0;
   }
 
   return {
@@ -169,5 +175,6 @@ export async function orchestrateMigration(
     checkpoints,
     idempotent,
     finalReport,
+    waveReports,
   };
 }
